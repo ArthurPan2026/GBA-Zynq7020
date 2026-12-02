@@ -181,7 +181,7 @@ module hdmi_four_mode_clocks (
  wire mmcm_locked, mmcm_feedback, logic_pixel_raw, monitor_raw;
  wire [15:0] drp_do; wire drp_ready;
  reg [6:0] drp_addr; reg [15:0] drp_di; reg drp_en, drp_we;
- reg mmcm_reset; reg [3:0] state; reg [2:0] index; reg [4:0] settle;
+ reg mmcm_reset, bufr_clear; reg [3:0] state; reg [2:0] index; reg [4:0] settle;
  reg [15:0] drp_old;
  (* CLOCK_BUFFER_TYPE="NONE" *) wire raw_serial, raw_pixel;
  MMCME2_ADV #(.CLKIN1_PERIOD(7.943), .CLKIN2_PERIOD(6.7340067),
@@ -194,7 +194,7 @@ module hdmi_four_mode_clocks (
   .CLKOUT0(raw_serial),.CLKOUT1(raw_pixel),.CLKOUT2(logic_pixel_raw),
   .CLKOUT0B(),.CLKOUT1B(),.CLKOUT2B(),.CLKOUT3(monitor_raw),.CLKOUT3B(),
   .CLKOUT4(),.CLKOUT5(),.CLKOUT6(),
-  .RST(mmcm_reset || !resetn || !reference_locked),
+  .RST(mmcm_reset),
   .PWRDWN(1'b0),.LOCKED(mmcm_locked),
   .DCLK(ctrl_clk),.DADDR(drp_addr),.DI(drp_di),.DO(drp_do),
   .DEN(drp_en),.DWE(drp_we),.DRDY(drp_ready),
@@ -202,7 +202,7 @@ module hdmi_four_mode_clocks (
   .PSCLK(1'b0),.PSEN(1'b0),.PSINCDEC(1'b0));
  BUFIO u_tmds_bufio (.I(raw_serial), .O(serial_clk));
  BUFR #(.BUFR_DIVIDE("1"), .SIM_DEVICE("7SERIES")) u_serdes_bufr (
-  .I(raw_pixel), .CE(1'b1), .CLR(mmcm_reset || !mmcm_locked || !resetn), .O(serdes_pixel_clk));
+  .I(raw_pixel), .CE(1'b1), .CLR(bufr_clear), .O(serdes_pixel_clk));
  BUFG logic_pixel_buffer (.I(logic_pixel_raw),.O(pixel_clk));
  BUFG serial_monitor_buffer (.I(monitor_raw),.O(serial_monitor_clk));
  assign locked=(state==0) && mode==applied_mode && lock_sync[1] && ref_lock_sync[1];
@@ -217,6 +217,13 @@ module hdmi_four_mode_clocks (
   if(!resetn) begin lock_sync<=0;ref_lock_sync<=0;end
   else begin lock_sync<={lock_sync[0],mmcm_locked};ref_lock_sync<={ref_lock_sync[0],reference_locked};end
  end
+ // Drive the BUFR asynchronous clear directly from a control-domain
+ // register. Lock loss and MMCM reset clear the divided serializer clock.
+ always @(posedge ctrl_clk or negedge resetn) begin
+  if(!resetn) bufr_clear<=1'b1;
+  else if(mmcm_reset || !lock_sync[1] || !ref_lock_sync[1]) bufr_clear<=1'b1;
+  else bufr_clear<=1'b0;
+ end
  // Only output dividers change. Feedback multiplier and loop filter stay M=5.
  always @(posedge ctrl_clk or negedge resetn) begin
   if(!resetn) begin
@@ -226,6 +233,7 @@ module hdmi_four_mode_clocks (
    drp_en<=0;drp_we<=0;
    case(state)
     0:if(mode!=applied_mode)begin mmcm_reset<=1;settle<=0;state<=7;end
+      else if(!ref_lock_sync[1])begin mmcm_reset<=1;settle<=0;index<=0;state<=1;end
     1:if(settle==31 && ref_lock_sync[1])begin index<=0;state<=2;end else if(settle!=31)settle<=settle+1'b1;
     2:begin drp_addr<=reg_addr(index);drp_en<=1;state<=3;end
     3:if(drp_ready)begin drp_old<=drp_do;state<=4;end
@@ -243,9 +251,10 @@ module hdmi_four_mode_clocks (
       if(index==5)begin mmcm_reset<=0;state<=6;settle<=0;end
       else begin index<=index+1'b1;state<=2;end
     end
-    6:if(lock_sync[1])begin
-      if(settle==31)state<=0;else settle<=settle+1'b1;
-    end else settle<=0;
+    6:if(!ref_lock_sync[1])begin mmcm_reset<=1;index<=0;settle<=0;state<=1;end
+      else if(lock_sync[1])begin
+        if(settle==31)state<=0;else settle<=settle+1'b1;
+      end else settle<=0;
     7:begin applied_mode<=mode;settle<=0;state<=1;end
     default:begin mmcm_reset<=1;state<=1;settle<=0;end
    endcase

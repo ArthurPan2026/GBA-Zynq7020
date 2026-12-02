@@ -337,14 +337,14 @@ module embedded_video_ip_7series_tx #(
   always_ff @(posedge pixel_clk or negedge tmds_serializer_aresetn) begin
     if (!tmds_serializer_aresetn) begin
       phy_symbols <= {3{10'b1101010100}};
-      phy_release_pipe <= '0;
+      phy_release_pipe <= '1;
     end else begin
       phy_symbols <= {tmds_lane2,tmds_lane1,tmds_lane0};
-      phy_release_pipe <= {phy_release_pipe[14:0],1'b1};
+      phy_release_pipe <= {phy_release_pipe[14:0],1'b0};
     end
   end
   assign phy_errors = 2'b00;
-  wire phy_output_reset = !phy_release_pipe[15];
+  wire phy_output_reset = phy_release_pipe[15];
   // 时钟通道发送固定TMDS时钟图样，三个数据通道使用7-series OSERDESE2/OBUFDS。
   hdmi_7series_output_serdes #(.PARALLEL_WIDTH(10)) u_clock_serdes (
     .pixel_clk(serdes_pixel_clk), .serial_clk(serial_clk), .serial_p(tmds_tx_clk_p),

@@ -1,7 +1,8 @@
 `timescale 1ns/1ps
 module hdmi_runtime_status #(
   parameter integer SERIAL_ACTIVITY_DIV_BITS = 8,
-  parameter integer PIXEL_ACTIVITY_DIV_BITS = 8
+  parameter integer PIXEL_ACTIVITY_DIV_BITS = 8,
+  parameter bit VSYNC_INPUT_SYNCHRONOUS = 1'b0
 ) (
   input  logic       aclk,
   input  logic       aresetn,
@@ -22,7 +23,7 @@ module hdmi_runtime_status #(
   (* ASYNC_REG = "TRUE" *) logic pixel_reset_ext_meta, pixel_reset_ext_sync;
   (* ASYNC_REG = "TRUE" *) logic serial_toggle_meta, serial_toggle_sync;
   (* ASYNC_REG = "TRUE" *) logic pixel_toggle_meta, pixel_toggle_sync;
-  (* ASYNC_REG = "TRUE" *) logic vsync_meta, vsync_sync;
+  logic vsync_level;
   logic serial_toggle_prev, pixel_toggle_prev, vsync_prev;
   logic serial_clock_seen, pixel_clock_seen, vsync_seen;
 
@@ -75,8 +76,6 @@ module hdmi_runtime_status #(
       serial_toggle_sync <= 1'b0;
       pixel_toggle_meta <= 1'b0;
       pixel_toggle_sync <= 1'b0;
-      vsync_meta <= 1'b0;
-      vsync_sync <= 1'b0;
       serial_toggle_prev <= 1'b0;
       pixel_toggle_prev <= 1'b0;
       vsync_prev <= 1'b0;
@@ -94,19 +93,35 @@ module hdmi_runtime_status #(
       serial_toggle_sync <= serial_toggle_meta;
       pixel_toggle_meta <= pixel_activity_toggle;
       pixel_toggle_sync <= pixel_toggle_meta;
-      vsync_meta <= video_vsync_async;
-      vsync_sync <= vsync_meta;
       serial_toggle_prev <= serial_toggle_sync;
       pixel_toggle_prev <= pixel_toggle_sync;
-      vsync_prev <= vsync_sync;
+      vsync_prev <= vsync_level;
       if (serial_toggle_sync != serial_toggle_prev)
         serial_clock_seen <= 1'b1;
       if (pixel_toggle_sync != pixel_toggle_prev)
         pixel_clock_seen <= 1'b1;
-      if (vsync_sync != vsync_prev)
+      if (vsync_level != vsync_prev)
         vsync_seen <= 1'b1;
     end
   end
+
+  generate
+    if (VSYNC_INPUT_SYNCHRONOUS) begin : gen_shared_vsync
+      assign vsync_level = video_vsync_async;
+    end else begin : gen_vsync_cdc
+      (* ASYNC_REG = "TRUE" *) logic vsync_meta, vsync_sync;
+      always_ff @(posedge aclk or negedge aresetn) begin
+        if (!aresetn) begin
+          vsync_meta <= 1'b0;
+          vsync_sync <= 1'b0;
+        end else begin
+          vsync_meta <= video_vsync_async;
+          vsync_sync <= vsync_meta;
+        end
+      end
+      assign vsync_level = vsync_sync;
+    end
+  endgenerate
 
   // STATUS[8]=像素复位释放；[9]=串行时钟活动；[10]=VSYNC变化；
   // [11]=MMCM锁定；[12]=像素时钟活动；[13]=复位外部输入仍有效。

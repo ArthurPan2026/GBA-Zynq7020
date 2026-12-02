@@ -1,0 +1,181 @@
+schema_version = 1
+
+[policy]
+version = 2
+
+[timing]
+setup_wns_min_ns = 0.500
+hold_whs_min_ns = 0.200
+tns_abs_max_ns = 0.0005
+ths_abs_max_ns = 0.0005
+
+[implementation_margins]
+setup_clocks = ["clk_fpga_1", "clk_fpga_2", "evip_1080p60_pixel"]
+hold_clocks = ["clk_fpga_*", "evip_*_pixel", "evip_*_serdes", "evip_*_monitor", "logic_pixel_raw*", "serdes_pixel_clk*", "monitor_raw*"]
+
+[drc]
+errors_max = 0
+expected_reqp_1577_outputs = [
+  "serializer_mmcm/CLKOUT1",
+  "serializer_mmcm/CLKOUT2",
+  "serializer_mmcm/CLKOUT3",
+]
+
+[methodology]
+expected_dynamic_timing1_clocks = [
+  "evip_480_serdes",
+  "evip_720_serdes",
+  "evip_1080p30_serdes",
+  "evip_1080p60_serdes",
+]
+combined_zero_warning_rules = ["TIMING-13", "TIMING-28", "TIMING-30", "TIMING-34", "TIMING-42"]
+profile_zero_warning_rules = ["TIMING-1", "TIMING-13", "TIMING-28", "TIMING-30", "TIMING-34", "TIMING-42"]
+[methodology.combined_expected_warning_counts]
+TIMING-9 = 1
+
+[methodology.profile_expected_warning_counts]
+TIMING-9 = 1
+
+[cdc]
+profile_zero_critical_rules = ["CDC-10", "CDC-11", "CDC-12"]
+
+[cdc.combined_critical_counts]
+"CDC-4" = 8
+"CDC-10" = 0
+"CDC-11" = 0
+"CDC-12" = 0
+
+[cdc.profile_expected_critical_counts]
+"CDC-4" = 2
+
+[cdc.gray_pointer_paths]
+read_source_regex = "u_audio_fifo/rd_gray_reg\\[4:0\\]/C$"
+read_destination_regex = "u_audio_fifo/rd_gray_wsync1_reg\\[4:0\\]/D$"
+write_source_regex = "u_audio_fifo/wr_gray_reg\\[4:0\\]/C$"
+write_destination_regex = "u_audio_fifo/wr_gray_rsync1_reg\\[4:0\\]/D$"
+combined_per_direction = 4
+profile_per_direction = 1
+
+[hold_fix]
+candidate_slack_limit_ns = 0.200
+target_whs_ns = 0.200
+target_guardband_ns = 0.025
+collection_limit = 100000
+max_lut_delta = 3500
+max_bram_tile_delta = 0
+directive = "ExploreWithAggressiveHoldFix"
+
+[bus_skew]
+required_skew_ns = 5.5
+[[bus_skew.required_constraints]]
+name = "audio_fifo_read_gray"
+from_regex = "u_audio_fifo/rd_gray_reg\\[[0-9]+\\]"
+to_regex = "u_audio_fifo/rd_gray_wsync1_reg\\[[0-9]+\\]"
+min_endpoints = 5
+min_met_paths = 1
+min_met_slack_ns = 0.0
+
+[[bus_skew.required_constraints]]
+name = "audio_fifo_write_gray"
+from_regex = "u_audio_fifo/wr_gray_reg\\[[0-9]+\\]"
+to_regex = "u_audio_fifo/wr_gray_rsync1_reg\\[[0-9]+\\]"
+min_endpoints = 5
+min_met_paths = 1
+min_met_slack_ns = 0.0
+
+[[profiles]]
+id = 0
+name = "480p60"
+ref_period_ns = 7.943
+clock_prefix = "evip_480"
+ref_pin = "CLKIN1"
+ref_clock = "clkout2_raw"
+case_value = 1
+clkout0_divide_f = 5.0
+clkout1_divide = 25
+clkout2_divide = 25
+clkout3_divide = 5
+pixel_clock_hz = 25175000
+h_total = 800
+h_active = 640
+h_sync_start = 656
+v_total = 525
+v_active = 480
+v_sync_start = 490
+
+[[profiles]]
+id = 1
+name = "720p60"
+ref_period_ns = 6.7340067
+clock_prefix = "evip_720"
+ref_pin = "CLKIN2"
+ref_clock = "hd_ref_raw"
+case_value = 0
+clkout0_divide_f = 2.0
+clkout1_divide = 10
+clkout2_divide = 10
+clkout3_divide = 5
+pixel_clock_hz = 74250000
+h_total = 1650
+h_active = 1280
+h_sync_start = 1390
+v_total = 750
+v_active = 720
+v_sync_start = 725
+
+[[profiles]]
+id = 2
+name = "1080p30"
+ref_period_ns = 6.7340067
+clock_prefix = "evip_1080p30"
+ref_pin = "CLKIN2"
+ref_clock = "hd_ref_raw"
+case_value = 0
+clkout0_divide_f = 2.0
+clkout1_divide = 10
+clkout2_divide = 10
+clkout3_divide = 5
+pixel_clock_hz = 74250000
+h_total = 2200
+h_active = 1920
+h_sync_start = 2008
+v_total = 1125
+v_active = 1080
+v_sync_start = 1084
+
+[[profiles]]
+id = 3
+name = "1080p60"
+ref_period_ns = 6.7340067
+clock_prefix = "evip_1080p60"
+ref_pin = "CLKIN2"
+ref_clock = "hd_ref_raw"
+case_value = 0
+clkout0_divide_f = 1.0
+clkout1_divide = 5
+clkout2_divide = 5
+clkout3_divide = 5
+pixel_clock_hz = 148500000
+h_total = 2200
+h_active = 1920
+h_sync_start = 2008
+v_total = 1125
+v_active = 1080
+v_sync_start = 1084
+
+[pulse_width.exception]
+clock = "evip_1080p60_serial"
+check_type = "Min Period"
+lib_pin = "OSERDESE2/CLK"
+slack_ns = -0.320
+slack_tolerance_ns = 0.0005
+expected_endpoint_suffixes = [
+  "hdmi_tx/u_clock_serdes/serializer_master/CLK",
+  "hdmi_tx/u_clock_serdes/serializer_slave/CLK",
+  "hdmi_tx/u_data0_serdes/serializer_master/CLK",
+  "hdmi_tx/u_data0_serdes/serializer_slave/CLK",
+  "hdmi_tx/u_data1_serdes/serializer_master/CLK",
+  "hdmi_tx/u_data1_serdes/serializer_slave/CLK",
+  "hdmi_tx/u_data2_serdes/serializer_master/CLK",
+  "hdmi_tx/u_data2_serdes/serializer_slave/CLK",
+]

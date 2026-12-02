@@ -86,8 +86,10 @@ module axis_video_nn_scaler #(
                           (cfg_active_width == 0) || (cfg_active_height == 0) ||
                           (cfg_active_width > cfg_output_width) ||
                           (cfg_active_height > cfg_output_height) ||
-                          ((cfg_x_offset + cfg_active_width) > cfg_output_width) ||
-                          ((cfg_y_offset + cfg_active_height) > cfg_output_height) ||
+                          (({1'b0, cfg_x_offset} + {1'b0, cfg_active_width}) >
+                           {1'b0, cfg_output_width}) ||
+                          (({1'b0, cfg_y_offset} + {1'b0, cfg_active_height}) >
+                           {1'b0, cfg_output_height}) ||
                           (cfg_source_x_origin >= cfg_width) ||
                           (cfg_source_y_origin >= cfg_height) ||
                           (cfg_x_rem >= cfg_active_width) ||

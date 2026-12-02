@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import zipfile
 from typing import Any, Mapping
 
 
@@ -31,6 +32,10 @@ STAGE_ARTIFACTS = {
     "app": {"app_elf": "app.elf"},
     "boot": {"boot_bin": "BOOT.BIN"},
 }
+
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from scripts.flow.hardware_artifact_reuse import find_reusable_hardware, materialize_reusable_hardware
 
 
 class BackendError(RuntimeError):
@@ -152,6 +157,25 @@ def _publish(stage: str, sources: Mapping[str, Path]) -> dict[str, str]:
 
 def _hardware(vivado: Path, jobs: int, experiment_1080p60: bool = False) -> dict[str, Any]:
     _check_hw_contract()
+    project_file = Path(os.environ.get("FPGA_FLOW_PROJECT_FILE", str(ROOT / "fpga-project.toml")))
+    reusable = find_reusable_hardware(ROOT, project_file)
+    if reusable is not None:
+        materialize_reusable_hardware(reusable, OUTPUT_DIR)
+        published = _publish("hardware", {
+            "bitstream": ARTIFACT_DIR / "bitstream.bit",
+            "xsa": ARTIFACT_DIR / "hardware.xsa",
+        })
+        return {
+            "build_status": "SUCCESS",
+            "artifact_reused_from_run_id": reusable["run_id"],
+            "artifact_reuse_reason": "canonical RTL/package identity matched; post-route QoR was revalidated",
+            "experiment": reusable["qor_details"],
+            "source_artifacts": {
+                "bitstream": Path(reusable["bitstream"]).relative_to(ROOT).as_posix(),
+                "xsa": Path(reusable["xsa"]).relative_to(ROOT).as_posix(),
+            },
+            "published": published,
+        }
     env = os.environ.copy()
     env.pop("ZYNQ_GBA_PROJECT_DIR", None)
     env.update({
@@ -185,6 +209,16 @@ def _hardware(vivado: Path, jobs: int, experiment_1080p60: bool = False) -> dict
     experiment = json.loads((gate.parent / "experiment_1080p60.json").read_text())
     if not experiment.get("accepted"):
         raise BackendError("pulse-width gate failed")
+    with zipfile.ZipFile(VIVADO_XSA) as archive:
+        bitstreams = [name for name in archive.namelist() if name.lower().endswith(".bit")]
+        if len(bitstreams) != 1 or archive.read(bitstreams[0]) != VIVADO_BITSTREAM.read_bytes():
+            raise BackendError("XSA must contain the exact signed-off bitstream")
+    # FPGAFlow publishes stage outputs from a run-local directory.
+    resume_state = Path("state/hardware_design_resume.json")
+    persistent_state = ROOT / "build/fpga-flow" / resume_state
+    run_state = OUTPUT_DIR / resume_state
+    if persistent_state.resolve() != run_state.resolve():
+        _copy_atomic(persistent_state, run_state)
     published = _publish("hardware", {"bitstream": VIVADO_BITSTREAM, "xsa": VIVADO_XSA})
     return {
         "build_status": "SUCCESS",

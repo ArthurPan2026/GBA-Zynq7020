@@ -41,24 +41,21 @@ module hdmi_line_slot_scheduler #(
   localparam integer CONTROL_BEFORE_ISLAND = 12;
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_ONE = H_COUNT_WIDTH'(1);
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_TWENTY = H_COUNT_WIDTH'(20);
-  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_CONTROL_BEFORE_ISLAND =
-      H_COUNT_WIDTH'(CONTROL_BEFORE_ISLAND);
-  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_PREAMBLE_CYCLES =
-      H_COUNT_WIDTH'(PREAMBLE_CYCLES);
-  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_GUARD_CYCLES =
-      H_COUNT_WIDTH'(GUARD_CYCLES);
-  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_PACKET_CYCLES =
-      H_COUNT_WIDTH'(PACKET_CYCLES);
-  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_DATA_ISLAND_CYCLES =
-      H_COUNT_PREAMBLE_CYCLES + H_COUNT_GUARD_CYCLES +
-      H_COUNT_PACKET_CYCLES + H_COUNT_GUARD_CYCLES;
-  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_PACKET_START_OFFSET =
-      H_COUNT_PREAMBLE_CYCLES + H_COUNT_GUARD_CYCLES - H_COUNT_ONE;
-  logic [H_COUNT_WIDTH-1:0] island_start;
-  logic [H_COUNT_WIDTH-1:0] island_end;
+  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_PHASE_START_OFFSET =
+      H_COUNT_WIDTH'(CONTROL_BEFORE_ISLAND - 1);
+  localparam logic [5:0] PHASE_LAST = 6'd43;
   logic [H_COUNT_WIDTH-1:0] prepare_x;
   logic timing_locked;
   logic [H_COUNT_WIDTH-1:0] x_count;
+  logic [H_COUNT_WIDTH-1:0] phase_start_x;
+  logic [H_COUNT_WIDTH-1:0] profile_h_total_q;
+  logic [H_COUNT_WIDTH-1:0] profile_h_active_size_q;
+  logic [H_COUNT_WIDTH-1:0] profile_h_sync_start_q;
+  logic profile_hsync_active_level_q;
+  logic profile_geometry_changed;
+  logic line_wrap;
+  logic phase_active;
+  logic [5:0] phase_count;
   logic lookahead_de_q;
   logic [3:0] video_preamble_count;
   logic island_available;
@@ -69,8 +66,31 @@ module hdmi_line_slot_scheduler #(
   (* ASYNC_REG = "TRUE" *) logic hdmi_mode_meta, hdmi_mode_sync;
 
   always_comb begin
-    island_start = h_sync_start + H_COUNT_CONTROL_BEFORE_ISLAND;
-    island_end = island_start + H_COUNT_DATA_ISLAND_CYCLES;
+    profile_geometry_changed =
+        (h_total != profile_h_total_q) ||
+        (h_active_size != profile_h_active_size_q) ||
+        (h_sync_start != profile_h_sync_start_q) ||
+        (hsync_active_level != profile_hsync_active_level_q);
+    line_wrap = (h_total == '0) || (x_count >= h_total - H_COUNT_ONE);
+  end
+
+  // Cache profile geometry and predecode h_sync_start + 11 outside the
+  // per-pixel symbol-selection cone.
+  always_ff @(posedge pixel_clk or negedge aresetn) begin
+    if (!aresetn) begin
+      profile_h_total_q <= '0;
+      profile_h_active_size_q <= '0;
+      profile_h_sync_start_q <= '0;
+      profile_hsync_active_level_q <= 1'b0;
+      phase_start_x <= '0;
+    end else begin
+      profile_h_total_q <= h_total;
+      profile_h_active_size_q <= h_active_size;
+      profile_h_sync_start_q <= h_sync_start;
+      profile_hsync_active_level_q <= hsync_active_level;
+      if (profile_geometry_changed)
+        phase_start_x <= h_sync_start + H_COUNT_PHASE_START_OFFSET;
+    end
   end
 
   // The profile width is stable while video reset is held. Register its
@@ -118,7 +138,7 @@ module hdmi_line_slot_scheduler #(
       if (hsync_active_rise) begin
         x_count <= h_sync_start;
         timing_locked <= 1'b1;
-      end else if ((h_total == '0) || (x_count >= h_total - H_COUNT_ONE)) begin
+      end else if (line_wrap) begin
         x_count <= '0;
       end else begin
         x_count <= x_count + 1'b1;
@@ -134,6 +154,29 @@ module hdmi_line_slot_scheduler #(
     end
   end
 
+  // The 44-cycle phase window runs from the line coordinate alone. Packet
+  // availability and cancellation gate symbol emission, never phase timing.
+  always_ff @(posedge pixel_clk or negedge aresetn) begin
+    if (!aresetn) begin
+      phase_active <= 1'b0;
+      phase_count <= 6'd0;
+    end else if (profile_geometry_changed || line_wrap ||
+                 hsync_active_rise || (h_total == '0)) begin
+      phase_active <= 1'b0;
+      phase_count <= 6'd0;
+    end else if (!phase_active) begin
+      if (timing_locked && (x_count == phase_start_x)) begin
+        phase_active <= 1'b1;
+        phase_count <= 6'd0;
+      end
+    end else if (phase_count == PHASE_LAST) begin
+      phase_active <= 1'b0;
+      phase_count <= 6'd0;
+    end else begin
+      phase_count <= phase_count + 1'b1;
+    end
+  end
+
   always_comb begin
     symbol_mode = MODE_CONTROL;
     packet_start = 1'b0;
@@ -143,8 +186,7 @@ module hdmi_line_slot_scheduler #(
       if (video_de_delayed)
         symbol_mode = MODE_VIDEO;
     end else begin
-      // 让模式管线和延迟后的DE/编码器首符号按同一边沿对齐。
-      // 上升沿当拍计数器只置1；下一拍开始输出8拍前导，再输出2拍保护带。
+      // Preserve video preamble, guard, and DE priority over data islands.
       if (video_preamble_count >= 4'd1 &&
           video_preamble_count <= PREAMBLE_CYCLES) begin
         symbol_mode = MODE_VIDEO_PREAMBLE;
@@ -153,19 +195,16 @@ module hdmi_line_slot_scheduler #(
         symbol_mode = MODE_VIDEO_GUARD;
       end else if (video_de_delayed) begin
         symbol_mode = MODE_VIDEO;
-      end else if (timing_locked && island_available &&
-                   x_count >= island_start && x_count < island_end) begin
-        if (x_count < island_start + H_COUNT_PREAMBLE_CYCLES)
+      end else if (timing_locked && island_available && phase_active) begin
+        if (phase_count < PREAMBLE_CYCLES)
           symbol_mode = MODE_DATA_PREAMBLE;
-        else if (x_count < island_start + H_COUNT_PREAMBLE_CYCLES + H_COUNT_GUARD_CYCLES ||
-                 x_count >= island_start + H_COUNT_PREAMBLE_CYCLES +
-                            H_COUNT_GUARD_CYCLES + H_COUNT_PACKET_CYCLES)
+        else if (phase_count < PREAMBLE_CYCLES + GUARD_CYCLES ||
+                 phase_count >= PREAMBLE_CYCLES + GUARD_CYCLES + PACKET_CYCLES)
           symbol_mode = MODE_DATA_GUARD;
         else
           symbol_mode = MODE_DATA_PAYLOAD;
 
-        if (x_count == island_start + H_COUNT_PACKET_START_OFFSET &&
-            packet_loaded && !packet_cancel)
+        if ((phase_count == 6'd9) && packet_loaded && !packet_cancel)
           packet_start = 1'b1;
       end
     end

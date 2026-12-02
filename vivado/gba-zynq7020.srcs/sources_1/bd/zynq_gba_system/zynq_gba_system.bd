@@ -4124,7 +4124,7 @@
       },
       "hdmi_video_pipeline": {
         "vlnv": "panfpga.org:video:embedded_video_ip:1.0",
-        "ip_revision": "16",
+        "ip_revision": "19",
         "xci_name": "zynq_gba_system_hdmi_video_pipeline_0",
         "xci_path": "ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci",
         "inst_hier_path": "hdmi_video_pipeline",

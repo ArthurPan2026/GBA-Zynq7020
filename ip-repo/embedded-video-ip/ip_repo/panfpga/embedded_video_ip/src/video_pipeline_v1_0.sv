@@ -123,6 +123,59 @@ module video_pipeline_v1_0 #(
   logic [31:0] active_stride, active_bram_base;
   logic cfg_pending, mode_cfg_pending;
 
+  typedef struct packed {
+    logic enable;
+    logic [1:0] source;
+    logic scale;
+    logic stretch;
+    logic [1:0] format;
+    logic [15:0] width;
+    logic [15:0] height;
+    logic [31:0] stride;
+    logic [31:0] bram_base;
+    logic [10:0] active_width;
+    logic [10:0] active_height;
+    logic [10:0] x_offset;
+    logic [10:0] y_offset;
+    logic [10:0] x_origin;
+    logic [10:0] y_origin;
+    logic [10:0] x_step;
+    logic [10:0] x_rem;
+    logic [10:0] y_step;
+    logic [10:0] y_rem;
+    logic [1:0] mode_id;
+  } video_cfg_snapshot_t;
+
+  typedef enum logic [2:0] {
+    CFG_IDLE,
+    CFG_CHECK_SUMS,
+    CFG_CHECK_BOUNDS,
+    CFG_CHECK_POLICY,
+    CFG_WAIT_SAFE,
+    CFG_APPLY
+  } cfg_state_t;
+
+  video_cfg_snapshot_t cfg_snapshot;
+  cfg_state_t cfg_state;
+  logic [1:0] accepted_mode_id;
+  logic accepted_config_valid;
+  logic [10:0] candidate_output_width_comb, candidate_output_height_comb;
+  logic [10:0] candidate_output_width_q, candidate_output_height_q;
+  logic [11:0] candidate_x_end_sum_comb, candidate_y_end_sum_comb;
+  logic [11:0] candidate_x_end_sum_q, candidate_y_end_sum_q;
+  logic candidate_source_enabled_comb;
+  logic cfg_stage1_invalid_comb, cfg_stage2_invalid_comb, cfg_stage3_invalid_comb;
+  logic cfg_final_invalid_comb;
+  logic cfg_stage1_invalid_q, cfg_stage2_invalid_q;
+  logic cfg_candidate_invalid;
+  logic cfg_commit_accept;
+  logic cfg_candidate_wait_reset, cfg_candidate_wait_mode_idle;
+  logic mode_transition_needs_config;
+  (* KEEP = "TRUE" *) logic cfg_apply_control_q;
+  (* KEEP = "TRUE" *) logic cfg_apply_memory_q;
+  (* KEEP = "TRUE" *) logic cfg_apply_horizontal_q;
+  (* KEEP = "TRUE" *) logic cfg_apply_vertical_q;
+
   logic [31:0] bram_axis_tdata;
   logic bram_axis_tvalid, bram_axis_tready, bram_axis_tuser, bram_axis_tlast;
   logic [31:0] mux_tdata;
@@ -133,7 +186,6 @@ module video_pipeline_v1_0 #(
   logic [31:0] bram_error_flags;
   logic [31:0] scaler_error_flags;
   logic bram_start_pending, bram_start_reader;
-  logic source_request_enabled;
   logic invalid_profile_request, invalid_profile_error;
   logic [1:0] selected_source, selected_format;
   logic pass_busy;
@@ -206,42 +258,79 @@ module video_pipeline_v1_0 #(
   endfunction
 
   always_comb begin
-    req_output_width = (ENABLE_OUTPUT_MODE != 0) ? output_width_for_mode(video_mode_request) : 11'(OUTPUT_WIDTH);
-    req_output_height = (ENABLE_OUTPUT_MODE != 0) ? output_height_for_mode(video_mode_request) : 11'(OUTPUT_HEIGHT);
-    case (cfg_source)
-      2'd0: source_request_enabled = (ENABLE_BRAM_SOURCE != 0);
-      2'd1: source_request_enabled = (ENABLE_HLS_SOURCE != 0);
-      2'd2: source_request_enabled = (ENABLE_VDMA_SOURCE != 0);
-      default: source_request_enabled = 1'b0;
+    req_output_width = (ENABLE_OUTPUT_MODE != 0) ?
+                       output_width_for_mode(accepted_mode_id) : 11'(OUTPUT_WIDTH);
+    req_output_height = (ENABLE_OUTPUT_MODE != 0) ?
+                        output_height_for_mode(accepted_mode_id) : 11'(OUTPUT_HEIGHT);
+    candidate_output_width_comb = (ENABLE_OUTPUT_MODE != 0) ?
+                                  output_width_for_mode(cfg_snapshot.mode_id) : 11'(OUTPUT_WIDTH);
+    candidate_output_height_comb = (ENABLE_OUTPUT_MODE != 0) ?
+                                   output_height_for_mode(cfg_snapshot.mode_id) : 11'(OUTPUT_HEIGHT);
+
+    case (cfg_snapshot.source)
+      2'd0: candidate_source_enabled_comb = (ENABLE_BRAM_SOURCE != 0);
+      2'd1: candidate_source_enabled_comb = (ENABLE_HLS_SOURCE != 0);
+      2'd2: candidate_source_enabled_comb = (ENABLE_VDMA_SOURCE != 0);
+      default: candidate_source_enabled_comb = 1'b0;
     endcase
 
-    invalid_profile_request = !source_request_enabled ||
-        (cfg_width == 0) || (cfg_height == 0) ||
-        (cfg_width > MAX_INPUT_WIDTH) || (cfg_height > MAX_INPUT_HEIGHT) ||
-        (req_output_width == 0) || (req_output_height == 0) ||
-        (req_output_width > OUTPUT_WIDTH) || (req_output_height > OUTPUT_HEIGHT) ||
-        (req_active_width == 0) || (req_active_height == 0) ||
-        (req_active_width > req_output_width) || (req_active_height > req_output_height) ||
-        ((req_x_offset + req_active_width) > req_output_width) ||
-        ((req_y_offset + req_active_height) > req_output_height) ||
-        (req_x_origin >= cfg_width) || (req_y_origin >= cfg_height) ||
-        (req_x_rem >= req_active_width) || (req_y_rem >= req_active_height) ||
-        (req_x_step > MAX_INPUT_WIDTH) || (req_y_step > MAX_INPUT_HEIGHT) ||
-        ((ENABLE_OUTPUT_MODE != 0) && (req_output_width == 0 || req_output_height == 0)) ||
-        ((ENABLE_OUTPUT_MODE != 0) && (video_mode_request == 2'd3) && !ENABLE_1080P60) ||
-        ((SOURCE_SELECT_MODE != 0) && (cfg_source != FIXED_SOURCE)) ||
-        ((FORMAT_SELECT_MODE != 0) && (cfg_source != 2'd0) &&
-         (cfg_format != FIXED_FORMAT));
+    candidate_x_end_sum_comb = {1'b0, cfg_snapshot.x_offset} +
+                               {1'b0, cfg_snapshot.active_width};
+    candidate_y_end_sum_comb = {1'b0, cfg_snapshot.y_offset} +
+                               {1'b0, cfg_snapshot.active_height};
+
+    cfg_stage1_invalid_comb = !candidate_source_enabled_comb ||
+        (cfg_snapshot.width == 0) || (cfg_snapshot.height == 0) ||
+        (cfg_snapshot.width > MAX_INPUT_WIDTH) || (cfg_snapshot.height > MAX_INPUT_HEIGHT) ||
+        (candidate_output_width_comb == 0) || (candidate_output_height_comb == 0) ||
+        (candidate_output_width_comb > OUTPUT_WIDTH) ||
+        (candidate_output_height_comb > OUTPUT_HEIGHT) ||
+        (cfg_snapshot.active_width == 0) || (cfg_snapshot.active_height == 0) ||
+        (cfg_snapshot.active_width > candidate_output_width_comb) ||
+        (cfg_snapshot.active_height > candidate_output_height_comb) ||
+        ((ENABLE_OUTPUT_MODE != 0) && (cfg_snapshot.mode_id == 2'd3) && !ENABLE_1080P60);
+
+    cfg_stage2_invalid_comb =
+        (candidate_x_end_sum_q > {1'b0, candidate_output_width_q}) ||
+        (candidate_y_end_sum_q > {1'b0, candidate_output_height_q}) ||
+        (cfg_snapshot.x_origin >= cfg_snapshot.width) ||
+        (cfg_snapshot.y_origin >= cfg_snapshot.height) ||
+        (cfg_snapshot.x_rem >= cfg_snapshot.active_width) ||
+        (cfg_snapshot.y_rem >= cfg_snapshot.active_height);
+
+    cfg_stage3_invalid_comb =
+        (cfg_snapshot.x_step > MAX_INPUT_WIDTH) ||
+        (cfg_snapshot.y_step > MAX_INPUT_HEIGHT) ||
+        ((SOURCE_SELECT_MODE != 0) && (cfg_snapshot.source != FIXED_SOURCE)) ||
+        ((FORMAT_SELECT_MODE != 0) && (cfg_snapshot.source != 2'd0) &&
+         (cfg_snapshot.format != FIXED_FORMAT));
     if (ENABLE_SCALER == 0) begin
-      // A scaler-free profile only accepts an exact output-sized 1:1 frame.
-      invalid_profile_request = invalid_profile_request ||
-          (cfg_width != req_output_width) || (cfg_height != req_output_height) ||
-          (req_active_width != req_output_width) || (req_active_height != req_output_height) ||
-          (req_x_offset != 0) || (req_y_offset != 0) ||
-          (req_x_origin != 0) || (req_y_origin != 0) ||
-          (req_x_step != 1) || (req_x_rem != 0) ||
-          (req_y_step != 1) || (req_y_rem != 0);
+      cfg_stage3_invalid_comb = cfg_stage3_invalid_comb ||
+          (cfg_snapshot.width != candidate_output_width_q) ||
+          (cfg_snapshot.height != candidate_output_height_q) ||
+          (cfg_snapshot.active_width != candidate_output_width_q) ||
+          (cfg_snapshot.active_height != candidate_output_height_q) ||
+          (cfg_snapshot.x_offset != 0) || (cfg_snapshot.y_offset != 0) ||
+          (cfg_snapshot.x_origin != 0) || (cfg_snapshot.y_origin != 0) ||
+          (cfg_snapshot.x_step != 1) || (cfg_snapshot.x_rem != 0) ||
+          (cfg_snapshot.y_step != 1) || (cfg_snapshot.y_rem != 0);
     end
+    cfg_final_invalid_comb = cfg_stage1_invalid_q ||
+                             cfg_stage2_invalid_q ||
+                             cfg_stage3_invalid_comb;
+
+    // The mode controller accepts requests only while idle or failed. A busy
+    // combined mode+geometry commit is rejected as one atomic request.
+    cfg_commit_accept = cfg_commit &&
+        !((ENABLE_OUTPUT_MODE != 0) && video_mode_commit && video_mode_busy);
+
+    // Ordinary commits made while a transition awaits geometry must be applied
+    // during reset hold. Commits arriving during the final VSYNC wait are held
+    // until the current transition completes.
+    mode_transition_needs_config = (ENABLE_OUTPUT_MODE != 0) && video_mode_busy &&
+        ((video_mode_debug_state == 3'd3) ||
+         (video_mode_debug_state == 3'd4) ||
+         (video_mode_debug_state == 3'd5));
   end
 
   // A mode transition may pause AXI video mid-frame while the pixel clock is
@@ -251,14 +340,21 @@ module video_pipeline_v1_0 #(
                          !((ENABLE_OUTPUT_MODE != 0) && video_mode_pixel_reset_hold);
   assign stream_accept = !stream_hold && !abort_stream && !stream_config_settle &&
                          !((ENABLE_OUTPUT_MODE != 0) && video_mode_pixel_reset_hold);
+
   // The mode FSM consumes this stable acknowledgement on a following cycle.
+  // Compare against the accepted mode snapshot rather than live CTRL shadow bits.
   always_ff @(posedge aclk) begin
-    if (!aresetn) video_mode_config_ready <= (ENABLE_OUTPUT_MODE == 0);
-    else video_mode_config_ready <= (ENABLE_OUTPUT_MODE == 0) ||
-        (!cfg_commit && !cfg_pending && !mode_cfg_pending && !video_mode_commit &&
-         !cfg_busy && !invalid_profile_request &&
-         (active_output_width == req_output_width) && (active_output_height == req_output_height));
+    if (!aresetn)
+      video_mode_config_ready <= (ENABLE_OUTPUT_MODE == 0);
+    else
+      video_mode_config_ready <= (ENABLE_OUTPUT_MODE == 0) ||
+          (accepted_config_valid && (cfg_state == CFG_IDLE) &&
+           !cfg_pending && !mode_cfg_pending && !cfg_commit &&
+           !video_mode_commit && !cfg_busy && !invalid_profile_request &&
+           (active_output_width == req_output_width) &&
+           (active_output_height == req_output_height));
   end
+
   assign selected_source = (SOURCE_SELECT_MODE != 0) ? FIXED_SOURCE : active_source;
   // BRAM RGB565 is expanded by its reader; other sources use the configured format.
   assign selected_format = (selected_source == 2'd0) ? 2'd2 :
@@ -281,54 +377,198 @@ module video_pipeline_v1_0 #(
       active_x_origin <= '0; active_y_origin <= '0;
       active_x_step <= 10'd1; active_x_rem <= '0;
       active_y_step <= 10'd1; active_y_rem <= '0;
+      accepted_mode_id <= 2'd0;
+      accepted_config_valid <= 1'b1;
+      cfg_snapshot <= '0;
+      cfg_state <= CFG_IDLE;
       cfg_pending <= 1'b0;
       mode_cfg_pending <= 1'b0;
+      cfg_candidate_wait_reset <= 1'b0;
+      cfg_candidate_wait_mode_idle <= 1'b0;
+      candidate_output_width_q <= 11'd640;
+      candidate_output_height_q <= 11'd480;
+      candidate_x_end_sum_q <= '0;
+      candidate_y_end_sum_q <= '0;
+      cfg_stage1_invalid_q <= 1'b0;
+      cfg_stage2_invalid_q <= 1'b0;
+      cfg_candidate_invalid <= 1'b0;
+      invalid_profile_request <= 1'b0;
       stream_hold <= 1'b0;
       stream_config_settle <= 1'b0;
       invalid_profile_error <= 1'b0;
+      cfg_apply_control_q <= 1'b0;
+      cfg_apply_memory_q <= 1'b0;
+      cfg_apply_horizontal_q <= 1'b0;
+      cfg_apply_vertical_q <= 1'b0;
     end else begin
-      stream_config_settle <= cfg_commit || cfg_pending || mode_cfg_pending || video_mode_commit;
+      cfg_apply_control_q <= 1'b0;
+      cfg_apply_memory_q <= 1'b0;
+      cfg_apply_horizontal_q <= 1'b0;
+      cfg_apply_vertical_q <= 1'b0;
+      stream_config_settle <= cfg_commit_accept || cfg_pending || mode_cfg_pending;
+
       if (abort_stream)
         stream_hold <= 1'b1;
       else if (resume_stream)
         stream_hold <= 1'b0;
       if (clear_errors)
         invalid_profile_error <= 1'b0;
-      if (cfg_commit) begin
-        cfg_pending <= 1'b1;
-        if ((ENABLE_OUTPUT_MODE != 0) && video_mode_commit)
+
+      if (cfg_commit_accept) begin
+        cfg_snapshot.enable <= cfg_enable;
+        cfg_snapshot.source <= cfg_source;
+        cfg_snapshot.scale <= cfg_scale;
+        cfg_snapshot.stretch <= cfg_stretch;
+        cfg_snapshot.format <= cfg_format;
+        cfg_snapshot.width <= cfg_width;
+        cfg_snapshot.height <= cfg_height;
+        cfg_snapshot.stride <= cfg_stride;
+        cfg_snapshot.bram_base <= cfg_bram_base;
+        cfg_snapshot.active_width <= req_active_width;
+        cfg_snapshot.active_height <= req_active_height;
+        cfg_snapshot.x_offset <= req_x_offset;
+        cfg_snapshot.y_offset <= req_y_offset;
+        cfg_snapshot.x_origin <= req_x_origin;
+        cfg_snapshot.y_origin <= req_y_origin;
+        cfg_snapshot.x_step <= req_x_step;
+        cfg_snapshot.x_rem <= req_x_rem;
+        cfg_snapshot.y_step <= req_y_step;
+        cfg_snapshot.y_rem <= req_y_rem;
+        cfg_snapshot.mode_id <=
+            ((ENABLE_OUTPUT_MODE != 0) && video_mode_commit) ?
+             video_mode_request : accepted_mode_id;
+
+        if ((ENABLE_OUTPUT_MODE != 0) && video_mode_commit) begin
           mode_cfg_pending <= 1'b1;
-      end
-      if ((cfg_commit || cfg_pending) && !cfg_busy &&
-          (((ENABLE_OUTPUT_MODE == 0) || (!mode_cfg_pending && !video_mode_commit)) ||
-           video_mode_pixel_reset_hold || invalid_profile_request)) begin
-        if (invalid_profile_request) begin
-          // Reject unsupported mode/geometry changes and stop output until
-          // software submits a valid configuration. ERROR_FLAGS[4] is sticky.
-          active_enable <= 1'b0;
-          invalid_profile_error <= 1'b1;
-          cfg_pending <= 1'b0;
+          cfg_candidate_wait_reset <=
+              (video_mode_request != video_mode_active) ||
+              (video_mode_debug_state == 3'd7) || video_mode_pixel_reset_hold;
+          cfg_candidate_wait_mode_idle <= 1'b0;
+          if ((video_mode_request != 2'd3) || ENABLE_1080P60)
+            accepted_mode_id <= video_mode_request;
+        end else if (ENABLE_OUTPUT_MODE == 0) begin
+          cfg_candidate_wait_reset <= 1'b0;
+          cfg_candidate_wait_mode_idle <= 1'b0;
           mode_cfg_pending <= 1'b0;
+        end else if (cfg_pending) begin
+          // The latest ordinary commit replaces the snapshot while preserving
+          // the accepted mode transaction's safe-apply requirements.
+          cfg_candidate_wait_reset <= cfg_candidate_wait_reset;
+          cfg_candidate_wait_mode_idle <= cfg_candidate_wait_mode_idle;
         end else begin
-          active_enable <= cfg_enable;
-          active_source <= (SOURCE_SELECT_MODE != 0) ? FIXED_SOURCE : cfg_source;
-          active_scale <= cfg_scale;
-          active_stretch <= cfg_stretch;
-          active_format <= (FORMAT_SELECT_MODE != 0) ? FIXED_FORMAT : cfg_format;
-          active_width <= cfg_width;
-          active_height <= cfg_height;
-          active_stride <= cfg_stride;
-          active_bram_base <= cfg_bram_base;
-          active_active_width <= req_active_width; active_active_height <= req_active_height;
-          active_x_offset <= req_x_offset; active_y_offset <= req_y_offset;
-          active_output_width <= req_output_width; active_output_height <= req_output_height;
-          active_x_origin <= req_x_origin; active_y_origin <= req_y_origin;
-          active_x_step <= req_x_step; active_x_rem <= req_x_rem;
-          active_y_step <= req_y_step; active_y_rem <= req_y_rem;
-          cfg_pending <= 1'b0;
-          mode_cfg_pending <= 1'b0;
-          stream_hold <= 1'b0;
+          cfg_candidate_wait_reset <= video_mode_pixel_reset_hold ||
+                                      mode_transition_needs_config;
+          cfg_candidate_wait_mode_idle <= video_mode_busy &&
+                                          !video_mode_pixel_reset_hold &&
+                                          !mode_transition_needs_config;
+          mode_cfg_pending <= mode_transition_needs_config;
         end
+
+        accepted_config_valid <= 1'b0;
+        cfg_pending <= 1'b1;
+        cfg_state <= CFG_CHECK_SUMS;
+        cfg_stage1_invalid_q <= 1'b0;
+        cfg_stage2_invalid_q <= 1'b0;
+        cfg_candidate_invalid <= 1'b0;
+        invalid_profile_request <= 1'b0;
+      end else begin
+        case (cfg_state)
+          CFG_IDLE: begin
+          end
+
+          CFG_CHECK_SUMS: begin
+            candidate_output_width_q <= candidate_output_width_comb;
+            candidate_output_height_q <= candidate_output_height_comb;
+            candidate_x_end_sum_q <= candidate_x_end_sum_comb;
+            candidate_y_end_sum_q <= candidate_y_end_sum_comb;
+            cfg_stage1_invalid_q <= cfg_stage1_invalid_comb;
+            cfg_state <= CFG_CHECK_BOUNDS;
+          end
+
+          CFG_CHECK_BOUNDS: begin
+            cfg_stage2_invalid_q <= cfg_stage2_invalid_comb;
+            cfg_state <= CFG_CHECK_POLICY;
+          end
+
+          CFG_CHECK_POLICY: begin
+            cfg_candidate_invalid <= cfg_final_invalid_comb;
+            invalid_profile_request <= cfg_final_invalid_comb;
+            if (cfg_final_invalid_comb) begin
+              active_enable <= 1'b0;
+              invalid_profile_error <= 1'b1;
+              accepted_config_valid <= 1'b0;
+              cfg_pending <= 1'b0;
+              mode_cfg_pending <= 1'b0;
+              cfg_candidate_wait_reset <= 1'b0;
+              cfg_candidate_wait_mode_idle <= 1'b0;
+              cfg_state <= CFG_IDLE;
+            end else begin
+              cfg_state <= CFG_WAIT_SAFE;
+            end
+          end
+
+          CFG_WAIT_SAFE: begin
+            if (!cfg_busy &&
+                (!cfg_candidate_wait_reset || video_mode_pixel_reset_hold) &&
+                (!cfg_candidate_wait_mode_idle || !video_mode_busy)) begin
+              cfg_apply_control_q <= 1'b1;
+              cfg_apply_memory_q <= 1'b1;
+              cfg_apply_horizontal_q <= 1'b1;
+              cfg_apply_vertical_q <= 1'b1;
+              cfg_state <= CFG_APPLY;
+            end
+          end
+
+          CFG_APPLY: begin
+            if (cfg_apply_control_q) begin
+              active_enable <= cfg_snapshot.enable;
+              active_source <= (SOURCE_SELECT_MODE != 0) ?
+                               FIXED_SOURCE : cfg_snapshot.source;
+              active_scale <= cfg_snapshot.scale;
+              active_stretch <= cfg_snapshot.stretch;
+              active_format <= (FORMAT_SELECT_MODE != 0) ?
+                               FIXED_FORMAT : cfg_snapshot.format;
+            end
+            if (cfg_apply_memory_q) begin
+              active_width <= cfg_snapshot.width;
+              active_height <= cfg_snapshot.height;
+              active_stride <= cfg_snapshot.stride;
+              active_bram_base <= cfg_snapshot.bram_base;
+            end
+            if (cfg_apply_horizontal_q) begin
+              active_active_width <= cfg_snapshot.active_width;
+              active_x_offset <= cfg_snapshot.x_offset;
+              active_output_width <= candidate_output_width_q;
+              active_x_origin <= cfg_snapshot.x_origin;
+              active_x_step <= cfg_snapshot.x_step;
+              active_x_rem <= cfg_snapshot.x_rem;
+            end
+            if (cfg_apply_vertical_q) begin
+              active_active_height <= cfg_snapshot.active_height;
+              active_y_offset <= cfg_snapshot.y_offset;
+              active_output_height <= candidate_output_height_q;
+              active_y_origin <= cfg_snapshot.y_origin;
+              active_y_step <= cfg_snapshot.y_step;
+              active_y_rem <= cfg_snapshot.y_rem;
+            end
+            cfg_pending <= 1'b0;
+            mode_cfg_pending <= 1'b0;
+            cfg_candidate_wait_reset <= 1'b0;
+            cfg_candidate_wait_mode_idle <= 1'b0;
+            accepted_config_valid <= 1'b1;
+            stream_hold <= 1'b0;
+            cfg_state <= CFG_IDLE;
+          end
+
+          default: begin
+            cfg_state <= CFG_IDLE;
+            cfg_pending <= 1'b0;
+            mode_cfg_pending <= 1'b0;
+            cfg_candidate_wait_reset <= 1'b0;
+            cfg_candidate_wait_mode_idle <= 1'b0;
+            accepted_config_valid <= 1'b0;
+          end
+        endcase
       end
     end
   end

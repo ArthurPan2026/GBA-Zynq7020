@@ -2,7 +2,8 @@
 # build_bitstream.tcl — single-pass project build → bitstream → XSA export.
 # Skips synthesis / implementation when inputs haven't changed.
 #=============================================================================
-set script_dir [file dirname [file normalize [info script]]]
+set build_script_file [file normalize [info script]]
+set script_dir [file dirname $build_script_file]
 set repo_root  [file normalize [file join $script_dir .. ..]]
 if {[info exists ::env(ZYNQ_GBA_REPO_ROOT)] && $::env(ZYNQ_GBA_REPO_ROOT) ne {}} {
     set repo_root [file normalize $::env(ZYNQ_GBA_REPO_ROOT)]
@@ -28,6 +29,8 @@ set project_file  [file join $project_dir ${project_name}.xpr]
 set cache_script  [file join $repo_root scripts flow incremental_build_cache.py]
 source [file join $script_dir embedded_video_ip_consumer.tcl]
 source [file join $script_dir embedded_video_ip_bd.tcl]
+source [file join $script_dir hold_margin.tcl]
+source [file join $script_dir profile_timing_scenarios.tcl]
 
 set evip_root [file normalize [file join $repo_root ip-repo embedded-video-ip]]
 set evip_version_file [file join $evip_root VERSION]
@@ -81,6 +84,73 @@ proc run_cache_tool {python_cmd cache_script args} {
     return [string trim $result]
 }
 
+proc resume_checkpoint_matches {repo_root python_cmd cache_script manifest state version stage checkpoint} {
+    if {![file isfile $state] || ![file isfile $checkpoint]} {
+        return 0
+    }
+    set output [run_cache_tool $python_cmd $cache_script design-resume-check \
+        --root $repo_root --manifest $manifest --state $state \
+        --vivado-version $version --stage $stage --checkpoint $checkpoint]
+    return [expr {[string first "match\t" $output] == 0}]
+}
+
+proc resume_checkpoint_record {repo_root python_cmd cache_script manifest state version stage checkpoint} {
+    if {![file isfile $checkpoint]} {
+        error "Cannot record missing $stage checkpoint: $checkpoint"
+    }
+    return [run_cache_tool $python_cmd $cache_script design-resume-record \
+        --root $repo_root --manifest $manifest --state $state \
+        --vivado-version $version --stage $stage --checkpoint $checkpoint]
+}
+
+proc resume_force_up_to_date {run label} {
+    if {[lsearch -exact [list_property $run] NEEDS_REFRESH] < 0} {
+        error "Vivado run $label does not expose NEEDS_REFRESH"
+    }
+    set_property NEEDS_REFRESH false $run
+    if {[get_property NEEDS_REFRESH $run]} {
+        error "Vivado did not mark $label up-to-date after checkpoint identity verification"
+    }
+    log_step "$label marked up-to-date after design/checkpoint hash match"
+}
+
+
+# Tighten implementation targets while retaining the unmodified signoff XDC.
+proc configure_margin_hooks {run out_root policy} {
+    set hook_dir [file join $out_root implementation-hooks]
+    file mkdir $hook_dir
+    set baseline_xdc [file join $hook_dir original-timing.xdc]
+    set setup_clocks [dict get $policy setup_margin_clocks]
+    set hold_clocks [dict get $policy hold_margin_clocks]
+    set setup [dict get $policy setup_wns_min_ns]
+    set hold [dict get $policy hold_whs_min_ns]
+    foreach {property filename commands} [list \
+        STEPS.PLACE_DESIGN.TCL.PRE place_pre [list \
+            [list write_xdc -force -file $baseline_xdc] \
+            [list gba_set_margin setup $setup $setup_clocks]] \
+        STEPS.ROUTE_DESIGN.TCL.PRE route_pre [list \
+            [list gba_set_margin hold $hold $hold_clocks]] \
+        STEPS.POST_ROUTE_PHYS_OPT_DESIGN.TCL.POST postroute_post [list \
+            [list reset_timing] \
+            [list read_xdc -no_add $baseline_xdc] \
+            [list puts "GBA original timing constraints restored for signoff"]]] {
+        set hook [file join $hook_dir "$filename.tcl"]
+        set stream [open $hook w]
+        puts $stream {
+proc gba_set_margin {kind margin patterns} {
+    set clocks [get_clocks -quiet $patterns]
+    if {[llength $clocks] == 0} {
+        error "No clocks found for implementation $kind margin: $patterns"
+    }
+    puts "GBA implementation $kind uncertainty: $margin ns ($clocks)"
+    set_clock_uncertainty -$kind $margin $clocks
+}}
+        foreach command $commands { puts $stream $command }
+        close $stream
+        set_property $property $hook $run
+    }
+}
+
 proc verify_1080p60_mmcm_topology {} {
     set mmcm_cells [get_cells -quiet -hier -filter {REF_NAME == MMCME2_ADV && NAME =~ *serializer_mmcm}]
     if {[llength $mmcm_cells] != 1} {
@@ -110,6 +180,20 @@ proc verify_1080p60_mmcm_topology {} {
         if {[lsearch -exact $clk_fanin "$bufio_name/O"] < 0 ||
             [lsearch -exact $clkdiv_fanin "$bufr_name/O"] < 0} {
             error "OSERDESE2 $serdes is not driven through the verified BUFIO/BUFR outputs"
+        }
+    }
+    foreach {source_pin buffer_pattern} {
+        CLKOUT2 *video_output/clocks/logic_pixel_buffer
+        CLKOUT3 *video_output/clocks/serial_monitor_buffer
+    } {
+        set buffer_cells [get_cells -quiet -hier -filter "NAME =~ $buffer_pattern"]
+        if {[llength $buffer_cells] != 1} {
+            error "Expected one output buffer for serializer_mmcm/$source_pin"
+        }
+        set buffer_cell [lindex $buffer_cells 0]
+        set source_fanin [all_fanin -flat -startpoints_only -to [get_pins "$buffer_cell/I"]]
+        if {[lsearch -exact $source_fanin "$mmcm_name/$source_pin"] < 0} {
+            error "serializer_mmcm/$source_pin is not connected to $buffer_cell/I"
         }
     }
     foreach mode {480 720 1080p30 1080p60} {
@@ -159,7 +243,7 @@ proc verify_1080p60_mmcm_topology {} {
 }
 
 proc impl_gate {repo_root python_cmd cache_script {phase ""}} {
-    global out_root project_dir project_name
+    global out_root project_dir project_name qor_policy_file
     set report_dir [file join $out_root reports]
     if {$phase ne ""} {
         set report_dir [file join $report_dir $phase]
@@ -168,6 +252,10 @@ proc impl_gate {repo_root python_cmd cache_script {phase ""}} {
     set timing_report [file join $report_dir timing_summary.rpt]
     set drc_report [file join $report_dir drc.rpt]
     set bus_skew_report [file join $report_dir bus_skew.rpt]
+    set exceptions_report [file join $report_dir exceptions.rpt]
+    set methodology_report [file join $report_dir methodology.rpt]
+    set cdc_report [file join $report_dir cdc.rpt]
+    set clock_interaction_report [file join $report_dir clock_interaction.rpt]
     set experiment_1080p60 [expr {[info exists ::env(ZYNQ_GBA_EXPERIMENT_1080P60)] &&
                                   $::env(ZYNQ_GBA_EXPERIMENT_1080P60) eq "1"}]
 
@@ -197,32 +285,41 @@ proc impl_gate {repo_root python_cmd cache_script {phase ""}} {
     set pulse_report [file join $report_dir pulse_width.rpt]
     report_pulse_width -all_violators -limit 100000 -file $pulse_report
     report_bus_skew -warn_on_violation -file $bus_skew_report
+    report_exceptions -file $exceptions_report
+    report_methodology -file $methodology_report
+    report_cdc -details -file $cdc_report
+    report_clock_interaction -file $clock_interaction_report
     report_drc -file $drc_report
     set drc_error_violations [get_drc_violations -quiet -filter {SEVERITY == Error}]
     set drc_errors_actual [llength $drc_error_violations]
     set drc_errors_gate $drc_errors_actual
-    set allowed_topology_errors 0
-    if {$phase eq "pre-route" && $experiment_1080p60} {
-        set drc_errors_gate 0
-        foreach violation $drc_error_violations {
-            if {[get_property CHECK $violation] eq "REQP-1975"} {
-                incr allowed_topology_errors
-            } else {
-                incr drc_errors_gate
-            }
-        }
-    }
     set critical_warnings [llength [get_drc_violations -quiet -filter {SEVERITY == "Critical Warning"}]]
     close_design
 
-    set gate_args [list --timing-report $timing_report --pulse-report $pulse_report \
+    set gate_args [list \
+        --policy $qor_policy_file \
+        --timing-report $timing_report \
+        --drc-report $drc_report \
+        --methodology-report $methodology_report \
+        --cdc-report $cdc_report \
+        --pulse-report $pulse_report \
         --bus-skew-report $bus_skew_report \
-        --drc-errors $drc_errors_gate --critical-warnings $critical_warnings]
+        --drc-errors $drc_errors_gate \
+        --critical-warnings $critical_warnings]
     if {$experiment_1080p60} {
         lappend gate_args --experiment-1080p60
     }
     if {$phase eq "pre-route"} {
         lappend gate_args --pre-route
+    } else {
+        set hold_dir [file join $out_root reports post-route]
+        lappend gate_args \
+            --hold-baseline-util [file join $hold_dir hold_util_before.rpt] \
+            --hold-final-util [file join $hold_dir hold_util_after.rpt] \
+            --hold-audit [file join $hold_dir hold_audit.tsv] \
+            --valid-exceptions-report [file join $hold_dir valid_exceptions_after_cleanup.xdc] \
+            --original-constraints-snapshot [file join $hold_dir original_timing_constraints.xdc] \
+            --profile-scenarios-dir [file join $hold_dir profile-scenarios]
     }
     set result [run_cache_tool $python_cmd $cache_script gate {*}$gate_args]
     set fields [split $result "\t"]
@@ -238,26 +335,11 @@ proc impl_gate {repo_root python_cmd cache_script {phase ""}} {
     puts $gate_file "drc_errors=[lindex $fields 5]"
     puts $gate_file "drc_errors_gate=[lindex $fields 5]"
     puts $gate_file "drc_errors_actual=$drc_errors_actual"
-    puts $gate_file "pre_route_allowed_reqp1975=$allowed_topology_errors"
     puts $gate_file "critical_warnings=[lindex $fields 6]"
     close $gate_file
     return $fields
 }
 
-proc impl_run_succeeded {run} {
-    set status [string tolower [get_property STATUS $run]]
-    return [expr {[string match "*route_design finished*" $status] ||
-                  [string match "*write_bitstream finished*" $status] ||
-                  [string match "*write_bitstream complete*" $status]}]
-}
-
-proc impl_physopt_succeeded {run} {
-    set status [string tolower [get_property STATUS $run]]
-    return [expr {[string match "*phys_opt_design complete*" $status] ||
-                  [string match "*phys opt design complete*" $status] ||
-                  [string match "*physopt design complete*" $status] ||
-                  [string match "*not started route_design*" $status]}]
-}
 proc impl_postroute_physopt_succeeded {run} {
     set status [string tolower [get_property STATUS $run]]
     return [expr {[string match "*phys_opt_design (post-route) complete*" $status] ||
@@ -266,8 +348,60 @@ proc impl_postroute_physopt_succeeded {run} {
                   [string match "*not started write_bitstream*" $status]}]
 }
 
+proc run_impl_candidate {repo_root python_cmd cache_script experiment_1080p60 {resume_postroute 0}} {
+    global out_root project_dir project_name qor_policy qor_policy_file script_dir build_script_file resume_manifest resume_state vivado_version
+    set run [get_runs impl_1]
+
+    if {$resume_postroute} {
+        log_step "Resume hold-margin signoff from the matching routed checkpoint; skip synthesis, place, and route"
+    } else {
+        if {$experiment_1080p60} {
+            configure_margin_hooks $run $out_root $qor_policy
+        }
+        log_step "Run placement, timing-driven route, and standard post-route physical optimization"
+        launch_runs impl_1 -to_step {phys_opt_design (Post-Route)} -jobs 8
+        wait_on_run impl_1
+    }
+    if {![impl_postroute_physopt_succeeded $run]} {
+        error "Implementation did not complete route/post-route phys_opt_design: [get_property STATUS $run]"
+    }
+    set checkpoint [file join $project_dir "$project_name.runs" impl_1 zynq_gba_system_wrapper_postroute_physopt.dcp]
+    if {![file isfile $checkpoint]} {
+        error "Post-route checkpoint is missing for hold-margin optimization: $checkpoint"
+    }
+
+    resume_checkpoint_record $repo_root $python_cmd $cache_script \
+        $resume_manifest $resume_state $vivado_version routed $checkpoint
+
+    log_step "Optimize routed hold paths against the project-local margin policy"
+    qor_run_postroute_hold_fix $checkpoint [file join $out_root reports post-route] \
+        $qor_policy $qor_policy_file [file join $script_dir hold_margin.tcl] $build_script_file
+    resume_checkpoint_record $repo_root $python_cmd $cache_script \
+        $resume_manifest $resume_state $vivado_version routed $checkpoint
+
+    log_step "Evaluate four static clock-profile scenarios from the routed checkpoint"
+    qor_report_static_profile_scenarios $checkpoint \
+        [file join $out_root reports post-route profile-scenarios] \
+        $qor_policy_file $python_cmd $cache_script
+
+    set postroute_result [impl_gate $repo_root $python_cmd $cache_script post-route]
+    if {[lindex $postroute_result 0] ne "1"} {
+        error "Post-route original-constraint QoR gate failed; bitstream was skipped: $postroute_result"
+    }
+    log_step "Original-constraint post-route QoR gate passed"
+
+    # The signoff reports and bitstream refer to the same physical design.
+    set reports [file join $out_root reports]
+    foreach report [glob -nocomplain -types f -directory [file join $reports post-route] *] {
+        file copy -force $report $reports
+    }
+    return $checkpoint
+}
+
 proc launch_impl_and_gate {repo_root python_cmd cache_script use_incremental} {
     set run [get_runs impl_1]
+    set experiment_1080p60 [expr {[info exists ::env(ZYNQ_GBA_EXPERIMENT_1080P60)] &&
+                                  $::env(ZYNQ_GBA_EXPERIMENT_1080P60) eq "1"}]
     if {$use_incremental} {
         set_property AUTO_INCREMENTAL_CHECKPOINT 0 $run
         set_property INCREMENTAL_CHECKPOINT $::incremental_dcp $run
@@ -278,96 +412,27 @@ proc launch_impl_and_gate {repo_root python_cmd cache_script use_incremental} {
         log_step "Implementation uses clean placement and routing"
     }
 
-    # Placement timing is diagnostic. Give timing-driven routing a chance to
-    # repair setup, hold, and skew; only the final post-route gate releases a bitstream.
-    set experiment_1080p60 [expr {[info exists ::env(ZYNQ_GBA_EXPERIMENT_1080P60)] &&
-                                  $::env(ZYNQ_GBA_EXPERIMENT_1080P60) eq "1"}]
-    if {$experiment_1080p60} {
-        log_step "1080p60 experiment: place and physically optimize before route gate"
-        set physopt_error [catch {
-            launch_runs impl_1 -to_step phys_opt_design -jobs 8
-            wait_on_run impl_1
-        } physopt_message]
-        if {$physopt_error} {
-            error "1080p60 post-place physopt failed: $physopt_message"
-        }
-        if {![impl_physopt_succeeded $run]} {
-            error "1080p60 post-place run did not complete physopt: [get_property STATUS $run]"
-        }
-        set pre_route_error [catch {
-            impl_gate $repo_root $python_cmd $cache_script pre-route
-        } pre_route_result]
-        if {$pre_route_error} {
-            error "1080p60 pre-route QoR gate could not be evaluated: $pre_route_result"
-        }
-        if {[lindex $pre_route_result 0] ne "1"} {
-            error "1080p60 pre-route structural/DRC gate failed; routing was skipped: $pre_route_result"
-        }
-        log_step "1080p60 pre-route structural gate passed; attempting route and post-route phys_opt"
-        set postroute_error [catch {
-            launch_runs impl_1 -to_step {phys_opt_design (Post-Route)} -jobs 8
-            wait_on_run impl_1
-        } postroute_message]
-        if {$postroute_error} {
-            error "1080p60 route/post-route physopt failed: $postroute_message"
-        }
-        if {![impl_postroute_physopt_succeeded $run]} {
-            error "1080p60 run did not complete post-route phys_opt_design: [get_property STATUS $run]"
-        }
-        set postroute_gate_error [catch {
-            impl_gate $repo_root $python_cmd $cache_script post-route
-        } postroute_result]
-        if {$postroute_gate_error} {
-            error "1080p60 post-route QoR gate could not be evaluated: $postroute_result"
-        }
-        if {[lindex $postroute_result 0] ne "1"} {
-            error "1080p60 post-route QoR/DRC gate failed; bitstream was skipped: $postroute_result"
-        }
-        log_step "1080p60 post-route setup/hold/DRC gate passed; generating bitstream"
+    set first_error [catch {
+        run_impl_candidate $repo_root $python_cmd $cache_script $experiment_1080p60
+    } first_result first_options]
+    if {!$first_error} {
+        return $first_result
+    }
+    if {!$use_incremental} {
+        return -options $first_options $first_result
     }
 
-    set launch_error [catch {
-        launch_runs impl_1 -to_step write_bitstream -jobs 8
-        wait_on_run impl_1
-    } launch_message]
-    if {!$launch_error && [impl_run_succeeded $run]} {
-        set gate_error [catch {impl_gate $repo_root $python_cmd $cache_script} gate_result]
-        if {!$gate_error && [lindex $gate_result 0] eq "1"} {
-            return $gate_result
-        }
-        if {$gate_error} {
-            log_step "Implementation QoR/DRC check could not be read: $gate_result"
-        } else {
-            log_step "Implementation QoR/DRC gate failed: $gate_result"
-        }
-    } elseif {$launch_error} {
-        log_step "Implementation run failed: $launch_message"
-    } else {
-        log_step "Implementation run did not finish successfully: [get_property STATUS $run]"
+    log_step "Incremental implementation failed; retrying from a clean placement and routing run"
+    catch {reset_property INCREMENTAL_CHECKPOINT $run}
+    catch {set_property AUTO_INCREMENTAL_CHECKPOINT 0 $run}
+    reset_run impl_1
+    set retry_error [catch {
+        run_impl_candidate $repo_root $python_cmd $cache_script $experiment_1080p60
+    } retry_result retry_options]
+    if {$retry_error} {
+        return -options $retry_options "Clean implementation retry failed: $retry_result"
     }
-
-    if {$use_incremental} {
-        log_step "Retry implementation from a clean placement and routing run"
-        catch {reset_property INCREMENTAL_CHECKPOINT $run}
-        catch {set_property AUTO_INCREMENTAL_CHECKPOINT 0 $run}
-        reset_run impl_1
-        set launch_error [catch {
-            launch_runs impl_1 -to_step write_bitstream -jobs 8
-            wait_on_run impl_1
-        } launch_message]
-        if {!$launch_error && [impl_run_succeeded $run]} {
-            set gate_error [catch {impl_gate $repo_root $python_cmd $cache_script} gate_result]
-            if {!$gate_error && [lindex $gate_result 0] eq "1"} {
-                return $gate_result
-            }
-            if {$gate_error} {
-                error "Clean implementation QoR/DRC check failed: $gate_result"
-            }
-            error "Clean implementation QoR/DRC gate failed: $gate_result"
-        }
-        error "Clean implementation retry failed: $launch_message"
-    }
-    error "Clean implementation failed the status or QoR/DRC gate."
+    return $retry_result
 }
 
 #-----------------------------------------------------------------------------
@@ -396,6 +461,25 @@ if {![file isfile $project_file]} {
     error "Vivado working project is missing: $project_file"
 }
 set python_cmd [resolve_python]
+set qor_policy_file [file join $repo_root scripts flow qor_policy.toml]
+if {![file isfile $qor_policy_file]} {
+    error "QoR margin policy is missing: $qor_policy_file"
+}
+set policy_output [run_cache_tool $python_cmd $cache_script policy-values --policy $qor_policy_file]
+set qor_policy [dict create]
+foreach line [split $policy_output "\n"] {
+    if {$line eq ""} { continue }
+    set fields [split $line "\t"]
+    if {[llength $fields] != 2} {
+        error "QoR policy loader returned malformed data: $line"
+    }
+    dict set qor_policy [lindex $fields 0] [lindex $fields 1]
+}
+foreach key {policy_version candidate_slack_limit_ns target_whs_ns target_guardband_ns collection_limit max_lut_delta max_bram_tile_delta directive} {
+    if {![dict exists $qor_policy $key]} {
+        error "QoR policy is missing hold optimization value $key"
+    }
+}
 open_project $project_file
 if {$project_copy_mode} {
     foreach run_name {synth_1 impl_1} {
@@ -413,39 +497,81 @@ if {[llength $bd] != 1} {
 if {[llength $bd] != 1} {
     error "Tracked project must contain exactly one zynq_gba_system.bd"
 }
-# The project copy can carry stale ipshared HDL from the tracked Block Design.
-# Refresh the catalog and generated products from the current local IP package.
-set_property ip_repo_paths [list $evip_ip_repo] [current_project]
-update_ip_catalog
-open_bd_design $bd
-set embedded_video_ip_bd_cell [get_bd_cells -quiet hdmi_video_pipeline]
-if {[llength $embedded_video_ip_bd_cell] != 1} {
-    error "Tracked Block Design must contain exactly one hdmi_video_pipeline IP cell"
+set resume_manifest [file join $repo_root config hardware_resume.json]
+set resume_state [file join $repo_root build fpga-flow state hardware_design_resume.json]
+set vivado_version [string trim [version -short]]
+set synth_checkpoint [file join $project_dir "$project_name.runs" synth_1 zynq_gba_system_wrapper.dcp]
+set routed_checkpoint [file join $project_dir "$project_name.runs" impl_1 zynq_gba_system_wrapper_postroute_physopt.dcp]
+if {![file isfile $routed_checkpoint]} {
+    set routed_checkpoint [file join $project_dir "$project_name.runs" impl_1 zynq_gba_system_wrapper_routed.dcp]
 }
-log_step "Upgrade the embedded-video IP instance to the current repository revision"
-upgrade_bd_cells $embedded_video_ip_bd_cell
-evip_bd_configure_composite
-validate_bd_design
-set pipeline [get_bd_cells hdmi_video_pipeline]
-foreach {parameter expected} [list MAX_INPUT_WIDTH $evip_max_input_width MAX_INPUT_HEIGHT $evip_max_input_height MAX_SCALER_INPUT_WIDTH $evip_max_scaler_width MAX_SCALER_INPUT_HEIGHT $evip_max_scaler_height] {
-    set actual [get_property CONFIG.$parameter $pipeline]
-    if {$actual ne $expected} {
-        error "EmbeddedVideoIP $parameter: expected $expected, got $actual"
+set synth_resume_ok [resume_checkpoint_matches \
+    $repo_root $python_cmd $cache_script $resume_manifest $resume_state \
+    $vivado_version synth $synth_checkpoint]
+set routed_resume_ok [resume_checkpoint_matches \
+    $repo_root $python_cmd $cache_script $resume_manifest $resume_state \
+    $vivado_version routed $routed_checkpoint]
+if {$project_copy_mode} {
+    set synth_resume_ok 0
+    set routed_resume_ok 0
+}
+if {$routed_resume_ok && !$synth_resume_ok} {
+    set routed_resume_ok 0
+}
+if {$synth_resume_ok} {
+    log_step "Hardware source fingerprint and synthesis checkpoint match; skip Block Design regeneration"
+    if {$routed_resume_ok} {
+        log_step "Post-route checkpoint hash also matches; Vivado route can be reused"
     }
+} else {
+    log_step "Hardware source identity changed or no matching synthesis checkpoint; refresh the Block Design"
+    set bd [get_files -quiet [file join $project_dir gba-zynq7020.srcs sources_1 bd zynq_gba_system zynq_gba_system.bd]]
+    if {[llength $bd] != 1} {
+        set bd [get_files -quiet *zynq_gba_system.bd]
+    }
+    if {[llength $bd] != 1} {
+        error "Tracked project must contain exactly one zynq_gba_system.bd"
+    }
+    set_property ip_repo_paths [list $evip_ip_repo] [current_project]
+    update_ip_catalog
+    open_bd_design $bd
+    set embedded_video_ip_bd_cell [get_bd_cells -quiet hdmi_video_pipeline]
+    if {[llength $embedded_video_ip_bd_cell] != 1} {
+        error "Tracked Block Design must contain exactly one hdmi_video_pipeline IP cell"
+    }
+    log_step "Upgrade the embedded-video IP instance to the current repository revision"
+    upgrade_bd_cells $embedded_video_ip_bd_cell
+    evip_bd_configure_composite
+    validate_bd_design
+    set pipeline [get_bd_cells hdmi_video_pipeline]
+    foreach {parameter expected} [list MAX_INPUT_WIDTH $evip_max_input_width MAX_INPUT_HEIGHT $evip_max_input_height MAX_SCALER_INPUT_WIDTH $evip_max_scaler_width MAX_SCALER_INPUT_HEIGHT $evip_max_scaler_height] {
+        set actual [get_property CONFIG.$parameter $pipeline]
+        if {$actual ne $expected} {
+            error "EmbeddedVideoIP $parameter: expected $expected, got $actual"
+        }
+    }
+    save_bd_design
+    log_step "Applied current EmbeddedVideoIP consumer parameters to the Block Design"
+    log_step "Refresh Block Design output products from current IP sources"
+    generate_target all $bd
+    export_ip_user_files -of_objects $bd -no_script -sync -force
+    evip_bd_apply_z7_clock_constraints
+    set hdmi_clk_legacy_xdc [get_files -quiet *zynq_gba_system_hdmi_clk_gen_0.xdc]
+    if {[llength $hdmi_clk_legacy_xdc] > 0} {
+        set_property used_in_synthesis false $hdmi_clk_legacy_xdc
+        set_property used_in_implementation false $hdmi_clk_legacy_xdc
+    }
+    update_compile_order -fileset sources_1
+    set routed_resume_ok 0
 }
-save_bd_design
-log_step "Applied current EmbeddedVideoIP consumer parameters to the Block Design"
-log_step "Refresh Block Design output products from current IP sources"
-reset_target all $bd
-generate_target all $bd
-export_ip_user_files -of_objects $bd -no_script -sync -force
-evip_bd_apply_z7_clock_constraints
-set hdmi_clk_legacy_xdc [get_files -quiet *zynq_gba_system_hdmi_clk_gen_0.xdc]
-if {[llength $hdmi_clk_legacy_xdc] > 0} {
-    set_property used_in_synthesis false $hdmi_clk_legacy_xdc
-    set_property used_in_implementation false $hdmi_clk_legacy_xdc
+if {!$synth_resume_ok} {
+    log_step "No matching synthesis checkpoint; reset synthesis and implementation"
+    reset_run synth_1
+    reset_run impl_1
+} elseif {!$routed_resume_ok} {
+    log_step "Synthesis checkpoint matches; reset implementation for the changed or unrecorded route result"
+    reset_run impl_1
 }
-update_compile_order -fileset sources_1
 set need_full_rebuild 0
 
 set incremental_dcp {}
@@ -478,10 +604,12 @@ set_property STEPS.PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveFanoutOpt [get_runs 
 set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.IS_ENABLED true [get_runs impl_1]
 set_property STEPS.POST_ROUTE_PHYS_OPT_DESIGN.ARGS.DIRECTIVE AggressiveExplore [get_runs impl_1]
 
-# Only reset runs if this is a full rebuild
-if {$need_full_rebuild} {
-    reset_run synth_1
-    reset_run impl_1
+# Force a Vivado run current only after design and checkpoint hashes match.
+if {$synth_resume_ok} {
+    resume_force_up_to_date [get_runs synth_1] "synth_1"
+}
+if {$routed_resume_ok} {
+    resume_force_up_to_date [get_runs impl_1] "impl_1"
 }
 
 # Check if synthesis output is already valid
@@ -492,7 +620,10 @@ if {[llength $synth_run] > 0} {
     set synth_status_lower [string tolower $synth_status]
     if {[string match "*out-of-date*" $synth_status_lower] ||
         [string match "*needs reset*" $synth_status_lower]} {
-        log_step "Synthesis inputs changed; reset synthesis and implementation runs"
+        if {$synth_resume_ok} {
+            error "Vivado still reports synth_1 out-of-date after verified NEEDS_REFRESH reset"
+        }
+        log_step "Synthesis design fingerprint changed; reset synthesis and implementation runs"
         reset_run synth_1
         reset_run impl_1
         set synth_run [get_runs synth_1]
@@ -516,7 +647,9 @@ if {!$synth_complete} {
         if {[get_property AUTO_INCREMENTAL_CHECKPOINT $synth_run]} {
             error "Unable to disable incremental synthesis for the 1080p60 experiment"
         }
-        reset_run synth_1
+        if {!$synth_resume_ok} {
+            reset_run synth_1
+        }
         log_step "1080p60 experiment synthesis has no incremental checkpoint"
     }
     launch_runs synth_1 -jobs 8
@@ -527,50 +660,55 @@ if {!$synth_complete} {
         error "Synthesis did not complete successfully: $synth_status"
     }
 }
+set synth_checkpoint [file join $project_dir "$project_name.runs" synth_1 zynq_gba_system_wrapper.dcp]
+resume_checkpoint_record $repo_root $python_cmd $cache_script \
+    $resume_manifest $resume_state $vivado_version synth $synth_checkpoint
 
 #-----------------------------------------------------------------------------
 # Stage 3 — Implementation (incremental when possible)
 #-----------------------------------------------------------------------------
 log_step "Stage 3: implementation"
 
-set impl_complete 0
-set impl_qor_result {}
-set impl_run [get_runs -quiet impl_1]
-if {[llength $impl_run] > 0} {
+set experiment_1080p60 0
+if {[info exists ::env(ZYNQ_GBA_EXPERIMENT_1080P60)] &&
+    $::env(ZYNQ_GBA_EXPERIMENT_1080P60) eq "1"} {
+    set experiment_1080p60 1
+}
+set resume_postroute 0
+set impl_run [get_runs impl_1]
+if {$routed_resume_ok} {
+    log_step "Matching routed checkpoint found; resume hold/signoff without synthesis, place, or route"
+    set resume_postroute 1
+} else {
     set impl_status_lower [string tolower [get_property STATUS $impl_run]]
     if {[string match "*out-of-date*" $impl_status_lower] ||
         [string match "*needs reset*" $impl_status_lower]} {
-        log_step "Implementation inputs changed; reset implementation run"
+        log_step "Implementation design fingerprint changed; reset implementation run"
         reset_run impl_1
-        set impl_run [get_runs impl_1]
-    }
-    if {[impl_run_succeeded $impl_run]} {
-        log_step "Stage 3: implementation already complete — skip"
-        set impl_complete 1
     }
 }
-
-if {!$impl_complete} {
-    set impl_qor_result [launch_impl_and_gate \
-        $repo_root $python_cmd $cache_script [expr {$incremental_dcp ne ""}]]
+if {$resume_postroute} {
+    set signed_off_dcp [run_impl_candidate \
+        $repo_root $python_cmd $cache_script $experiment_1080p60 1]
 } else {
-    set impl_qor_result [impl_gate $repo_root $python_cmd $cache_script]
-    if {[lindex $impl_qor_result 0] ne "1"} {
-        error "Existing implementation failed the QoR/DRC gate: $impl_qor_result"
-    }
+    set signed_off_dcp [launch_impl_and_gate \
+        $repo_root $python_cmd $cache_script [expr {$incremental_dcp ne ""}]]
 }
 
+# Stage 4 — Generate the bitstream directly from the signed-off DCP.
 #-----------------------------------------------------------------------------
-# Stage 4 — Export XSA
-#-----------------------------------------------------------------------------
-log_step "Stage 4: export XSA"
+set bitstream_file [file join $project_dir "$project_name.runs" impl_1 zynq_gba_system_wrapper.bit]
+log_step "Stage 4: write bitstream from the signed-off checkpoint and export XSA"
+open_checkpoint $signed_off_dcp
+write_bitstream -force $bitstream_file
+close_design
 
+# Export in the real project context to retain the Block Design handoff.
 open_run impl_1
 if {[file exists $xsa_file]} { file delete -force $xsa_file }
 write_hw_platform -fixed -include_bit -force -file $xsa_file
 log_step "done — $xsa_file"
-set routed_dcp [file join $project_dir gba-zynq7020.runs impl_1 zynq_gba_system_wrapper_routed.dcp]
-set bitstream_file [file join $project_dir gba-zynq7020.runs impl_1 zynq_gba_system_wrapper.bit]
+set routed_dcp $signed_off_dcp
 puts "GBA_BUILD_BITSTREAM=$bitstream_file"
 puts "GBA_BUILD_XSA=$xsa_file"
 puts "GBA_BUILD_ROUTED_DCP=$routed_dcp"

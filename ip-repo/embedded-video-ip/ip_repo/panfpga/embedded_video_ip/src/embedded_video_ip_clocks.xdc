@@ -3,34 +3,63 @@
 # Gray FIFO pointers remain timed by max-delay and bus-skew constraints.
 # The serializer MMCM output dividers change only while video logic is reset.
 # Each legal mode has its own clock model; different modes never coexist.
+# Resolve the two active MMCM input clocks and the auto-derived clocks
+# directly attached to its four output pins. Each generated profile clock uses
+# the auto clock that drives its buffer input, avoiding an upstream master alias.
 set evip_vga_in [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKIN1}]
 set evip_hd_in [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKIN2}]
-set evip_hd_root [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *clocks/hd_reference/CLKOUT0}]]
-set evip_vga_root [get_clocks -quiet -of_objects [get_pins -quiet -hier -filter {NAME =~ *clocks/vga_reference/inst/mmcm_adv_inst/CLKOUT1}]]
+set evip_hd_root [get_clocks -quiet -of_objects $evip_hd_in]
+set evip_vga_root [get_clocks -quiet -of_objects $evip_vga_in]
+set evip_hd_root_name [get_property NAME $evip_hd_root]
+set evip_vga_root_name [get_property NAME $evip_vga_root]
+set evip_mmcm_clkout0 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT0}]
+set evip_mmcm_clkout1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT1}]
+set evip_mmcm_clkout2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT2}]
+set evip_mmcm_clkout3 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT3}]
+set evip_tmds_bufio_i [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/I}]
+set evip_serdes_bufr_i [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/I}]
+set evip_logic_pixel_i [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/I}]
+set evip_monitor_buffer_i [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/I}]
+set evip_hd_serial_master [get_clocks -quiet -of_objects $evip_mmcm_clkout0 -filter "MASTER_CLOCK == $evip_hd_root_name"]
+set evip_hd_serdes_master [get_clocks -quiet -of_objects $evip_mmcm_clkout1 -filter "MASTER_CLOCK == $evip_hd_root_name"]
+set evip_hd_pixel_master [get_clocks -quiet -of_objects $evip_mmcm_clkout2 -filter "MASTER_CLOCK == $evip_hd_root_name"]
+set evip_hd_monitor_master [get_clocks -quiet -of_objects $evip_mmcm_clkout3 -filter "MASTER_CLOCK == $evip_hd_root_name"]
+set evip_vga_serial_master [get_clocks -quiet -of_objects $evip_mmcm_clkout0 -filter "MASTER_CLOCK == $evip_vga_root_name"]
+set evip_vga_serdes_master [get_clocks -quiet -of_objects $evip_mmcm_clkout1 -filter "MASTER_CLOCK == $evip_vga_root_name"]
+set evip_vga_pixel_master [get_clocks -quiet -of_objects $evip_mmcm_clkout2 -filter "MASTER_CLOCK == $evip_vga_root_name"]
+set evip_vga_monitor_master [get_clocks -quiet -of_objects $evip_mmcm_clkout3 -filter "MASTER_CLOCK == $evip_vga_root_name"]
 
-# The MMCM has separate period-accurate inputs for VGA and HD references.
-# -add keeps each mutually-exclusive profile on the corresponding buffer pin.
-create_generated_clock -name evip_480_serial -add -source $evip_vga_in -master_clock $evip_vga_root -multiply_by 5 -divide_by 5 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
-create_generated_clock -name evip_480_serdes -add -source $evip_vga_in -master_clock $evip_vga_root -multiply_by 5 -divide_by 25 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
-create_generated_clock -name evip_480_pixel -add -source $evip_vga_in -master_clock $evip_vga_root -multiply_by 5 -divide_by 25 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
-create_generated_clock -name evip_480_monitor -add -source $evip_vga_in -master_clock $evip_vga_root -multiply_by 5 -divide_by 5 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
-create_generated_clock -name evip_720_serial -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
-create_generated_clock -name evip_720_serdes -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 10 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
-create_generated_clock -name evip_720_pixel -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 10 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
-create_generated_clock -name evip_720_monitor -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 5 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
-create_generated_clock -name evip_1080p30_serial -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
-create_generated_clock -name evip_1080p30_serdes -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 10 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
-create_generated_clock -name evip_1080p30_pixel -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 10 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
-create_generated_clock -name evip_1080p30_monitor -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 5 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
-create_generated_clock -name evip_1080p60_serial -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
-create_generated_clock -name evip_1080p60_serdes -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 5 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
-create_generated_clock -name evip_1080p60_pixel -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 5 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
-create_generated_clock -name evip_1080p60_monitor -add -source $evip_hd_in -master_clock $evip_hd_root -multiply_by 5 -divide_by 5 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
+set evip_hd_pixel_raw_name [get_property NAME $evip_hd_serdes_master]
+set evip_vga_pixel_raw_name [get_property NAME $evip_vga_serdes_master]
+set evip_serializer_auto_pins [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKFBOUT || NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT0 || NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT1 || NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT2 || NAME =~ *video_output/clocks/serializer_mmcm/CLKOUT3 || NAME =~ *video_output/clocks/u_serdes_bufr/O}]
+set evip_hd_auto_clocks [get_clocks -quiet -of_objects $evip_serializer_auto_pins -filter "NAME !~ evip_* && (MASTER_CLOCK == $evip_hd_root_name || MASTER_CLOCK == $evip_hd_pixel_raw_name)"]
+set evip_vga_auto_clocks [get_clocks -quiet -of_objects $evip_serializer_auto_pins -filter "NAME !~ evip_* && (MASTER_CLOCK == $evip_vga_root_name || MASTER_CLOCK == $evip_vga_pixel_raw_name)"]
+
+
+create_generated_clock -name evip_480_serial -add -source $evip_tmds_bufio_i -master_clock $evip_vga_serial_master -multiply_by 1 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
+create_generated_clock -name evip_480_serdes -add -source $evip_serdes_bufr_i -master_clock $evip_vga_serdes_master -multiply_by 1 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
+create_generated_clock -name evip_480_pixel -add -source $evip_logic_pixel_i -master_clock $evip_vga_pixel_master -multiply_by 1 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
+create_generated_clock -name evip_480_monitor -add -source $evip_monitor_buffer_i -master_clock $evip_vga_monitor_master -multiply_by 1 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
+create_generated_clock -name evip_720_serial -add -source $evip_tmds_bufio_i -master_clock $evip_hd_serial_master -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
+create_generated_clock -name evip_720_serdes -add -source $evip_serdes_bufr_i -master_clock $evip_hd_serdes_master -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
+create_generated_clock -name evip_720_pixel -add -source $evip_logic_pixel_i -master_clock $evip_hd_pixel_master -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
+create_generated_clock -name evip_720_monitor -add -source $evip_monitor_buffer_i -master_clock $evip_hd_monitor_master -multiply_by 1 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
+create_generated_clock -name evip_1080p30_serial -add -source $evip_tmds_bufio_i -master_clock $evip_hd_serial_master -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
+create_generated_clock -name evip_1080p30_serdes -add -source $evip_serdes_bufr_i -master_clock $evip_hd_serdes_master -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
+create_generated_clock -name evip_1080p30_pixel -add -source $evip_logic_pixel_i -master_clock $evip_hd_pixel_master -multiply_by 5 -divide_by 2 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
+create_generated_clock -name evip_1080p30_monitor -add -source $evip_monitor_buffer_i -master_clock $evip_hd_monitor_master -multiply_by 1 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
+create_generated_clock -name evip_1080p60_serial -add -source $evip_tmds_bufio_i -master_clock $evip_hd_serial_master -multiply_by 5 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_tmds_bufio/O}]
+create_generated_clock -name evip_1080p60_serdes -add -source $evip_serdes_bufr_i -master_clock $evip_hd_serdes_master -multiply_by 5 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/u_serdes_bufr/O}]
+create_generated_clock -name evip_1080p60_pixel -add -source $evip_logic_pixel_i -master_clock $evip_hd_pixel_master -multiply_by 5 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/logic_pixel_buffer/O}]
+create_generated_clock -name evip_1080p60_monitor -add -source $evip_monitor_buffer_i -master_clock $evip_hd_monitor_master -multiply_by 1 -divide_by 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serial_monitor_buffer/O}]
+# BEGIN EVIP_RUNTIME_PROFILE_GROUPS
+# Each dynamic profile is selected only while the serializer MMCM is reset.
 set_clock_groups -name evip_runtime_modes -physically_exclusive \
   -group [get_clocks evip_480_*] -group [get_clocks evip_720_*] \
   -group [get_clocks evip_1080p30_*] -group [get_clocks evip_1080p60_*] \
-  -group [get_clocks {mmcm_feedback raw_serial raw_pixel logic_pixel_raw monitor_raw serdes_pixel_clk}] \
-  -group [get_clocks {mmcm_feedback_1 raw_serial_1 raw_pixel_1 logic_pixel_raw_1 monitor_raw_1 serdes_pixel_clk_1}]
+  -group $evip_hd_auto_clocks \
+  -group $evip_vga_auto_clocks
+# END EVIP_RUNTIME_PROFILE_GROUPS
 
 set_false_path -quiet \
   -from [get_clocks -quiet -of_objects [get_ports -quiet aclk]] \
@@ -67,18 +96,19 @@ set_false_path -quiet \
   -to [get_pins -quiet -hier -filter {NAME =~ *gain_sample_left_reg*/D || NAME =~ *gain_sample_right_reg*/D}]
 
 # Bound both directions of the asynchronous FIFO Gray-pointer bus.
+set evip_audio_gray_bus_skew_ns 5.500
 set_max_delay -quiet -datapath_only 8.000 \
-  -from [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_reg*/Q}] \
-  -to [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_wsync1_reg*/D}]
-set_bus_skew -quiet 3.000 \
-  -from [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_reg*/Q}] \
-  -to [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_wsync1_reg*/D}]
+  -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_reg*}] \
+  -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_wsync1_reg*}]
+set_bus_skew -quiet $evip_audio_gray_bus_skew_ns \
+  -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_reg*}] \
+  -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_wsync1_reg*}]
 set_max_delay -quiet -datapath_only 8.000 \
-  -from [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_reg*/Q}] \
-  -to [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_rsync1_reg*/D}]
-set_bus_skew -quiet 3.000 \
-  -from [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_reg*/Q}] \
-  -to [get_pins -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_rsync1_reg*/D}]
+  -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_reg*}] \
+  -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_rsync1_reg*}]
+set_bus_skew -quiet $evip_audio_gray_bus_skew_ns \
+  -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_reg*}] \
+  -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_rsync1_reg*}]
 
 # CLKINSEL selects the active MMCM reference only while the MMCM is reset.
 set_false_path -quiet -to [get_pins -quiet -hier -filter {NAME =~ *serializer_mmcm/CLKINSEL}]

@@ -28,7 +28,7 @@ app_config = "src/ps/app/src/app.yaml"
 source_roots = ["src/ps/app/src"]
 
 [dependencies.embedded_video_ip_hardware]
-version = "0.3.0-dev.15"
+version = "0.3.0-dev.18"
 package_dir = "ip-repo/embedded-video-ip"
 component_xml = "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml"
 metadata = [
@@ -41,7 +41,7 @@ metadata = [
 ]
 
 [dependencies.embedded_video_ip_ps_zynq7000]
-version = "0.3.0-dev.15"
+version = "0.3.0-dev.18"
 package_dir = "src/ps/app/src/Video/Lib"
 metadata = ["ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
 
@@ -1030,8 +1030,13 @@ menu-health = ["menu_health"]
 
 [adapters.hardware]
 command = ["python3.15", "scripts/flow/fpga_flow_artifacts.py", "--stage", "hardware", "--jobs", "4", "--vivado", "vivado", "--experiment-1080p60"]
-inputs = ["config/ps-pl-contract.json", "scripts/flow/fpga_flow_artifacts.py", "scripts/flow/generate_hw_contract.py", "scripts/vivado/build_bitstream.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "scripts/flow/incremental_build_cache.py"]
-outputs = ["build/fpga-flow/artifacts/bitstream.bit", "build/fpga-flow/artifacts/hardware.xsa", "build/fpga-flow/backend/hardware.json", "build/fpga-flow/vivado/hardware/reports/timing_summary.rpt", "build/fpga-flow/vivado/hardware/reports/pulse_width.rpt", "build/fpga-flow/vivado/hardware/reports/bus_skew.rpt", "build/fpga-flow/vivado/hardware/reports/experiment_1080p60.json", "build/fpga-flow/vivado/hardware/reports/drc.rpt", "build/fpga-flow/vivado/hardware/reports/qor_gate.tsv"]
+inputs = ["config/ps-pl-contract.json", "config/hardware_resume.json", "scripts/flow/fpga_flow_artifacts.py", "scripts/flow/hardware_artifact_reuse.py", "scripts/flow/generate_hw_contract.py", "scripts/vivado/build_bitstream.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "scripts/flow/incremental_build_cache.py", "scripts/flow/qor_policy.toml", "scripts/vivado/hold_margin.tcl", "scripts/vivado/profile_timing_scenarios.tcl"]
+mutable_inputs = [
+  "vivado/gba-zynq7020.xpr",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci",
+]
+outputs = ["build/fpga-flow/artifacts/bitstream.bit", "build/fpga-flow/artifacts/hardware.xsa", "build/fpga-flow/backend/hardware.json", "build/fpga-flow/state/hardware_design_resume.json", "build/fpga-flow/vivado/hardware/reports/timing_summary.rpt", "build/fpga-flow/vivado/hardware/reports/pulse_width.rpt", "build/fpga-flow/vivado/hardware/reports/bus_skew.rpt", "build/fpga-flow/vivado/hardware/reports/experiment_1080p60.json", "build/fpga-flow/vivado/hardware/reports/drc.rpt", "build/fpga-flow/vivado/hardware/reports/methodology.rpt", "build/fpga-flow/vivado/hardware/reports/cdc.rpt", "build/fpga-flow/vivado/hardware/reports/clock_interaction.rpt", "build/fpga-flow/vivado/hardware/reports/qor_gate.tsv", "build/fpga-flow/vivado/hardware/reports/qor_gate_details.json", "build/fpga-flow/vivado/hardware/reports/post-route/hold_util_before.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/hold_util_after.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/hold_audit.tsv", "build/fpga-flow/vivado/hardware/reports/post-route/exceptions_after_cleanup.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/valid_exceptions_after_cleanup.xdc", "build/fpga-flow/vivado/hardware/reports/post-route/original_timing_constraints.xdc", "build/fpga-flow/vivado/hardware/reports/post-route/profile-scenarios/*/*.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/profile-scenarios/*/*.tsv"]
 success_markers = ["FPGA_FLOW_ARTIFACT stage=hardware"]
 
 [adapters.deploy_qspi]

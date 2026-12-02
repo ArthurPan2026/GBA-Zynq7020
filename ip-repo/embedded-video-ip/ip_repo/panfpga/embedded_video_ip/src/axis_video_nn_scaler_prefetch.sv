@@ -34,13 +34,16 @@ module axis_video_nn_scaler_prefetch #(
 
   logic cfg_invalid_geometry, cfg_bypass_1to1;
   logic cfg_invalid_geometry_comb, cfg_bypass_1to1_comb;
-  logic [10:0] in_width, in_height, bypass_x_left, bypass_y_left;
+  logic [10:0] in_width, cfg_input_last_y, input_last_y, bypass_x_left, bypass_y_left;
+  logic cfg_input_single_column, cfg_input_single_pixel, input_single_column;
+  logic input_is_last_line, input_frame_finished, input_abort;
   logic [10:0] input_x, input_y, input_pixels_left, input_reuse_source_y;
   logic input_frame_active, input_frame_done, capture_active;
   logic capture_bank, next_write_bank, output_read_bank;
   logic [1:0] line_valid;
   logic [10:0] line_y0, line_y1;
   logic output_frame_completed, stream_synchronized;
+  logic frame_count_pending;
 
   logic [10:0] x_offset, y_offset, emit_x, out_y_total, active_y_count;
   logic [10:0] active_x_start_last, active_x_remaining;
@@ -81,9 +84,15 @@ module axis_video_nn_scaler_prefetch #(
     if (!aresetn) begin
       cfg_invalid_geometry <= 1'b1;
       cfg_bypass_1to1 <= 1'b0;
+      cfg_input_last_y <= '0;
+      cfg_input_single_column <= 1'b0;
+      cfg_input_single_pixel <= 1'b0;
     end else begin
       cfg_invalid_geometry <= cfg_invalid_geometry_comb;
       cfg_bypass_1to1 <= cfg_bypass_1to1_comb;
+      cfg_input_last_y <= cfg_height[10:0] - 11'd1;
+      cfg_input_single_column <= (cfg_width == 1);
+      cfg_input_single_pixel <= (cfg_width == 1) && (cfg_height == 1);
     end
   end
 
@@ -108,8 +117,10 @@ module axis_video_nn_scaler_prefetch #(
                           (cfg_active_width == 0) || (cfg_active_height == 0) ||
                           (cfg_active_width > cfg_output_width) ||
                           (cfg_active_height > cfg_output_height) ||
-                          ((cfg_x_offset + cfg_active_width) > cfg_output_width) ||
-                          ((cfg_y_offset + cfg_active_height) > cfg_output_height) ||
+                          (({1'b0, cfg_x_offset} + {1'b0, cfg_active_width}) >
+                           {1'b0, cfg_output_width}) ||
+                          (({1'b0, cfg_y_offset} + {1'b0, cfg_active_height}) >
+                           {1'b0, cfg_output_height}) ||
                           (cfg_source_x_origin >= cfg_width) ||
                           (cfg_source_y_origin >= cfg_height) ||
                           (cfg_x_rem >= cfg_active_width) ||
@@ -178,9 +189,9 @@ module axis_video_nn_scaler_prefetch #(
     input_reuse_source_y = input_first_pixel ? cfg_source_y_origin : source_y;
     input_line_error = 1'b0;
     if (input_first_pixel)
-      input_line_error = (s_axis_tlast != (cfg_width == 1));
+      input_line_error = (s_axis_tlast != cfg_input_single_column);
     else if (input_new_line_pixel)
-      input_line_error = (s_axis_tlast != (in_width == 1));
+      input_line_error = (s_axis_tlast != input_single_column);
     else if (input_capture_pixel)
       input_line_error = (s_axis_tlast != (input_pixels_left == 11'd1));
     input_line_complete = input_pixel_accept && s_axis_tlast && !input_line_error;
@@ -304,10 +315,22 @@ module axis_video_nn_scaler_prefetch #(
     end
   end
 
+  assign input_is_last_line = (input_y == input_last_y);
+  assign input_frame_finished = input_line_complete &&
+      (input_first_pixel ? cfg_input_single_pixel : input_is_last_line);
+  assign input_abort = input_sof_abort || input_line_error ||
+                       (in_handshake && s_axis_tuser && cfg_invalid_geometry);
+  assign input_frame_done = !input_frame_active;
+
+  always_ff @(posedge aclk) begin
+    if (!aresetn || cfg_bypass_1to1 || input_abort || input_frame_finished)
+      input_frame_active <= 1'b0;
+    else if (input_first_pixel)
+      input_frame_active <= 1'b1;
+  end
+
   always_ff @(posedge aclk) begin
     if (!aresetn) begin
-      input_frame_active <= 1'b0;
-      input_frame_done <= 1'b1;
       capture_active <= 1'b0;
       capture_bank <= 1'b0;
       next_write_bank <= 1'b0;
@@ -316,17 +339,12 @@ module axis_video_nn_scaler_prefetch #(
       input_pixels_left <= '0;
       line_valid <= 2'b00;
     end else if (cfg_bypass_1to1) begin
-      input_frame_active <= 1'b0;
-      input_frame_done <= 1'b1;
       capture_active <= 1'b0;
       input_x <= '0;
       input_y <= '0;
       input_pixels_left <= '0;
       line_valid <= 2'b00;
-    end else if (input_sof_abort || input_line_error ||
-                 (in_handshake && s_axis_tuser && cfg_invalid_geometry)) begin
-      input_frame_active <= 1'b0;
-      input_frame_done <= 1'b1;
+    end else if (input_abort) begin
       capture_active <= 1'b0;
       input_x <= '0;
       input_y <= '0;
@@ -354,21 +372,15 @@ module axis_video_nn_scaler_prefetch #(
       end
 
       if (input_first_pixel) begin
-        input_frame_active <= 1'b1;
-        input_frame_done <= 1'b0;
         input_y <= 11'd0;
         capture_bank <= selected_write_bank;
         next_write_bank <= ~selected_write_bank;
-        if (cfg_width == 1) begin
+        if (cfg_input_single_column) begin
           capture_active <= 1'b0;
           input_x <= '0;
           input_pixels_left <= '0;
-          if (cfg_height == 1) begin
-            input_frame_active <= 1'b0;
-            input_frame_done <= 1'b1;
-          end else begin
+          if (!cfg_input_single_pixel)
             input_y <= 11'd1;
-          end
         end else begin
           capture_active <= 1'b1;
           input_x <= 11'd1;
@@ -377,16 +389,12 @@ module axis_video_nn_scaler_prefetch #(
       end else if (input_new_line_pixel) begin
         capture_bank <= selected_write_bank;
         next_write_bank <= ~selected_write_bank;
-        if (in_width == 1) begin
+        if (input_single_column) begin
           capture_active <= 1'b0;
           input_x <= '0;
           input_pixels_left <= '0;
-          if (input_y == in_height-1'b1) begin
-            input_frame_active <= 1'b0;
-            input_frame_done <= 1'b1;
-          end else begin
+          if (!input_is_last_line)
             input_y <= input_y + 1'b1;
-          end
         end else begin
           capture_active <= 1'b1;
           input_x <= 11'd1;
@@ -397,22 +405,14 @@ module axis_video_nn_scaler_prefetch #(
           capture_active <= 1'b0;
           input_x <= '0;
           input_pixels_left <= '0;
-          if (input_y == in_height-1'b1) begin
-            input_frame_active <= 1'b0;
-            input_frame_done <= 1'b1;
-          end else begin
+          if (!input_is_last_line)
             input_y <= input_y + 1'b1;
-          end
         end else begin
           input_x <= input_x + 1'b1;
           input_pixels_left <= input_pixels_left - 11'd1;
         end
       end
 
-      if (input_line_complete && (input_pixel_y == in_height-1'b1)) begin
-        input_frame_active <= 1'b0;
-        input_frame_done <= 1'b1;
-      end
     end
   end
 
@@ -458,6 +458,14 @@ module axis_video_nn_scaler_prefetch #(
                                    (input_pixel_y < input_reuse_source_y);
       end
     end
+  end
+
+  // Separate the frame completion decision from the wide diagnostic counter.
+  always_ff @(posedge aclk) begin
+    if (!aresetn)
+      frame_count <= '0;
+    else if (frame_count_pending)
+      frame_count <= frame_count + 1'b1;
   end
 
   // Track the active horizontal window per row. The counter advances only
@@ -528,7 +536,7 @@ module axis_video_nn_scaler_prefetch #(
   always_ff @(posedge aclk) begin
     if (!aresetn) begin
       state <= ST_WAIT_SOF;
-      in_width <= '0; in_height <= '0;
+      in_width <= '0; input_last_y <= '0; input_single_column <= 1'b0;
       active_width <= '0; active_height <= '0;
       x_offset <= '0; y_offset <= '0; emit_x <= '0;
       active_x_start_last <= '0;
@@ -541,8 +549,10 @@ module axis_video_nn_scaler_prefetch #(
       output_read_bank <= 1'b0;
       output_frame_completed <= 1'b0;
       stream_synchronized <= 1'b0;
-      frame_count <= '0; error_flags <= '0;
+      frame_count_pending <= 1'b0;
+      error_flags <= '0;
     end else begin
+      frame_count_pending <= 1'b0;
       if (clear_errors) error_flags <= '0;
 
       if (input_sof_abort) begin
@@ -569,7 +579,8 @@ module axis_video_nn_scaler_prefetch #(
               end else begin
                 stream_synchronized <= 1'b1;
                 in_width <= cfg_width[10:0];
-                in_height <= cfg_height[10:0];
+                input_last_y <= cfg_input_last_y;
+                input_single_column <= cfg_input_single_column;
                 active_width <= cfg_active_width;
                 active_height <= cfg_active_height;
                 x_offset <= cfg_x_offset;
@@ -591,7 +602,7 @@ module axis_video_nn_scaler_prefetch #(
                     if (cfg_height == 1) begin
                       state <= ST_WAIT_SOF;
                       output_frame_completed <= 1'b1;
-                      frame_count <= frame_count + 1'b1;
+                      frame_count_pending <= 1'b1;
                     end else begin
                       bypass_x_left <= 11'd1;
                       bypass_y_left <= cfg_height - 1'b1;
@@ -627,7 +638,7 @@ module axis_video_nn_scaler_prefetch #(
                 if (bypass_y_left == 11'd1) begin
                   state <= ST_WAIT_SOF;
                   output_frame_completed <= 1'b1;
-                  frame_count <= frame_count + 1'b1;
+                  frame_count_pending <= 1'b1;
                   bypass_x_left <= '0;
                   bypass_y_left <= '0;
                 end else begin
@@ -654,7 +665,7 @@ module axis_video_nn_scaler_prefetch #(
               if (pad_bottom_left == 0) begin
                 state <= ST_WAIT_SOF;
                 output_frame_completed <= 1'b1;
-                frame_count <= frame_count + 1'b1;
+                frame_count_pending <= 1'b1;
               end else begin
                 emit_x <= '0;
                 state <= ST_PAD_BOTTOM;
@@ -687,7 +698,7 @@ module axis_video_nn_scaler_prefetch #(
                   if (pad_bottom_left == 0) begin
                     state <= ST_WAIT_SOF;
                     output_frame_completed <= 1'b1;
-                    frame_count <= frame_count + 1'b1;
+                    frame_count_pending <= 1'b1;
                   end else begin
                     state <= ST_PAD_BOTTOM;
                   end
@@ -708,7 +719,7 @@ module axis_video_nn_scaler_prefetch #(
                 pad_bottom_left <= '0;
                 state <= ST_WAIT_SOF;
                 output_frame_completed <= 1'b1;
-                frame_count <= frame_count + 1'b1;
+                frame_count_pending <= 1'b1;
               end else begin
                 pad_bottom_left <= pad_bottom_left - 1'b1;
               end

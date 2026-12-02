@@ -15,9 +15,20 @@ module embedded_video_ip_video_out_wrapper (
  reg [25:0] stream0, stream1;
  reg [1:0] stream_count;
  wire sink_ready;
+ reg pixel_resetn_request;
  wire stream_push = s_axis_video_tvalid && s_axis_video_tready;
  wire stream_pop = (stream_count != 0) && sink_ready;
  assign s_axis_video_tready = (stream_count != 2) && !pixel_reset_hold;
+
+ // Register the control-domain reset request before it reaches the
+ // asynchronous pixel reset synchronizer. The request remains asserted for
+ // global reset, mode reset hold, and an unlocked serializer MMCM.
+ always @(posedge aclk or negedge aresetn) begin
+  if (!aresetn)
+   pixel_resetn_request <= 1'b0;
+  else
+   pixel_resetn_request <= !pixel_reset_hold && hdmi_mmcm_locked;
+ end
  always @(posedge aclk) begin
   if (!aresetn || pixel_reset_hold) begin
    stream_count <= 0;
@@ -41,13 +52,22 @@ module embedded_video_ip_video_out_wrapper (
   .mode(clock_mode),.pixel_clk(pixel_clk),.serial_clk(serial_clk),
   .serdes_pixel_clk(serdes_pixel_clk),.serial_monitor_clk(serial_monitor_clk),.locked(hdmi_mmcm_locked));
  assign locked_profiles={2{hdmi_mmcm_locked}};
- assign pixel_reset_ext_asserted=!aresetn || pixel_reset_hold || !hdmi_mmcm_locked;
+ assign pixel_reset_ext_asserted=!pixel_resetn_request;
  embedded_video_ip_reset_sync pixel_reset(.clk(pixel_clk),
-  .async_aresetn(!pixel_reset_ext_asserted),.sync_aresetn(pixel_aresetn));
+  .async_aresetn(pixel_resetn_request),.sync_aresetn(pixel_aresetn));
  hdmi_video_timing_gen timing_gen(.pixel_clk(pixel_clk),.resetn(pixel_aresetn),
   .enable(1'b1),.timing_profile(timing_profile),.ACTIVE_VIDEO(active),
   .FIELD(field_id),.HBLANK(hblank),.HSYNC(hsync),.VBLANK(vblank),.VSYNC(vsync));
- assign video_vsync_raw=vsync;
+ // Launch both control-domain VSYNC synchronizers from a pixel-domain flop.
+ // The formatter retains the original raster timing.
+ reg vsync_status;
+ always @(posedge pixel_clk or negedge pixel_aresetn) begin
+  if (!pixel_aresetn)
+   vsync_status <= 1'b0;
+  else
+   vsync_status <= vsync;
+ end
+ assign video_vsync_raw=vsync_status;
  embedded_video_ip_video_out_video_out_0 video_out (
   .aclk(aclk),.aclken(!pixel_reset_hold),.aresetn(aresetn),.fid(1'b0),
   .s_axis_video_tdata(stream0[23:0]),.s_axis_video_tlast(stream0[24]),

@@ -64,11 +64,6 @@ module hdmi_pcm_packet_source #(
   endfunction
 
   generate if (ENABLE_HDMI_AUDIO) begin : g_hdmi_audio_enabled
-    localparam logic [2:0] PACKET_NONE = 3'd0;
-    localparam logic [2:0] PACKET_SAMPLE = 3'd1;
-    localparam logic [2:0] PACKET_ACR = 3'd2;
-    localparam logic [2:0] PACKET_INFOFRAME = 3'd3;
-    localparam logic [2:0] PACKET_AVI = 3'd5;
     localparam integer SAMPLE_PHASE_WIDTH = USE_VIDEO_PROFILE_CLOCKS ? 28 : 32;
     localparam integer ACR_PHASE_WIDTH = 32;
     localparam integer ACR_PACKET_RATE_HZ = (128 * AUDIO_SAMPLE_RATE_HZ) / ACR_N;
@@ -90,6 +85,12 @@ module hdmi_pcm_packet_source #(
     logic [SAMPLE_PHASE_WIDTH-1:0] sample_phase_threshold;
     logic [SAMPLE_PHASE_WIDTH-1:0] sample_phase_threshold_comb;
     logic [SAMPLE_PHASE_WIDTH-1:0] sample_phase_next;
+    localparam integer PHASE_LOW_WIDTH = SAMPLE_PHASE_WIDTH / 2;
+    localparam integer PHASE_HIGH_WIDTH = SAMPLE_PHASE_WIDTH - PHASE_LOW_WIDTH;
+    logic [PHASE_LOW_WIDTH:0] phase_low_difference;
+    logic [PHASE_HIGH_WIDTH-1:0] phase_high_difference;
+    logic [PHASE_HIGH_WIDTH-1:0] phase_high_difference_with_borrow;
+    logic phase_high_equal, phase_high_greater, phase_low_borrow;
     logic sample_due;
     logic [ACR_PHASE_WIDTH-1:0] acr_line_phase;
     logic [63:0] acr_line_phase_increment;
@@ -114,7 +115,9 @@ module hdmi_pcm_packet_source #(
     logic signed [17:0] gain_coefficient;
     (* use_dsp = "yes" *) logic signed [41:0] gain_product_left, gain_product_right;
     logic gain_input_valid, gain_output_valid;
-    logic [2:0] selected_packet;
+    logic audio_packets_enabled;
+    logic acr_request, avi_request, infoframe_request, sample_request;
+    logic select_acr, select_avi, select_infoframe, select_sample;
     logic packet_sample_fire;
     logic acr_due;
     logic infoframe_due;
@@ -231,10 +234,25 @@ module hdmi_pcm_packet_source #(
         sample_phase_threshold_comb =
             SAMPLE_PHASE_WIDTH'(pixel_clock_hz - AUDIO_SAMPLE_RATE_HZ);
       end
+      // Resolve the high half in parallel with the low-half borrow.
+      phase_low_difference = {1'b0, sample_phase[PHASE_LOW_WIDTH-1:0]} -
+                             {1'b0, sample_phase_threshold[PHASE_LOW_WIDTH-1:0]};
+      phase_low_borrow = phase_low_difference[PHASE_LOW_WIDTH];
+      phase_high_difference = sample_phase[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH] -
+                              sample_phase_threshold[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH];
+      phase_high_difference_with_borrow =
+          sample_phase[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH] +
+          ~sample_phase_threshold[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH];
+      phase_high_equal = (sample_phase[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH] ==
+                          sample_phase_threshold[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH]);
+      phase_high_greater = (sample_phase[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH] >
+                            sample_phase_threshold[SAMPLE_PHASE_WIDTH-1:PHASE_LOW_WIDTH]);
       sample_due = sample_clock_valid &&
-                   (sample_phase >= sample_phase_threshold);
+                   (phase_high_greater || (phase_high_equal && !phase_low_borrow));
       if (sample_due)
-        sample_phase_next = sample_phase - sample_phase_threshold;
+        sample_phase_next = {phase_low_borrow ? phase_high_difference_with_borrow :
+                                               phase_high_difference,
+                             phase_low_difference[PHASE_LOW_WIDTH-1:0]};
       else
         sample_phase_next = sample_phase + SAMPLE_PHASE_WIDTH'(AUDIO_SAMPLE_RATE_HZ);
       if (USE_VIDEO_PROFILE_CLOCKS) begin
@@ -396,60 +414,42 @@ module hdmi_pcm_packet_source #(
       .video_vic(video_vic), .header(avi_header), .subpacket(avi_sub)
     );
 
-    always_comb begin
-      selected_packet = PACKET_NONE;
-      if (pixel_audio_enable && !rd_flush_pending &&
-          (acr_due || acr_line_tick)) begin
-        selected_packet = PACKET_ACR;
-      end else if (hdmi_mode_active && avi_due) begin
-        selected_packet = PACKET_AVI;
-      end else if (pixel_audio_enable && !rd_flush_pending) begin
-        if (infoframe_due)
-          selected_packet = PACKET_INFOFRAME;
-        else if (buffered_sample_count != 3'd0)
-          selected_packet = PACKET_SAMPLE;
-      end
-      packet_valid = line_prepare && hdmi_mode_active && packet_ready &&
-                     (selected_packet != PACKET_NONE);
-      packet_header = 24'd0;
-      packet_sub0 = 56'd0;
-      packet_sub1 = 56'd0;
-      packet_sub2 = 56'd0;
-      packet_sub3 = 56'd0;
-      case (selected_packet)
-        PACKET_SAMPLE: begin
-          packet_header = sample_header;
-          packet_sub0 = sample_sub[0];
-          packet_sub1 = sample_sub[1];
-          packet_sub2 = sample_sub[2];
-          packet_sub3 = sample_sub[3];
-        end
-        PACKET_ACR: begin
-          packet_header = acr_header;
-          packet_sub0 = acr_sub[0];
-          packet_sub1 = acr_sub[1];
-          packet_sub2 = acr_sub[2];
-          packet_sub3 = acr_sub[3];
-        end
-        PACKET_INFOFRAME: begin
-          packet_header = info_header;
-          packet_sub0 = info_sub[0];
-          packet_sub1 = info_sub[1];
-          packet_sub2 = info_sub[2];
-          packet_sub3 = info_sub[3];
-        end
-        PACKET_AVI: begin
-          packet_header = avi_header;
-          packet_sub0 = avi_sub[0];
-          packet_sub1 = avi_sub[1];
-          packet_sub2 = avi_sub[2];
-          packet_sub3 = avi_sub[3];
-        end
-        default: begin end
-      endcase
-    end
+    assign audio_packets_enabled = pixel_audio_enable && !rd_flush_pending;
+    assign acr_request = audio_packets_enabled && (acr_due || acr_line_tick);
+    assign avi_request = hdmi_mode_active && avi_due;
+    assign infoframe_request = audio_packets_enabled && infoframe_due;
+    assign sample_request = audio_packets_enabled && (buffered_sample_count != 3'd0);
 
-    assign packet_sample_fire = packet_valid && (selected_packet == PACKET_SAMPLE);
+    // Keep request existence independent of priority and payload selection.
+    assign packet_valid = line_prepare && hdmi_mode_active && packet_ready &&
+                          (acr_request || avi_request || infoframe_request || sample_request);
+    assign select_acr = acr_request;
+    assign select_avi = !acr_request && avi_request;
+    assign select_infoframe = !acr_request && !avi_request && infoframe_request;
+    assign select_sample = !acr_request && !avi_request && !infoframe_request && sample_request;
+
+    assign packet_header = ({24{select_sample}} & sample_header) |
+                           ({24{select_acr}} & acr_header) |
+                           ({24{select_infoframe}} & info_header) |
+                           ({24{select_avi}} & avi_header);
+    assign packet_sub0 = ({56{select_sample}} & sample_sub[0]) |
+                         ({56{select_acr}} & acr_sub[0]) |
+                         ({56{select_infoframe}} & info_sub[0]) |
+                         ({56{select_avi}} & avi_sub[0]);
+    assign packet_sub1 = ({56{select_sample}} & sample_sub[1]) |
+                         ({56{select_acr}} & acr_sub[1]) |
+                         ({56{select_infoframe}} & info_sub[1]) |
+                         ({56{select_avi}} & avi_sub[1]);
+    assign packet_sub2 = ({56{select_sample}} & sample_sub[2]) |
+                         ({56{select_acr}} & acr_sub[2]) |
+                         ({56{select_infoframe}} & info_sub[2]) |
+                         ({56{select_avi}} & avi_sub[2]);
+    assign packet_sub3 = ({56{select_sample}} & sample_sub[3]) |
+                         ({56{select_acr}} & acr_sub[3]) |
+                         ({56{select_infoframe}} & info_sub[3]) |
+                         ({56{select_avi}} & avi_sub[3]);
+
+    assign packet_sample_fire = packet_valid && (select_sample);
 
     // CTS 7-29 checks the long-term ACR update interval. Use a fractional
     // line accumulator rather than a fixed 31-line interval.
@@ -488,7 +488,7 @@ module hdmi_pcm_packet_source #(
           if (!pixel_audio_enable || rd_flush_pending)
             infoframe_due <= 1'b1;
         end else if (line_prepare) begin
-          if (packet_valid && packet_ready && selected_packet == PACKET_ACR) begin
+          if (packet_valid && packet_ready && select_acr) begin
             // Start the next interval at the actual ACR packet line. Preserve
             // fractional overshoot only when this packet lands on the phase tick.
             acr_due <= 1'b0;
@@ -507,9 +507,9 @@ module hdmi_pcm_packet_source #(
         end
 
         if (line_prepare) begin
-          if (packet_valid && packet_ready && selected_packet == PACKET_INFOFRAME)
+          if (packet_valid && packet_ready && select_infoframe)
             infoframe_due <= 1'b0;
-          if (packet_valid && packet_ready && selected_packet == PACKET_AVI)
+          if (packet_valid && packet_ready && select_avi)
             avi_due <= 1'b0;
         end
 

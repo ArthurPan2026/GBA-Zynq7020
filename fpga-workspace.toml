@@ -25,8 +25,8 @@ source_node = "canonical_release"
 target_project = "gba"
 release_stage = "release"
 expected_vlnv = "panfpga.org:video:embedded_video_ip:1.0"
-expected_version = "0.3.0-dev.15"
-expected_core_revision = 16
+expected_version = "0.3.0-dev.18"
+expected_core_revision = 19
 ip_asset = "EmbeddedVideoIP-{package_version}-vivado-2025.2.1.zip"
 ps_asset = "EmbeddedVideoIP-PS-Zynq7000-{package_version}.zip"
 ip_prefix = "embedded-video-ip"
@@ -118,13 +118,46 @@ resources = ["board", "uart"]
 side_effects = true
 
 [[nodes]]
+name = "video_mode_480p60"
+kind = "flow"
+project = "gba"
+action = "validate"
+suite = "video-mode-480p60"
+target = "zybo_z7_20"
+needs = ["board_smoke"]
+resources = ["board", "uart"]
+side_effects = true
+
+[[nodes]]
+name = "video_mode_720p60"
+kind = "flow"
+project = "gba"
+action = "validate"
+suite = "video-mode-720p60"
+target = "zybo_z7_20"
+needs = ["video_mode_480p60"]
+resources = ["board", "uart"]
+side_effects = true
+
+[[nodes]]
+name = "video_mode_1080p30"
+kind = "flow"
+project = "gba"
+action = "validate"
+suite = "video-mode-1080p30"
+target = "zybo_z7_20"
+needs = ["video_mode_720p60"]
+resources = ["board", "uart"]
+side_effects = true
+
+[[nodes]]
 name = "video_mode_1080p60"
 kind = "flow"
 project = "gba"
 action = "validate"
 suite = "video-mode-1080p60"
 target = "zybo_z7_20"
-needs = ["board_smoke"]
+needs = ["video_mode_1080p30"]
 resources = ["board", "uart"]
 side_effects = true
 
@@ -138,3 +171,15 @@ target = "zybo_z7_20"
 needs = ["video_mode_1080p60"]
 resources = ["board", "uart"]
 side_effects = true
+
+[[nodes]]
+name = "deploy_qspi"
+kind = "flow"
+project = "gba"
+action = "deploy"
+target = "zybo_z7_20"
+stage = "deploy_qspi"
+needs = ["board_runtime"]
+resources = ["jtag", "board"]
+side_effects = true
+destructive = true

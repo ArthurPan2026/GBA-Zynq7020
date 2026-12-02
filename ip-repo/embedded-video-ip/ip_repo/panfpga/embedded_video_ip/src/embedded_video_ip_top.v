@@ -133,13 +133,13 @@ module embedded_video_ip_top #(
   reg tx_hdmi_audio_enable;
   reg tx_audio_mute;
 
-  hdmi_runtime_status u_hdmi_runtime_status (
+  hdmi_runtime_status #(.VSYNC_INPUT_SYNCHRONOUS(1)) u_hdmi_runtime_status (
     .aclk(aclk), .aresetn(aresetn),
     .pixel_clk(pixel_clk), .mmcm_locked_async(hdmi_mmcm_locked),
     .pixel_resetn_async(pixel_aresetn),
     .pixel_reset_ext_asserted_async(pixel_reset_ext_asserted),
     .serial_clk(serial_monitor_clk),
-    .video_vsync_async(video_vsync_raw), .status(hdmi_diag_status)
+    .video_vsync_async(video_mode_vsync_level), .status(hdmi_diag_status)
   );
 
   video_pipeline_v1_0 #(
