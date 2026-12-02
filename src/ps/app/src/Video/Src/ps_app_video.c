@@ -1037,7 +1037,12 @@ XStatus PsAppVideo_ReadVdmaDiagnostics(PsAppVideoContext *ctx,
         (ctx->vdma->is_ready == 0U) || (out == NULL)) {
         return XST_INVALID_PARAM;
     }
-    if (PsAppVideo_TakeVdmaOwnerLock() != XST_SUCCESS) return XST_TIMEOUT;
+
+    /*
+     * Diagnostic register reads are observational MMIO accesses. Do not take
+     * the frame-owner mutex: the same-priority render/present tasks can
+     * continuously reacquire it and starve console diagnostics.
+     */
     channel_base = ctx->vdma->vdma.BaseAddr + XAXIVDMA_TX_OFFSET;
     config_base = ctx->vdma->vdma.BaseAddr + XAXIVDMA_MM2S_ADDR_OFFSET;
     out->control_reg = XAxiVdma_ReadReg(channel_base, XAXIVDMA_CR_OFFSET);
@@ -1053,7 +1058,6 @@ XStatus PsAppVideo_ReadVdmaDiagnostics(PsAppVideoContext *ctx,
     out->frame_start[2] = XAxiVdma_ReadReg(config_base, XAXIVDMA_START_ADDR_OFFSET + 8U);
     frame_idx = XAxiVdma_CurrFrameStore(&ctx->vdma->vdma, XAXIVDMA_READ);
     out->current_frame = (frame_idx < ctx->vdma->frame_count) ? frame_idx : 0U;
-    PsAppVideo_GiveVdmaOwnerLock();
     return XST_SUCCESS;
 }
 

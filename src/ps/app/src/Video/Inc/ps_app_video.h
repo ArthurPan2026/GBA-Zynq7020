@@ -50,6 +50,7 @@ XStatus PsAppVideo_GetVdmaStatus(PsAppVideoContext *ctx,
                                  u32 *current_frame_out,
                                  u32 *status_out,
                                  u32 *error_mask_out);
+/* Nonblocking best-effort MMIO snapshot for diagnostic callers. */
 XStatus PsAppVideo_ReadVdmaDiagnostics(PsAppVideoContext *ctx,
                                        PsAppVideoVdmaDiagnostics *out);
 XStatus PsAppVideo_RequestFrame(PsAppVideoContext *ctx, u32 frame_idx);
