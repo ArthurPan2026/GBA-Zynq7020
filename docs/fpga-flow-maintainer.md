@@ -43,7 +43,11 @@ fpga-flow --workspace fpga-workspace.toml plan --json
 fpga-flow --workspace fpga-workspace.toml run --allow-side-effects --allow-destructive
 ```
 
-`--include-optional` 选择 GBA host/RTL 回归。`board-runtime` 运行 UART 时钟、HDMI、VDMA 和音频路由检查；`gameplay-audio-signal` 单独运行 Linux ALSA 音频采集，执行时设置 `FPGA_CAPTURE_FORMAT=alsa` 与 `FPGA_CAPTURE_INPUT`。Windows DirectShow 采集结果单独记录。运行档案保存在 `build/fpga-flow/workspace/runs/`，导入备份 `.fpga-flow-import-*` 留在本地并由 Git 忽略。
+`--include-optional` 选择 GBA host/RTL 回归。历史成功的硬件阶段只有在输入指纹和产物哈希匹配时才会命中缓存。Vivado 改写的 `.bd`、`.xci` 和 `.xpr` 由 `mutable_inputs` 声明，run-local hook 从受控模板生成。
+
+硬件 DCP 不在时，`hardware_artifact_reuse.py` 可复用已签核的 bitstream 与 XSA。它逐项比较 canonical IP 内容、设计输入和硬件契约，再按当前 `qor_policy.toml` 重验 post-route 报告。XSA 必须包含与 bitstream 文件相同的数据。任何设计源码或约束差异都会进入 Vivado 构建。
+
+`board-runtime` 运行 UART 时钟、HDMI、VDMA 和音频路由检查；`gameplay-audio-signal` 单独运行 Linux ALSA 音频采集，执行时设置 `FPGA_CAPTURE_FORMAT=alsa` 与 `FPGA_CAPTURE_INPUT`。Windows DirectShow 采集结果单独记录。运行档案保存在 `build/fpga-flow/workspace/runs/`，导入备份 `.fpga-flow-import-*` 留在本地并由 Git 忽略。
 
 ## 中文字体
 

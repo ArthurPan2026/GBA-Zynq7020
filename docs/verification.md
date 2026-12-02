@@ -15,4 +15,6 @@
 
 最终实现门禁要求 setup WNS、hold WHS 严格为正，TNS/THS 为 0，bus-skew 通过，实际 DRC Error 为 0。1080p60 OSERDESE2 pulse-width 以超频实验项记录。
 
-当前记录见[2026-11-25 dev.15 交付验证](validation-2026-11-25-delivery.md)，历史模式恢复见[1080p30 切换记录](validation-2026-11-22-1080p30.md)。
+较早的交付记录见[2026-11-25 dev.15 交付验证](validation-2026-11-25-delivery.md)，历史模式恢复见[1080p30 切换记录](validation-2026-11-22-1080p30.md)。
+
+本次 FPGAFlow 缓存恢复、route 签核复核、软件构建和部署结果见[2026-12-02 构建复用验证](validation-2026-12-02-board-verification.md)。

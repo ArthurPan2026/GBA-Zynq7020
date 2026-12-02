@@ -21,7 +21,7 @@ fpga-flow --workspace fpga-workspace.toml plan --json
 fpga-flow --workspace fpga-workspace.toml run --allow-side-effects --allow-destructive
 ```
 
-GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。导入器同步硬件 IP、PS 库及依赖锁，保存 ZIP 和目录树哈希。具体阶段见[维护说明](fpga-flow-maintainer.md)。
+GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。导入器同步硬件 IP、PS 库及依赖锁，保存 ZIP 和目录树哈希。完成四种模式的采集卡与串口核对后，执行 [QSPI 写入](#qspi)。具体阶段见[维护说明](fpga-flow-maintainer.md)。
 
 ## Vivado/Vitis GUI
 
@@ -31,9 +31,25 @@ GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。导�
 
 基于该 domain 导入 `src/ps/app/src/app.yaml` 所在源码目录并构建。Boot Image 按 FSBL、bitstream、应用 ELF 的顺序生成 `BOOT.BIN`。XSA、FSBL 和 ELF 对应同一硬件版本。
 
+## Vivado 续跑判定
+
+`config/hardware_resume.json` 列出 RTL、Block Design、XCI、XDC、IP 源码、器件型号、顶层和配方版本。构建脚本使用这些内容和 Vivado 版本计算硬件设计指纹。`build/fpga-flow/state/hardware_design_resume.json` 记录指纹及综合、route DCP 的 SHA-256。
+
+Vivado 会为 Block Design 升级写回 `.bd`、`.xci` 和 `.xpr`。硬件阶段在 `mutable_inputs` 中声明这些文件。FPGAFlow 比较阶段前后的文件哈希，只对已声明的工程元数据保存阶段结束后的指纹。构建输出目录中的 run-local Tcl hook 从版本控制中的模板生成，不进入设计输入集合。
+
+FPGAFlow 从历史成功记录中寻找指纹和输出哈希都匹配的阶段产物。匹配后，构建阶段直接命中缓存。Vivado 指纹和 DCP 哈希匹配时，构建脚本把对应 run 标为有效并复用该检查点。
+
+DCP 已清理但签核 bitstream 与 XSA 仍在历史 run 中时，GBA adapter 会比较当前与历史设计输入。它核对 canonical IP 版本、core revision、RTL/XDC 哈希、包元数据、设计契约和 Vivado 版本。包的 `coreCreationDateTime` 与构建目录只影响包元数据哈希，不影响 RTL 输入身份。复用前，adapter 按当前 QoR 策略重新执行 post-route timing、CDC、DRC、bus-skew、四模式静态时序和 XSA bitstream 一致性检查。
+
+设计源、约束、接口参数或配方变化时，指纹不匹配，Vivado 重新生成 Block Design 并运行受影响阶段。仅 QoR 策略变化时，流程重新检查已有报告；当前门禁全部通过后，可复用已签核 bitstream 与 XSA。
+
 ## 最终实现门禁
 
-place 阶段报告用于诊断，route 与后续优化完成后执行最终门禁。setup WNS 和 hold WHS 严格大于 0，TNS/THS 为 0，bus-skew 通过，实际 DRC Error 为 0。1080p60 的 OSERDESE2 pulse-width 超频项在报告中单列。
+Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用额外的 hold 目标裕量。布线完成后恢复原始约束，执行 post-route 优化和最终门禁。
+
+全局 setup WNS 至少为 +0.500 ns，hold WHS 至少为 +0.200 ns。TNS 和 THS 为 0，bus skew 检查通过，DRC Error 为 0。四个 HDMI 时钟模式分别检查时序和 CDC。1080p60 的 OSERDESE2 脉宽超频项单列记录。
+
+门禁通过后，Vivado 从同一份 DCP 直接生成 bitstream。FPGAFlow 核对 XSA 内的 bitstream 与单独发布的文件一致。
 
 ## QSPI
 
