@@ -21,7 +21,7 @@ fpga-flow --workspace fpga-workspace.toml plan --json
 fpga-flow --workspace fpga-workspace.toml run --allow-side-effects --allow-destructive
 ```
 
-GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。导入器同步硬件 IP、PS 库及依赖锁，保存 ZIP 和目录树哈希。完成四种模式的采集卡与串口核对后，执行 [QSPI 写入](#qspi)。具体阶段见[维护说明](fpga-flow-maintainer.md)。
+GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。四种模式的 workspace 验证节点在每种模式结束后返回 LVGL 主菜单，再开始下一次模式切换。导入器同步硬件 IP、PS 库及依赖锁，保存 ZIP 和目录树哈希。完成四种模式的采集卡与串口核对后，执行 [QSPI 写入](#qspi)。具体阶段见[维护说明](fpga-flow-maintainer.md)。
 
 ## Vivado/Vitis GUI
 

@@ -129,13 +129,35 @@ resources = ["board", "uart"]
 side_effects = true
 
 [[nodes]]
+name = "gameplay_return_480p60"
+kind = "flow"
+project = "gba"
+action = "validate"
+suite = "gameplay-return-to-menu"
+target = "zybo_z7_20"
+needs = ["video_mode_480p60"]
+resources = ["board", "uart"]
+side_effects = true
+
+[[nodes]]
 name = "video_mode_720p60"
 kind = "flow"
 project = "gba"
 action = "validate"
 suite = "video-mode-720p60"
 target = "zybo_z7_20"
-needs = ["video_mode_480p60"]
+needs = ["gameplay_return_480p60"]
+resources = ["board", "uart"]
+side_effects = true
+
+[[nodes]]
+name = "gameplay_return_720p60"
+kind = "flow"
+project = "gba"
+action = "validate"
+suite = "gameplay-return-to-menu"
+target = "zybo_z7_20"
+needs = ["video_mode_720p60"]
 resources = ["board", "uart"]
 side_effects = true
 
@@ -146,7 +168,18 @@ project = "gba"
 action = "validate"
 suite = "video-mode-1080p30"
 target = "zybo_z7_20"
-needs = ["video_mode_720p60"]
+needs = ["gameplay_return_720p60"]
+resources = ["board", "uart"]
+side_effects = true
+
+[[nodes]]
+name = "gameplay_return_1080p30"
+kind = "flow"
+project = "gba"
+action = "validate"
+suite = "gameplay-return-to-menu"
+target = "zybo_z7_20"
+needs = ["video_mode_1080p30"]
 resources = ["board", "uart"]
 side_effects = true
 
@@ -157,7 +190,18 @@ project = "gba"
 action = "validate"
 suite = "video-mode-1080p60"
 target = "zybo_z7_20"
-needs = ["video_mode_1080p30"]
+needs = ["gameplay_return_1080p30"]
+resources = ["board", "uart"]
+side_effects = true
+
+[[nodes]]
+name = "gameplay_return_1080p60"
+kind = "flow"
+project = "gba"
+action = "validate"
+suite = "gameplay-return-to-menu"
+target = "zybo_z7_20"
+needs = ["video_mode_1080p60"]
 resources = ["board", "uart"]
 side_effects = true
 
@@ -168,7 +212,7 @@ project = "gba"
 action = "validate"
 suite = "board-runtime"
 target = "zybo_z7_20"
-needs = ["video_mode_1080p60"]
+needs = ["gameplay_return_1080p60"]
 resources = ["board", "uart"]
 side_effects = true
 

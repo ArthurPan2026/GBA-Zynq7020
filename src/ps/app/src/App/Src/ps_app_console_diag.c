@@ -705,7 +705,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
                (unsigned int)(present_ratio_x10 % 10U),
                (unsigned int)window_blit_avg_us,
                (unsigned int)app->video->blit_seq_gap_max);
-    xil_printf("[FPS] blit_shadow_sparse_hash_changes=%u blit_shadow_sparse_hash_hz=%u.%02u\r\n",
+    xil_printf("[FPS] source_frame_content_changes=%u source_frame_content_change_hz=%u.%02u\r\n",
                (unsigned int)delta_blit_shadow_hash_change_count,
                (unsigned int)(blit_shadow_hash_change_hz_x100 / 100U),
                (unsigned int)(blit_shadow_hash_change_hz_x100 % 100U));

@@ -223,19 +223,6 @@ static void PsAppVideo_LoadCaptureShadowFromBram(u32 buf_idx) {
     }
 }
 
-static u32 PsAppVideo_ComputeShadowSparseHash(void) {
-    const u32 sample_count = 64U;
-    const u32 pixel_count = PS_APP_GBA_FRAME_WIDTH * PS_APP_GBA_FRAME_HEIGHT;
-    const u32 step = pixel_count / sample_count;
-    u32 sample;
-    u32 hash = 2166136261U;
-
-    for (sample = 0U; sample < sample_count; ++sample) {
-        hash ^= s_ps_app_video_capture_shadow[sample * step];
-        hash *= 16777619U;
-    }
-    return hash;
-}
 
 static u32 PsAppVideo_TicksToUs(u64 ticks) {
 #if defined(COUNTS_PER_SECOND) && (COUNTS_PER_SECOND != 0)
@@ -355,14 +342,18 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
         }
     }
 
-    /* Upload only the 240x160 source raster; PL expands and letterboxes it. */
+    /* Upload and hash the full 240x160 source raster in one pass. */
+    shadow_hash = 2166136261U;
     for (dst_y = 0U; dst_y < PS_APP_GBA_FRAME_HEIGHT; ++dst_y) {
         u32 *dst_row = (u32 *)((UINTPTR)fb32 +
                                dst_y * ctx->vdma->line_stride_bytes);
         const u16 *src_row =
             &s_ps_app_video_capture_shadow[dst_y * PS_APP_GBA_FRAME_WIDTH];
         for (dst_x = 0U; dst_x < PS_APP_GBA_FRAME_WIDTH; ++dst_x) {
-            dst_row[dst_x] = PsAppVideo_ConvertRgb565ToXrgb8888(src_row[dst_x]);
+            u16 source_pixel = src_row[dst_x];
+            dst_row[dst_x] = PsAppVideo_ConvertRgb565ToXrgb8888(source_pixel);
+            shadow_hash ^= source_pixel;
+            shadow_hash *= 16777619U;
         }
     }
     Xil_DCacheFlushRange((INTPTR)fb32, (INTPTR)ctx->vdma->frame_size_bytes);
@@ -377,7 +368,6 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
 
     s_ps_app_video_frame_clear_generation[target_frame] = rom_generation;
     XTime_GetTime(&tick_end);
-    shadow_hash = PsAppVideo_ComputeShadowSparseHash();
     if (ctx->state->blit_shadow_hash_valid != 0U) {
         if ((shadow_hash != ctx->state->blit_shadow_hash_last) &&
             (ctx->state->blit_shadow_hash_change_count < 0xFFFFFFFFU)) {

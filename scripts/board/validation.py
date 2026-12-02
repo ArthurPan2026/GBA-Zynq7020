@@ -143,7 +143,7 @@ def validate_uart(
 
         if run_fps:
             fps = _command(fd, "fps 10 100", 20.0)
-            _require(fps, "[FPS] blit_shadow_sparse_hash_changes=", "fps 10 100")
+            _require(fps, "[FPS] source_frame_content_changes=", "fps 10 100")
             transcript.append(">>> fps 10 100\n" + fps)
 
         time.sleep(0.2)

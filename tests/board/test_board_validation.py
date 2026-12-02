@@ -68,7 +68,7 @@ class BoardValidationTests(unittest.TestCase):
                             response = (
                                 "[FPS] elapsed=10000 ms cycles_missing=0->0 cycles_missing_delta=0\r\n"
                                 "[FPS] capture_seq_fps=60.00 ps_frame_submit_fps=60.00 scaler_frames_completed_fps=60.00\r\n"
-                                "[FPS] blit_shadow_sparse_hash_changes=4 blit_shadow_sparse_hash_hz=0.40\r\n> "
+                                "[FPS] source_frame_content_changes=4 source_frame_content_change_hz=0.40\r\n> "
                             )
                         else:
                             response = f"[CMD] unknown: {command}\r\n> "

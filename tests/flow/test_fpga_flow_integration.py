@@ -25,6 +25,21 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ProjectProfileTests(unittest.TestCase):
+    def test_workspace_returns_to_menu_between_video_mode_suites(self) -> None:
+        workspace = tomllib.loads((ROOT / "fpga-workspace.toml").read_text(encoding="utf-8"))
+        nodes = {node["name"]: node for node in workspace["nodes"]}
+        for mode, return_node in (
+            ("video_mode_480p60", "gameplay_return_480p60"),
+            ("video_mode_720p60", "gameplay_return_720p60"),
+            ("video_mode_1080p30", "gameplay_return_1080p30"),
+            ("video_mode_1080p60", "gameplay_return_1080p60"),
+        ):
+            self.assertEqual(nodes[return_node]["needs"], [mode])
+        self.assertEqual(nodes["video_mode_720p60"]["needs"], ["gameplay_return_480p60"])
+        self.assertEqual(nodes["video_mode_1080p30"]["needs"], ["gameplay_return_720p60"])
+        self.assertEqual(nodes["video_mode_1080p60"]["needs"], ["gameplay_return_1080p30"])
+        self.assertEqual(nodes["board_runtime"]["needs"], ["gameplay_return_1080p60"])
+
     def test_project_descriptor_pins_embedded_video_ip_package(self) -> None:
         with (ROOT / "fpga-project.toml").open("rb") as stream:
             project = tomllib.load(stream)

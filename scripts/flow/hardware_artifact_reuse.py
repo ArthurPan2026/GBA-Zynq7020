@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -191,6 +192,11 @@ def find_reusable_hardware(root: Path, project_file: Path) -> dict[str, Any] | N
     root = root.resolve(strict=True)
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
+    api_path = os.environ.get("FPGA_FLOW_PYTHONPATH")
+    if api_path:
+        api_root = Path(api_path).resolve()
+        if (api_root / "fpga_flow/__init__.py").is_file() and str(api_root) not in sys.path:
+            sys.path.insert(0, str(api_root))
     try:
         from fpga_flow.config import load_profile
         from fpga_flow.engine import _stage_input_hashes
