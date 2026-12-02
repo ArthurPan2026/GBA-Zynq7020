@@ -191,8 +191,13 @@ def find_reusable_hardware(root: Path, project_file: Path) -> dict[str, Any] | N
     root = root.resolve(strict=True)
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
-    from fpga_flow.config import load_profile
-    from fpga_flow.engine import _stage_input_hashes
+    try:
+        from fpga_flow.config import load_profile
+        from fpga_flow.engine import _stage_input_hashes
+    except ModuleNotFoundError as exc:
+        if exc.name == "fpga_flow" or (exc.name or "").startswith("fpga_flow."):
+            return None
+        raise
 
     profile = load_profile(project_file)
     stage = profile.stages["hardware"]

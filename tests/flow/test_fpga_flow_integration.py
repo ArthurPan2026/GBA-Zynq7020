@@ -84,6 +84,23 @@ class ProjectProfileTests(unittest.TestCase):
             self.assertEqual(env["ZYNQ_GBA_OUT_DIR"], str(backend.OUTPUT_DIR / "vivado/hardware"))
             publish.assert_not_called()
 
+    def test_hardware_reuse_falls_back_when_fpga_flow_api_is_unavailable(self) -> None:
+        from scripts.flow.hardware_artifact_reuse import find_reusable_hardware
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            project_file = root / "fpga-project.toml"
+            project_file.write_text("[project]\\n", encoding="utf-8")
+            real_import = __import__
+
+            def import_without_fpga_flow(name, *args, **kwargs):
+                if name == "fpga_flow" or name.startswith("fpga_flow."):
+                    raise ModuleNotFoundError("No module named 'fpga_flow'", name="fpga_flow")
+                return real_import(name, *args, **kwargs)
+
+            with patch("builtins.__import__", side_effect=import_without_fpga_flow):
+                self.assertIsNone(find_reusable_hardware(root, project_file))
+
     def test_backend_streams_and_records_tool_output(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
