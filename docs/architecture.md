@@ -32,4 +32,4 @@ EmbeddedVideoIP 使用 MMCM、BUFIO、BUFR 和 OSERDESE2 输出 TMDS。GBA 保�
 
 Vivado 入口为 `vivado/gba-zynq7020.xpr`。FPGAFlow 使用项目清单构建 hardware、platform、app 和 boot，输入未变时按哈希复用。IP 更新使用相邻 canonical 仓库和 `fpga-workspace.toml`。运行档案保存于 `build/fpga-flow/runs/`。
 
-当前 dev.15 产物、时序、采集、帧率和人工验收见[交付验证记录](validation-2026-11-25-delivery.md)。
+当前 EmbeddedVideoIP 版本为 `0.3.0-dev.18 / coreRevision 19`。时序、资源、四模式采集和 Flash 记录见[2026-12-02 板上验证记录](validation-2026-12-02-board-verification.md)。

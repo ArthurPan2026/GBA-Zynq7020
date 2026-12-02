@@ -91,6 +91,28 @@ QSPI 首次尝试 run `20261202T045455Z-94d46fb0ed` 因 `hw_server` 未运行而
 
 runtime-health run `20261202T050618Z-28fd5c2a37` 通过：HDMI errors 为 0，`miss=0`、`vdma_err=0`、`dma_err=0`，音频路由为 HDMI，PCM overflow 为 0。未执行断电冷启动。
 
+## 最新 BOOT.BIN 与同步游戏内容测量
+
+FPGAFlow boot run `20261202T062400Z-8b5d0948a0` 生成最新 BOOT.BIN，SHA-256 为 `c6fd1855c9f782b1296433ac6a45473cf63fd181344f367c2d3f43907a7fba91`。QSPI run `20261202T070440Z-daf51537f6` 将该镜像写入 `w25q128jv-qspi-x4-single`，offset 为 0，`blank_check=true`、`verify=false`，Vitis 报告编程成功。源帧统计与四模式验证顺序对应 GBA 提交 `a4bd25cca764a57f635fbf2f672c6c3a7ed46f71`。
+
+应用现在在现有帧拷贝循环内对完整 240×160 RGB565 源帧计算 FNV-1a。此前的 64 点采样步长为 600，宽度为 240，600 % 240 = 0，因此样本重复落在同一列；指标 `source_frame_content_changes` 覆盖整帧内容。
+
+10 秒 UART 运行 `20261202T064208Z-a3f59b6f25` 与 FFmpeg 采集同步进行：
+
+| 指标 | 结果 |
+|---|---:|
+| GBA 捕获序列 | 59.30 fps |
+| PS VDMA 帧提交 | 59.20 fps |
+| PL scaler 完成 | 60.00 fps |
+| 完整源帧内容变化 | 99 次 / 10 s，9.90 Hz |
+| HDMI 采集 | 1920×1080，60 fps，601 帧 / 10.017 s |
+| 采集图像内容变化 | 107 次 / 10.017 s，10.68 Hz |
+| `cycles_missing` | 0 |
+
+板端提交速率表示源帧写入频率；完整帧哈希变化率表示游戏图像内容变化频率；scaler 和 FFmpeg 帧率表示输出扫描频率。本次同步采集窗口内，游戏画面内容变化约为 10 Hz，HDMI 按 60 Hz 输出。板端与采集卡内容变化计数接近（99 与 107）。
+
+采集文件 `build/fpga-flow/captures/20261202/1080p60-game-recheck-sync.mkv` 大小为 112,467,376 字节，SHA-256 为 `8cdf9f62594d2e75238816a2e5d702eee4ca6b51e7bab16648dc559f300bc11f`。完整数据保存在同目录的 `capture-summary.json`。
+
 ## Git 提交与源码身份
 
 EmbeddedVideoIP dev.18 的 canonical 源码 SHA-256 为 `5e3e4478468bd08d10808939965d2da4dbc91e31a314e126433fc307ae8b9232`，对应源码与 package 快照提交 `436334067304ca5ea85f68406ff5d6678821a171`。`RELEASE-METADATA.json` 中的 `source_commit=bd3477b2894094f9e86a8acca9761fcb6d11a000` 记录打包时仓库 HEAD。
