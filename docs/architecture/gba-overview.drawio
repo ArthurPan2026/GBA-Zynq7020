@@ -1,26 +1,102 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<mxfile host="app.diagrams.net"><diagram name="系统总览" id="gba-overview"><mxGraphModel page="1" pageWidth="1200" pageHeight="710"><root>
-<mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="canvas-background" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;" vertex="1" parent="1"><mxGeometry x="0" y="0" width="1200" height="710" as="geometry"/></mxCell>
-<mxCell id="ps-band" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#edf4f8;strokeColor=#466d88;" vertex="1" parent="1"><mxGeometry x="60" y="60" width="1080" height="160" as="geometry"/></mxCell>
-<mxCell id="mem-band" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f4f6f8;strokeColor=#73808c;" vertex="1" parent="1"><mxGeometry x="60" y="250" width="1080" height="150" as="geometry"/></mxCell>
-<mxCell id="pl-band" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f1f6ef;strokeColor=#637d58;" vertex="1" parent="1"><mxGeometry x="60" y="430" width="1080" height="200" as="geometry"/></mxCell>
-<mxCell id="ps-label" value="PS 应用&#xa;FreeRTOS" style="text;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="75" y="110" width="155" height="60" as="geometry"/></mxCell>
-<mxCell id="mem-label" value="共享数据&#xa;DDR / AXI" style="text;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="75" y="295" width="155" height="60" as="geometry"/></mxCell>
-<mxCell id="pl-label" value="PL 硬件&#xa;Zynq-7020" style="text;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=22;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="75" y="500" width="155" height="60" as="geometry"/></mxCell>
-<mxCell id="ui" value="中文 LVGL 菜单&#xa;游戏选择 / 模式预览" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#466d88;" vertex="1" parent="1"><mxGeometry x="260" y="100" width="240" height="80" as="geometry"/></mxCell>
-<mxCell id="io" value="输入与存储&#xa;USB 手柄 / SD / 存档" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#466d88;" vertex="1" parent="1"><mxGeometry x="560" y="100" width="240" height="80" as="geometry"/></mxCell>
-<mxCell id="app" value="运行与音视频管理&#xa;帧提交 / EDID / 诊断" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#466d88;" vertex="1" parent="1"><mxGeometry x="860" y="100" width="240" height="80" as="geometry"/></mxCell>
-<mxCell id="rom" value="游戏与状态&#xa;ROM / 存档 / 帧快照" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#73808c;" vertex="1" parent="1"><mxGeometry x="260" y="285" width="240" height="80" as="geometry"/></mxCell>
-<mxCell id="frame" value="DDR 帧缓冲&#xa;菜单画布 / GBA 源帧&#xa;240×160 → XRGB8888" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#73808c;" vertex="1" parent="1"><mxGeometry x="560" y="285" width="240" height="80" as="geometry"/></mxCell>
-<mxCell id="regs" value="PS / PL 契约&#xa;AXI 寄存器 / 中断" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#73808c;" vertex="1" parent="1"><mxGeometry x="860" y="285" width="240" height="80" as="geometry"/></mxCell>
-<mxCell id="gba" value="GBA 核心与采集&#xa;游戏像素 / PCM / 快照" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#637d58;" vertex="1" parent="1"><mxGeometry x="260" y="480" width="240" height="90" as="geometry"/></mxCell>
-<mxCell id="vdma" value="AXI VDMA&#xa;帧缓冲 → AXI 视频流" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#637d58;" vertex="1" parent="1"><mxGeometry x="560" y="480" width="240" height="90" as="geometry"/></mxCell>
-<mxCell id="hdmi" value="EmbeddedVideoIP&#xa;行缓冲缩放 / 直通&#xa;视频与 PCM → HDMI" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#637d58;" vertex="1" parent="1"><mxGeometry x="860" y="480" width="240" height="90" as="geometry"/></mxCell>
-<mxCell id="e1" edge="1" parent="1" source="gba" target="rom" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e2" edge="1" parent="1" source="rom" target="frame" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e3" edge="1" parent="1" source="frame" target="vdma" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e4" edge="1" parent="1" source="vdma" target="hdmi" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e5" edge="1" parent="1" source="app" target="regs" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e6" edge="1" parent="1" source="regs" target="hdmi" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeWidth=2;"><mxGeometry relative="1" as="geometry"/></mxCell>
-<mxCell id="e7" value="PCM" edge="1" parent="1" source="gba" target="hdmi" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=1;endArrow=block;strokeWidth=2;fontSize=17;fontFamily=Microsoft YaHei;labelBackgroundColor=#ffffff;"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="380" y="600"/><mxPoint x="980" y="600"/></Array></mxGeometry></mxCell>
-</root></mxGraphModel></diagram></mxfile>
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net">
+  <diagram name="系统总览" id="gba-overview">
+    <mxGraphModel page="1" pageWidth="1200" pageHeight="710">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="canvas-background" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="0" y="0" width="1200" height="710" as="geometry" />
+        </mxCell>
+        <mxCell id="ps-band" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#edf4f8;strokeColor=#466d88;" vertex="1" parent="1">
+          <mxGeometry x="60" y="60" width="1080" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="mem-band" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f4f6f8;strokeColor=#73808c;" vertex="1" parent="1">
+          <mxGeometry x="60" y="250" width="1080" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="pl-band" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f1f6ef;strokeColor=#637d58;" vertex="1" parent="1">
+          <mxGeometry x="60" y="430" width="1080" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="ps-label" value="PS 应用&#xA;FreeRTOS" style="text;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=22;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="75" y="110" width="155" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="mem-label" value="共享存储 / AXI" style="text;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=22;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="75" y="295" width="155" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="pl-label" value="PL 硬件&#xA;Zynq-7020" style="text;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=22;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="75" y="500" width="155" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="ui" value="中文 LVGL 菜单&#xA;游戏选择 / 模式预览" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#466d88;" vertex="1" parent="1">
+          <mxGeometry x="260" y="100" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="io" value="输入与存储&#xA;USB 手柄 / SD / 存档" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#466d88;" vertex="1" parent="1">
+          <mxGeometry x="560" y="100" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="app" value="运行与音视频管理&#xA;帧提交 / EDID / 诊断" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#466d88;" vertex="1" parent="1">
+          <mxGeometry x="860" y="100" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="rom" value="DDR ROM 区&#xA;PS 从 SD 加载&#xA;GBA 经 SDRAM 读取" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=14;fillColor=#ffffff;strokeColor=#73808c;" vertex="1" parent="1">
+          <mxGeometry x="250" y="285" width="190" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="frame" value="DDR 帧缓冲&#xA;LVGL 菜单画布&#xA;PS：RGB565 → XRGB8888" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=14;fillColor=#ffffff;strokeColor=#73808c;" vertex="1" parent="1">
+          <mxGeometry x="690" y="285" width="190" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="regs" value="PS / PL 契约&#xA;AXI 寄存器 / 中断" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#73808c;" vertex="1" parent="1">
+          <mxGeometry x="900" y="285" width="210" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="gba" value="GBA 核心与采集&#xA;游戏像素 / PCM&#xA;Capture BRAM 快照 → PS" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=14;fillColor=#ffffff;strokeColor=#637d58;" vertex="1" parent="1">
+          <mxGeometry x="250" y="480" width="190" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="vdma" value="AXI VDMA&#xA;DDR 帧缓冲 → AXI 视频流" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#637d58;" vertex="1" parent="1">
+          <mxGeometry x="690" y="480" width="190" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="hdmi" value="EmbeddedVideoIP&#xA;行缓冲缩放 / 直通&#xA;视频与 PCM → HDMI" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#637d58;" vertex="1" parent="1">
+          <mxGeometry x="900" y="480" width="210" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" edge="1" parent="1" source="rom" target="gba" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" edge="1" parent="1" source="gba" target="snapshot" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;strokeColor=#000000;strokeWidth=2;exitX=1;exitY=0;entryX=0;entryY=1;" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" edge="1" parent="1" source="snapshot" target="frame" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" edge="1" parent="1" source="vdma" target="hdmi" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" edge="1" parent="1" source="app" target="regs" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e6" edge="1" parent="1" source="regs" target="hdmi" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeWidth=2;">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e7" value="PCM" edge="1" parent="1" source="gba" target="hdmi" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=1;endArrow=block;strokeWidth=2;fontSize=17;fontFamily=Microsoft YaHei;labelBackgroundColor=#ffffff;">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="345" y="600" />
+              <mxPoint x="1005" y="600" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="flow-legend" value="实线：帧、像素与 PCM 数据；虚线：配置、寄存器与状态控制" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Microsoft YaHei;fontSize=16;fontColor=#52616b;" vertex="1" parent="1">
+          <mxGeometry x="75" y="655" width="850" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="e-rom-load" source="io" target="rom" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#000000;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="680" y="235" />
+              <mxPoint x="345" y="235" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="snapshot" value="PL 帧快照接口&#xA;Capture BRAM&#xA;PS 经 AXI 读取" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#466d88;fontSize=14;fontFamily=Microsoft YaHei;" vertex="1" parent="1">
+          <mxGeometry x="465" y="285" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="e-frame-vdma" source="frame" target="vdma" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#000000;strokeWidth=2;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

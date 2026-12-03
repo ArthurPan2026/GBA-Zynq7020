@@ -1,12 +1,12 @@
 # GBA-Zynq7020
 
-GBA-Zynq7020 是基于 Digilent Zybo Z7-20 的 FPGA 游戏机。PL 运行 GBA 核心和音视频接口，PS 运行 FreeRTOS 应用，提供中文 LVGL 菜单、USB 手柄、SD 卡 ROM 与存档管理。硬件使用 Vivado 2025.2.1，软件使用 Vitis 2025.2.1，自动化由 FPGAFlow 0.3.0 执行。
+GBA-Zynq7020 是基于 Digilent Zybo Z7-20 的 FPGA 游戏机。PL 运行 GBA 核心和音视频接口，PS 运行 FreeRTOS 应用，提供中文 LVGL 菜单、USB 手柄、SD 卡 ROM 与存档管理。硬件使用 Vivado 2025.2.1，软件使用 Vitis 2025.2.1，自动化由 FPGAFlow 0.3.1 执行。
 
 ## 系统架构
 
 ![GBA 系统架构](docs/architecture/gba-overview.svg)
 
-图 1 PS 管理应用、输入和存储，PL 执行 GBA 核心与音视频输出。DDR 保存 LVGL 全屏菜单画布和 240×160 GBA 源帧，VDMA 将选定帧送入 EmbeddedVideoIP，游戏源帧由 PL 双行 scaler 放大并适配输出模式。数据流与首帧交接见[架构说明](docs/architecture.md)。
+图 1 PS 管理应用、输入和存储，PL 执行 GBA 核心与音视频输出。PS 将 SD ROM 装入 DDR ROM 区，核心通过 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布和 VDMA 用的 XRGB8888 游戏帧。PL Capture BRAM 暂存 240×160 RGB565 帧，PS 通过 AXI 读取并转换后提交，VDMA 将选定帧送入 EmbeddedVideoIP，PL scaler 放大并适配输出模式。帧交接见[架构说明](docs/architecture.md)。
 
 ## 使用功能
 
@@ -16,7 +16,7 @@ GBA-Zynq7020 是基于 Digilent Zybo Z7-20 的 FPGA 游戏机。PL 运行 GBA �
 - 切换失败恢复上次确认模式，恢复失败后尝试 480p60，DVI 兼容恢复保持至手动选择。
 - HDMI 双声道 PCM 和 I²S 音频路由，菜单与游戏共享帧缓冲的首帧确认交接。
 
-1080p60 在 XC7Z020-1 上使用超频串行化配置。最终布线实现 setup WNS 为 `+0.518 ns`，hold WHS 为 `+0.213 ns`，TNS/THS 为 0，实际 DRC Error 为 0。资源为 35,190/53,200 LUT、34,013/106,400 FF、131/140 BRAM Tile 和 14/220 DSP。OSERDESE2 的 `−0.320 ns` pulse-width 单列于[2026-12-02 板上验证记录](docs/validation-2026-12-02-board-verification.md)。
+1080p60 在 XC7Z020-1 上使用超频串行化配置。全局 post-route setup WNS 为 `+0.530 ns`，hold WHS 为 `+0.213 ns`，TNS/THS 为 0，实际 DRC Error 为 0。资源为 35,423/53,200 LUT、34,329/106,400 FF、131/140 BRAM Tile 和 14/220 DSP。OSERDESE2 的 `−0.320 ns` pulse-width 见[2026-12-03 dev28 验证记录](docs/validation-2026-12-03-dev28.md)。
 
 ## 开始构建
 
@@ -48,16 +48,16 @@ GBA host/RTL 回归节点为可选项，使用 `--include-optional` 加入。逐
 | `fpga-project.toml`、`fpga-workspace.toml` | 阶段、测试、依赖与跨项目工作流 |
 | `build/fpga-flow/` | 本机运行档案、工具工作区和产物 |
 
-EmbeddedVideoIP 使用 `0.3.0-dev.18 / coreRevision 19`。发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。字体生成方法与依赖流程见[维护说明](docs/fpga-flow-maintainer.md)。
+EmbeddedVideoIP 使用 `0.3.0-dev.28 / coreRevision 29`。发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。字体生成方法与依赖流程见[维护说明](docs/fpga-flow-maintainer.md)。
 
 ## 验证与固化
 
-480p60、720p60、1080p30 和 1080p60 已完成板端状态与 C1-1 采集尺寸、扫描率交叉核验。MechPlatoon 四模式核心帧率约 59.3–59.4 fps，菜单 1080p30 采集确认 14 个游戏条目。2026-11-24，用户目视确认菜单残影、首帧等待、游戏列表和路径滚动四项修复正常。`video ui` framebuffer 诊断在游戏态和菜单态均取得 VDMA 快照。四模式运行 ID、采集哈希、时序和资源数据见[2026-12-02 板上验证记录](docs/validation-2026-12-02-board-verification.md)。
+四模式板端 VDMA/scaler 数据与 C1-1 采集分辨率、样本帧率和画面内容变化已分列记录，HDMI errors 均为 0，音频路由为 HDMI。2026-11-24 用户目视确认菜单残影、首帧等待、游戏列表与路径滚动修复；游戏态/菜单态 `video ui` 快照诊断通过。完整数据见[2026-12-03 dev28 验证记录](docs/validation-2026-12-03-dev28.md)。
 
-最新 `BOOT.BIN` 已写入 QSPI，器件为 `w25q128jv-qspi-x4-single`，offset 为 0，blank-check 开启、Verify 关闭。SHA-256 与 QSPI run ID 见[2026-12-02 板上验证记录](docs/validation-2026-12-02-board-verification.md)。
+最新 `BOOT.BIN` 已写入 QSPI，器件为 `w25q128jv-qspi-x4-single`，offset 为 0，blank-check 开启、Verify 关闭。SHA-256 与 QSPI run ID 见[2026-12-03 dev28 验证记录](docs/validation-2026-12-03-dev28.md)。
 
 ## 文档与许可
 
-[系统架构](docs/architecture.md) · [构建和部署](docs/build-and-test.md) · [验证矩阵](docs/verification.md) · [维护说明](docs/fpga-flow-maintainer.md)
+[系统架构](docs/architecture.md) · [构建和部署](docs/build-and-test.md) · [验证矩阵](docs/verification.md) · [2026-12-03 dev28 验证记录](docs/validation-2026-12-03-dev28.md) · [维护说明](docs/fpga-flow-maintainer.md)
 
 自有 RTL 使用 CERN-OHL-W-2.0，自有 PS 应用使用 Apache-2.0，文档使用 CC-BY-4.0。GBA 核心、字体和其他组件的归属见[许可范围](LICENSES/README.md)。

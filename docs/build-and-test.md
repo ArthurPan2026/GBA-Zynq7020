@@ -2,7 +2,7 @@
 
 ## FPGAFlow 构建
 
-安装 FPGAFlow 0.3.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
+安装 FPGAFlow 0.3.1 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
 
 ```sh
 fpga-flow --project fpga-project.toml doctor --stage hardware

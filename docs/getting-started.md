@@ -2,7 +2,7 @@
 
 ## 准备环境
 
-安装 Vivado/Vitis 2025.2.1、Zynq-7000 支持和 Zybo Z7-20 板卡文件。安装 Python 3.15 与 FPGAFlow 0.3.0。
+安装 Vivado/Vitis 2025.2.1、Zynq-7000 支持和 Zybo Z7-20 板卡文件。安装 Python 3.15 与 FPGAFlow 0.3.1。
 
 ```sh
 git clone https://github.com/ArthurPan2026/FPGAFlow.git
