@@ -99,6 +99,103 @@ class ProjectProfileTests(unittest.TestCase):
             self.assertEqual(env["ZYNQ_GBA_OUT_DIR"], str(backend.OUTPUT_DIR / "vivado/hardware"))
             publish.assert_not_called()
 
+    def test_release_source_commit_change_keeps_same_hardware_package_identity(self) -> None:
+        from scripts.flow.hardware_artifact_reuse import _same_release_metadata
+
+        old = {
+            "schema_version": 1,
+            "product": "EmbeddedVideoIP Vivado IP",
+            "version": "0.3.0-dev.28",
+            "vlnv": "panfpga.org:video:embedded_video_ip:1.0",
+            "core_revision": 29,
+            "vivado_version": "2025.2.1",
+            "source_commit": "commit-before",
+            "canonical_source_sha256": "a" * 64,
+            "package_files": {
+                "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml": "component-hash",
+                "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json": "metadata-hash",
+                "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/core.sv": "source-hash",
+            },
+        }
+        new = {**old, "source_commit": "commit-after"}
+        encode = lambda item: json.dumps(item).encode("utf-8")
+        self.assertTrue(_same_release_metadata(encode(old), encode(new)))
+
+        changed_source = {**new, "canonical_source_sha256": "b" * 64}
+        self.assertFalse(_same_release_metadata(encode(old), encode(changed_source)))
+        changed_files = {**new, "package_files": {**new["package_files"],
+                         "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/core.sv": "changed"}}
+        self.assertFalse(_same_release_metadata(encode(old), encode(changed_files)))
+        missing_commit = {key: value for key, value in new.items() if key != "source_commit"}
+        self.assertFalse(_same_release_metadata(encode(old), encode(missing_commit)))
+
+    def test_hardware_import_is_found_across_separate_workspace_runs(self) -> None:
+        from scripts.flow.hardware_artifact_reuse import _workspace_import
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            canonical = root / "EmbeddedVideoIP"
+            stage = "release-stage-1"
+            asset = "EmbeddedVideoIP-0.3.0-dev.28-vivado-2025.2.1.zip"
+            archive_path = (canonical / "build/fpga-flow/runs" / stage /
+                            "work/artifacts/releases" / asset)
+            archive_path.parent.mkdir(parents=True)
+            metadata = json.dumps({"version": "0.3.0-dev.28", "source_commit": "commit-before"}).encode()
+            with zipfile.ZipFile(archive_path, "w") as archive:
+                archive.writestr("embedded-video-ip/RELEASE-METADATA.json", metadata)
+            archive_sha = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+            import_node = {
+                "status": "succeeded",
+                "release": {"release_stage_run_id": stage},
+                "archives": {"ip": {"filename": asset, "sha256": archive_sha}},
+            }
+            workspace = {
+                "status": "succeeded",
+                "fingerprints": {"projects": {"embedded_video_ip": {"root": str(canonical)}}},
+                "nodes": {"import_canonical_release": import_node},
+            }
+            workspace_run_id = "20261203T054812Z-import-run"
+            workspace_file = (root / "build/fpga-flow/workspace/runs-dev28-release-import/runs" /
+                              workspace_run_id / "run.json")
+            workspace_file.parent.mkdir(parents=True)
+            workspace_file.write_text(json.dumps(workspace), encoding="utf-8")
+            hardware_run_id = "20261203T001936Z-hardware-run"
+            # A separate hardware-signoff workspace may have a cached release
+            # node whose run directory has no local ZIP. The exact release import
+            # is still discoverable by the metadata hash in the hardware input lock.
+            cached_import = {
+                **import_node,
+                "release": {"release_stage_run_id": "cache-hit-release-run"},
+            }
+            cached_workspace = {
+                "status": "succeeded",
+                "fingerprints": {"projects": {"embedded_video_ip": {"root": str(canonical)}}},
+                "nodes": {
+                    "gba_hardware": {"run_id": hardware_run_id},
+                    "import_canonical_release": cached_import,
+                },
+            }
+            cached_file = (root / "build/fpga-flow/workspace/runs-hardware-signoff/runs" /
+                           "20261203T055000Z-signoff" / "run.json")
+            cached_file.parent.mkdir(parents=True)
+            cached_file.write_text(json.dumps(cached_workspace), encoding="utf-8")
+            hardware_file = root / "build/fpga-flow/runs" / hardware_run_id / "run.json"
+            hardware_file.parent.mkdir(parents=True)
+            hardware_record = {"inputs": {
+                "ip-repo/embedded-video-ip/RELEASE-METADATA.json": hashlib.sha256(metadata).hexdigest()
+            }}
+            hardware_file.write_text(json.dumps(hardware_record), encoding="utf-8")
+
+            match = _workspace_import(root, hardware_run_id)
+            self.assertIsNotNone(match)
+            self.assertEqual(match[0], workspace_run_id)
+            self.assertEqual(match[2], import_node)
+
+            hardware_record["inputs"]["ip-repo/embedded-video-ip/RELEASE-METADATA.json"] = "0" * 64
+            hardware_file.write_text(json.dumps(hardware_record), encoding="utf-8")
+            self.assertIsNone(_workspace_import(root, hardware_run_id))
+
     def test_hardware_reuse_falls_back_when_fpga_flow_api_is_unavailable(self) -> None:
         from scripts.flow.hardware_artifact_reuse import find_reusable_hardware
 

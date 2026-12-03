@@ -118,7 +118,13 @@ module hdmi_pcm_packet_source #(
     logic audio_packets_enabled;
     logic acr_request, avi_request, infoframe_request, sample_request;
     logic select_acr, select_avi, select_infoframe, select_sample;
+    logic select_acr_q, select_avi_q, select_infoframe_q, select_sample_q;
+    logic packet_launch, packet_offer_q, packet_handshake;
     logic packet_sample_fire;
+    logic [23:0] candidate_packet_header, packet_header_q;
+    logic [55:0] candidate_packet_sub0, candidate_packet_sub1;
+    logic [55:0] candidate_packet_sub2, candidate_packet_sub3;
+    logic [55:0] packet_sub0_q, packet_sub1_q, packet_sub2_q, packet_sub3_q;
     logic acr_due;
     logic infoframe_due;
     logic avi_due;
@@ -420,36 +426,81 @@ module hdmi_pcm_packet_source #(
     assign infoframe_request = audio_packets_enabled && infoframe_due;
     assign sample_request = audio_packets_enabled && (buffered_sample_count != 3'd0);
 
-    // Keep request existence independent of priority and payload selection.
-    assign packet_valid = line_prepare && hdmi_mode_active && packet_ready &&
-                          (acr_request || avi_request || infoframe_request || sample_request);
+    // Select one packet when the line token arrives, then hold a complete
+    // snapshot for the assembler. This breaks the horizontal-coordinate and
+    // ACR priority cone away from the assembler's 248 payload-register enables.
     assign select_acr = acr_request;
     assign select_avi = !acr_request && avi_request;
     assign select_infoframe = !acr_request && !avi_request && infoframe_request;
     assign select_sample = !acr_request && !avi_request && !infoframe_request && sample_request;
 
-    assign packet_header = ({24{select_sample}} & sample_header) |
-                           ({24{select_acr}} & acr_header) |
-                           ({24{select_infoframe}} & info_header) |
-                           ({24{select_avi}} & avi_header);
-    assign packet_sub0 = ({56{select_sample}} & sample_sub[0]) |
-                         ({56{select_acr}} & acr_sub[0]) |
-                         ({56{select_infoframe}} & info_sub[0]) |
-                         ({56{select_avi}} & avi_sub[0]);
-    assign packet_sub1 = ({56{select_sample}} & sample_sub[1]) |
-                         ({56{select_acr}} & acr_sub[1]) |
-                         ({56{select_infoframe}} & info_sub[1]) |
-                         ({56{select_avi}} & avi_sub[1]);
-    assign packet_sub2 = ({56{select_sample}} & sample_sub[2]) |
-                         ({56{select_acr}} & acr_sub[2]) |
-                         ({56{select_infoframe}} & info_sub[2]) |
-                         ({56{select_avi}} & avi_sub[2]);
-    assign packet_sub3 = ({56{select_sample}} & sample_sub[3]) |
-                         ({56{select_acr}} & acr_sub[3]) |
-                         ({56{select_infoframe}} & info_sub[3]) |
-                         ({56{select_avi}} & avi_sub[3]);
+    assign candidate_packet_header = ({24{select_sample}} & sample_header) |
+                                     ({24{select_acr}} & acr_header) |
+                                     ({24{select_infoframe}} & info_header) |
+                                     ({24{select_avi}} & avi_header);
+    assign candidate_packet_sub0 = ({56{select_sample}} & sample_sub[0]) |
+                                   ({56{select_acr}} & acr_sub[0]) |
+                                   ({56{select_infoframe}} & info_sub[0]) |
+                                   ({56{select_avi}} & avi_sub[0]);
+    assign candidate_packet_sub1 = ({56{select_sample}} & sample_sub[1]) |
+                                   ({56{select_acr}} & acr_sub[1]) |
+                                   ({56{select_infoframe}} & info_sub[1]) |
+                                   ({56{select_avi}} & avi_sub[1]);
+    assign candidate_packet_sub2 = ({56{select_sample}} & sample_sub[2]) |
+                                   ({56{select_acr}} & acr_sub[2]) |
+                                   ({56{select_infoframe}} & info_sub[2]) |
+                                   ({56{select_avi}} & avi_sub[2]);
+    assign candidate_packet_sub3 = ({56{select_sample}} & sample_sub[3]) |
+                                   ({56{select_acr}} & acr_sub[3]) |
+                                   ({56{select_infoframe}} & info_sub[3]) |
+                                   ({56{select_avi}} & avi_sub[3]);
 
-    assign packet_sample_fire = packet_valid && (select_sample);
+    assign packet_launch = !packet_offer_q && line_prepare && hdmi_mode_active &&
+                           packet_ready &&
+                           (acr_request || avi_request || infoframe_request || sample_request) &&
+                           !packet_cancel_link &&
+                           (!packet_cancel || (candidate_packet_header[7:0] == 8'h82));
+    assign packet_valid = packet_offer_q && !packet_cancel_link &&
+                          (!packet_cancel || (packet_header_q[7:0] == 8'h82));
+    assign packet_header = packet_header_q;
+    assign packet_sub0 = packet_sub0_q;
+    assign packet_sub1 = packet_sub1_q;
+    assign packet_sub2 = packet_sub2_q;
+    assign packet_sub3 = packet_sub3_q;
+    assign packet_handshake = packet_valid && packet_ready;
+    assign packet_sample_fire = packet_handshake && select_sample_q;
+
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+      if (!pixel_aresetn) begin
+        packet_offer_q <= 1'b0;
+        packet_header_q <= '0;
+        packet_sub0_q <= '0;
+        packet_sub1_q <= '0;
+        packet_sub2_q <= '0;
+        packet_sub3_q <= '0;
+        select_acr_q <= 1'b0;
+        select_avi_q <= 1'b0;
+        select_infoframe_q <= 1'b0;
+        select_sample_q <= 1'b0;
+      end else if (packet_handshake) begin
+        packet_offer_q <= 1'b0;
+      end else if (packet_offer_q &&
+                   (packet_cancel_link ||
+                    (packet_cancel && (packet_header_q[7:0] != 8'h82)))) begin
+        packet_offer_q <= 1'b0;
+      end else if (packet_launch) begin
+        packet_offer_q <= 1'b1;
+        packet_header_q <= candidate_packet_header;
+        packet_sub0_q <= candidate_packet_sub0;
+        packet_sub1_q <= candidate_packet_sub1;
+        packet_sub2_q <= candidate_packet_sub2;
+        packet_sub3_q <= candidate_packet_sub3;
+        select_acr_q <= select_acr;
+        select_avi_q <= select_avi;
+        select_infoframe_q <= select_infoframe;
+        select_sample_q <= select_sample;
+      end
+    end
 
     // CTS 7-29 checks the long-term ACR update interval. Use a fractional
     // line accumulator rather than a fixed 31-line interval.
@@ -487,16 +538,17 @@ module hdmi_pcm_packet_source #(
           acr_line_phase <= '0;
           if (!pixel_audio_enable || rd_flush_pending)
             infoframe_due <= 1'b1;
-        end else if (line_prepare) begin
-          if (packet_valid && packet_ready && select_acr) begin
-            // Start the next interval at the actual ACR packet line. Preserve
-            // fractional overshoot only when this packet lands on the phase tick.
-            acr_due <= 1'b0;
-            if (acr_line_tick)
-              acr_line_phase <= 32'(acr_line_phase_sum - 64'(scheduler_pixel_clock_hz));
-            else
-              acr_line_phase <= '0;
-          end else if (acr_due) begin
+        end else if (packet_handshake && select_acr_q) begin
+          // Anchor the fractional interval to the line token that launched this
+          // packet. While it is pending, the ACR phase remains unchanged.
+          acr_due <= 1'b0;
+          if (acr_line_tick)
+            acr_line_phase <= 32'(acr_line_phase_sum - 64'(scheduler_pixel_clock_hz));
+          else
+            acr_line_phase <= '0;
+        end else if (!(packet_offer_q && select_acr_q) &&
+                     !(packet_launch && select_acr) && line_prepare) begin
+          if (acr_due) begin
             // A due packet is waiting for a free island slot; hold its phase.
           end else if (acr_line_tick) begin
             acr_line_phase <= 32'(acr_line_phase_sum - 64'(scheduler_pixel_clock_hz));
@@ -506,12 +558,10 @@ module hdmi_pcm_packet_source #(
           end
         end
 
-        if (line_prepare) begin
-          if (packet_valid && packet_ready && select_infoframe)
-            infoframe_due <= 1'b0;
-          if (packet_valid && packet_ready && select_avi)
-            avi_due <= 1'b0;
-        end
+        if (packet_handshake && select_infoframe_q)
+          infoframe_due <= 1'b0;
+        if (packet_handshake && select_avi_q)
+          avi_due <= 1'b0;
 
         // Use the actual frame marker instead of a duplicate line counter.
         if (vsync_rise) begin

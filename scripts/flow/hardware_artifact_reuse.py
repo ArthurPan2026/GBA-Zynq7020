@@ -50,9 +50,14 @@ def _same_release_metadata(old_bytes: bytes, new_bytes: bytes) -> bool:
     try:
         old, new = json.loads(old_bytes), json.loads(new_bytes)
         for key in ("schema_version", "product", "version", "vlnv", "core_revision",
-                    "vivado_version", "source_commit", "canonical_source_sha256"):
+                    "vivado_version", "canonical_source_sha256"):
             if old.get(key) != new.get(key):
                 return False
+        # source_commit records package provenance. The canonical source tree SHA and
+        # every packaged file hash below establish hardware identity independently.
+        if not all(isinstance(item.get("source_commit"), str) and item["source_commit"].strip()
+                   for item in (old, new)):
+            return False
         old_files, new_files = old["package_files"], new["package_files"]
         if set(old_files) != set(new_files):
             return False
@@ -64,17 +69,42 @@ def _same_release_metadata(old_bytes: bytes, new_bytes: bytes) -> bool:
 
 
 def _workspace_import(root: Path, hardware_run_id: str):
-    workspace_root = root / "build/fpga-flow/workspace/runs"
-    matches = []
-    for path in workspace_root.glob("*/run.json"):
+    workspace_root = root / "build/fpga-flow/workspace"
+    hardware_record = _read_json(root / "build/fpga-flow/runs" / hardware_run_id / "run.json")
+    expected_metadata_hash = None
+    if hardware_record:
+        inputs = hardware_record.get("inputs", {})
+        if isinstance(inputs, Mapping):
+            expected_metadata_hash = inputs.get("ip-repo/embedded-video-ip/RELEASE-METADATA.json")
+    direct_matches = []
+    provenance_matches = []
+    for path in workspace_root.rglob("run.json"):
         record = _read_json(path)
         if not record:
             continue
-        node = record.get("nodes", {}).get("gba_hardware", {})
-        if hardware_run_id in json.dumps(node, ensure_ascii=False):
-            import_node = record.get("nodes", {}).get("import_canonical_release")
-            if isinstance(import_node, dict):
-                matches.append((path.parent.name, record, import_node))
+        nodes = record.get("nodes", {})
+        if not isinstance(nodes, Mapping):
+            continue
+        import_node = nodes.get("import_canonical_release")
+        if not isinstance(import_node, Mapping):
+            continue
+        archive_path = _release_archive(record, import_node)
+        hardware_node = nodes.get("gba_hardware")
+        if (isinstance(hardware_node, Mapping)
+                and hardware_run_id in json.dumps(hardware_node, ensure_ascii=False)
+                and archive_path is not None):
+            direct_matches.append((path.parent.name, record, import_node))
+            continue
+        if expected_metadata_hash is None or archive_path is None:
+            continue
+        try:
+            with zipfile.ZipFile(archive_path) as archive:
+                metadata = archive.read("embedded-video-ip/RELEASE-METADATA.json")
+        except (OSError, KeyError, zipfile.BadZipFile):
+            continue
+        if _sha256(metadata) == expected_metadata_hash:
+            provenance_matches.append((path.parent.name, record, import_node))
+    matches = direct_matches or provenance_matches
     return max(matches, key=lambda item: item[0]) if matches else None
 
 

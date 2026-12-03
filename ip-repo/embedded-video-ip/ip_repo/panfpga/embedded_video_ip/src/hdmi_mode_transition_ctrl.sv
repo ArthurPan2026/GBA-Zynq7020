@@ -79,33 +79,20 @@ module hdmi_mode_transition_ctrl #(
   assign debug_state = state;
   assign debug_vsync_level = pixel_vsync_sync;
 
+  // Keep the high-fanout pixel reset request registered with the FSM so its
+  // decode does not sit in the video-stream ready/data path.
   always_comb begin
-    pixel_reset_hold = 1'b1;
     force_dvi_safe = 1'b1;
     audio_allow = 1'b0;
     case (state)
-      ST_BOOT_LOCK, ST_WAIT_LOCK, ST_WAIT_CONFIG, ST_FAILED: begin
-        pixel_reset_hold = 1'b1;
-      end
-      ST_BOOT_VSYNC, ST_WAIT_VSYNC: begin
-        pixel_reset_hold = 1'b0;
-        force_dvi_safe = 1'b1;
-      end
       ST_IDLE: begin
-        pixel_reset_hold = 1'b0;
         force_dvi_safe = 1'b0;
         audio_allow = 1'b1;
       end
       ST_WAIT_FRAME: begin
-        // Keep the current frame clocked while suppressing new audio packets.
-        pixel_reset_hold = 1'b0;
         force_dvi_safe = 1'b0;
       end
-      default: begin
-        pixel_reset_hold = 1'b1;
-        force_dvi_safe = 1'b1;
-        audio_allow = 1'b0;
-      end
+      default: begin end
     endcase
   end
 
@@ -128,6 +115,7 @@ module hdmi_mode_transition_ctrl #(
   always_ff @(posedge clk or negedge aresetn) begin
     if (!aresetn) begin
       state <= ST_BOOT_LOCK;
+      pixel_reset_hold <= 1'b1;
       pending_mode <= 2'd0;
       clock_profile_sel <= 1'b0;
       clock_mode <= 2'd0;
@@ -151,12 +139,14 @@ module hdmi_mode_transition_ctrl #(
               lock_timer <= '0;
               vsync_timer <= '0;
               state <= ST_BOOT_VSYNC;
+              pixel_reset_hold <= 1'b0;
             end else begin
               lock_stable_count <= lock_stable_count + 1'b1;
               if (lock_timer >= LOCK_TIMER_WIDTH'(LOCK_TIMEOUT_CYCLES - 1)) begin
                 lock_stable_count <= '0;
                 failure_stage <= ST_BOOT_LOCK;
                 state <= ST_FAILED;
+                pixel_reset_hold <= 1'b1;
                 mode_error <= 1'b1;
               end else begin
                 lock_timer <= lock_timer + 1'b1;
@@ -167,6 +157,7 @@ module hdmi_mode_transition_ctrl #(
             if (lock_timer >= LOCK_TIMER_WIDTH'(LOCK_TIMEOUT_CYCLES - 1)) begin
               failure_stage <= ST_BOOT_LOCK;
               state <= ST_FAILED;
+              pixel_reset_hold <= 1'b1;
               mode_error <= 1'b1;
             end else begin
               lock_timer <= lock_timer + 1'b1;
@@ -180,10 +171,12 @@ module hdmi_mode_transition_ctrl #(
           if (!clock_locked_sync[0]) begin
             failure_stage <= ST_BOOT_VSYNC;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
             vsync_timer <= '0;
           end else if (pixel_vsync_rise) begin
             state <= ST_IDLE;
+            pixel_reset_hold <= 1'b0;
             vsync_timer <= '0;
           end
           // The PS application starts VDMA after programmable logic has booted.
@@ -199,6 +192,7 @@ module hdmi_mode_transition_ctrl #(
           if (!clock_locked_sync[clock_profile_sel]) begin
             failure_stage <= ST_IDLE;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
           end else if (mode_commit) begin
             if (!mode_is_valid(mode_req)) begin
@@ -209,6 +203,7 @@ module hdmi_mode_transition_ctrl #(
               pending_mode <= mode_req;
               vsync_timer <= '0;
               state <= ST_WAIT_FRAME;
+              pixel_reset_hold <= 1'b0;
             end
           end
         end
@@ -219,6 +214,7 @@ module hdmi_mode_transition_ctrl #(
           if (!clock_locked_sync[clock_profile_sel]) begin
             failure_stage <= ST_WAIT_FRAME;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
             vsync_timer <= '0;
           end else if (pixel_vsync_rise) begin
@@ -228,9 +224,11 @@ module hdmi_mode_transition_ctrl #(
             lock_stable_count <= '0;
             lock_timer <= '0;
             state <= ST_WAIT_LOCK;
+            pixel_reset_hold <= 1'b1;
           end else if (vsync_timer >= VSYNC_TIMER_WIDTH'(VSYNC_TIMEOUT_CYCLES - 1)) begin
             failure_stage <= ST_WAIT_FRAME;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
             vsync_timer <= '0;
           end else begin
@@ -250,12 +248,14 @@ module hdmi_mode_transition_ctrl #(
               vsync_timer <= '0;
               config_timer <= '0;
               state <= ST_WAIT_CONFIG;
+              pixel_reset_hold <= 1'b1;
             end else begin
               lock_stable_count <= lock_stable_count + 1'b1;
               if (lock_timer >= LOCK_TIMER_WIDTH'(LOCK_TIMEOUT_CYCLES - 1)) begin
                 lock_stable_count <= '0;
                 failure_stage <= ST_WAIT_LOCK;
                 state <= ST_FAILED;
+                pixel_reset_hold <= 1'b1;
                 mode_error <= 1'b1;
               end else begin
                 lock_timer <= lock_timer + 1'b1;
@@ -266,6 +266,7 @@ module hdmi_mode_transition_ctrl #(
             if (lock_timer >= LOCK_TIMER_WIDTH'(LOCK_TIMEOUT_CYCLES - 1)) begin
               failure_stage <= ST_WAIT_LOCK;
               state <= ST_FAILED;
+              pixel_reset_hold <= 1'b1;
               mode_error <= 1'b1;
             end else begin
               lock_timer <= lock_timer + 1'b1;
@@ -281,15 +282,18 @@ module hdmi_mode_transition_ctrl #(
           if (!clock_locked_sync[clock_profile_sel]) begin
             failure_stage <= ST_WAIT_CONFIG;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
             config_timer <= '0;
           end else if (mode_config_ready) begin
             config_timer <= '0;
             vsync_timer <= '0;
             state <= ST_WAIT_VSYNC;
+            pixel_reset_hold <= 1'b0;
           end else if (config_timer >= CONFIG_TIMER_WIDTH'(CONFIG_TIMEOUT_CYCLES - 1)) begin
             failure_stage <= ST_WAIT_CONFIG;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
             config_timer <= '0;
           end else begin
@@ -303,15 +307,18 @@ module hdmi_mode_transition_ctrl #(
           if (!clock_locked_sync[clock_profile_sel]) begin
             failure_stage <= ST_WAIT_VSYNC;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
             vsync_timer <= '0;
           end else if (pixel_vsync_rise) begin
             mode_active <= pending_mode;
             state <= ST_IDLE;
+            pixel_reset_hold <= 1'b0;
             vsync_timer <= '0;
           end else if (vsync_timer >= VSYNC_TIMER_WIDTH'(VSYNC_TIMEOUT_CYCLES - 1)) begin
             failure_stage <= ST_WAIT_VSYNC;
             state <= ST_FAILED;
+            pixel_reset_hold <= 1'b1;
             mode_error <= 1'b1;
             vsync_timer <= '0;
           end else begin
@@ -331,6 +338,7 @@ module hdmi_mode_transition_ctrl #(
               lock_timer <= '0;
               vsync_timer <= '0;
               state <= ST_WAIT_LOCK;
+              pixel_reset_hold <= 1'b1;
             end else begin
               mode_error <= 1'b1;
             end
@@ -340,6 +348,7 @@ module hdmi_mode_transition_ctrl #(
         default: begin
           failure_stage <= state;
           state <= ST_FAILED;
+          pixel_reset_hold <= 1'b1;
           mode_error <= 1'b1;
         end
       endcase

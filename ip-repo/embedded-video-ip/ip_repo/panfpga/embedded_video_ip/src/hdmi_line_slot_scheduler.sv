@@ -41,14 +41,18 @@ module hdmi_line_slot_scheduler #(
   localparam integer CONTROL_BEFORE_ISLAND = 12;
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_ONE = H_COUNT_WIDTH'(1);
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_TWENTY = H_COUNT_WIDTH'(20);
+  localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_TWENTY_ONE = H_COUNT_WIDTH'(21);
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_PHASE_START_OFFSET =
       H_COUNT_WIDTH'(CONTROL_BEFORE_ISLAND - 1);
   localparam logic [5:0] PHASE_LAST = 6'd43;
   logic [H_COUNT_WIDTH-1:0] prepare_x;
+  logic [H_COUNT_WIDTH-1:0] prepare_x_previous;
+  logic line_prepare_q;
   logic timing_locked;
   logic [H_COUNT_WIDTH-1:0] x_count;
   logic [H_COUNT_WIDTH-1:0] phase_start_x;
   logic [H_COUNT_WIDTH-1:0] profile_h_total_q;
+  logic [H_COUNT_WIDTH-1:0] profile_h_total_last_q;
   logic [H_COUNT_WIDTH-1:0] profile_h_active_size_q;
   logic [H_COUNT_WIDTH-1:0] profile_h_sync_start_q;
   logic profile_hsync_active_level_q;
@@ -71,7 +75,7 @@ module hdmi_line_slot_scheduler #(
         (h_active_size != profile_h_active_size_q) ||
         (h_sync_start != profile_h_sync_start_q) ||
         (hsync_active_level != profile_hsync_active_level_q);
-    line_wrap = (h_total == '0) || (x_count >= h_total - H_COUNT_ONE);
+    line_wrap = (h_total == '0) || (x_count >= profile_h_total_last_q);
   end
 
   // Cache profile geometry and predecode h_sync_start + 11 outside the
@@ -79,6 +83,7 @@ module hdmi_line_slot_scheduler #(
   always_ff @(posedge pixel_clk or negedge aresetn) begin
     if (!aresetn) begin
       profile_h_total_q <= '0;
+      profile_h_total_last_q <= '0;
       profile_h_active_size_q <= '0;
       profile_h_sync_start_q <= '0;
       profile_hsync_active_level_q <= 1'b0;
@@ -88,8 +93,10 @@ module hdmi_line_slot_scheduler #(
       profile_h_active_size_q <= h_active_size;
       profile_h_sync_start_q <= h_sync_start;
       profile_hsync_active_level_q <= hsync_active_level;
-      if (profile_geometry_changed)
+      if (profile_geometry_changed) begin
+        profile_h_total_last_q <= (h_total == '0) ? '0 : h_total - H_COUNT_ONE;
         phase_start_x <= h_sync_start + H_COUNT_PHASE_START_OFFSET;
+      end
     end
   end
 
@@ -97,12 +104,19 @@ module hdmi_line_slot_scheduler #(
   // horizontal prepare coordinate so the live line-slot path avoids a
   // profile-width subtract before the packet scheduler.
   always_ff @(posedge pixel_clk or negedge aresetn) begin
-    if (!aresetn)
+    if (!aresetn) begin
       prepare_x <= '0;
-    else if (h_active_size >= H_COUNT_TWENTY)
-      prepare_x <= h_active_size - H_COUNT_TWENTY;
-    else
-      prepare_x <= '0;
+      prepare_x_previous <= '0;
+    end else begin
+      if (h_active_size >= H_COUNT_TWENTY)
+        prepare_x <= h_active_size - H_COUNT_TWENTY;
+      else
+        prepare_x <= '0;
+      if (h_active_size >= H_COUNT_TWENTY_ONE)
+        prepare_x_previous <= h_active_size - H_COUNT_TWENTY_ONE;
+      else
+        prepare_x_previous <= '0;
+    end
   end
 
   assign hsync_active = (hsync_delayed == hsync_active_level);
@@ -110,7 +124,23 @@ module hdmi_line_slot_scheduler #(
   assign lookahead_de_rise = video_de_lookahead && !lookahead_de_q;
   assign island_available = hdmi_mode_active && !packet_cancel &&
                             (packet_loaded || packet_offer);
-  assign line_prepare = timing_locked && (h_total != '0) && (x_count == prepare_x);
+  // Compare one pixel ahead and register the line token at its original
+  // coordinate. Packet preparation starts from a local FF instead of
+  // traversing the live counter equality into ACR and payload selection.
+  always_ff @(posedge pixel_clk or negedge aresetn) begin
+    if (!aresetn) begin
+      line_prepare_q <= 1'b0;
+    end else if ((h_total == '0) || profile_geometry_changed) begin
+      line_prepare_q <= 1'b0;
+    end else if (prepare_x == '0) begin
+      line_prepare_q <= (timing_locked && line_wrap) ||
+                        (hsync_active_rise && (h_sync_start == '0));
+    end else begin
+      line_prepare_q <= timing_locked && !hsync_active_rise &&
+                        (x_count == prepare_x_previous);
+    end
+  end
+  assign line_prepare = line_prepare_q;
 
   // HSync每行同步一次计数器；同一行既能处理活动区，也能处理VBlank。
   always_ff @(posedge pixel_clk or negedge aresetn) begin

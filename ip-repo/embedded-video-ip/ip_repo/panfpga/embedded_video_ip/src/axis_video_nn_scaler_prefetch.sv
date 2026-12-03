@@ -38,24 +38,34 @@ module axis_video_nn_scaler_prefetch #(
   logic cfg_input_single_column, cfg_input_single_pixel, input_single_column;
   logic input_is_last_line, input_frame_finished, input_abort;
   logic [10:0] input_x, input_y, input_pixels_left, input_reuse_source_y;
+  logic [10:0] input_y_crop_last;
+  logic input_row_in_crop;
   logic input_frame_active, input_frame_done, capture_active;
   logic capture_bank, next_write_bank, output_read_bank;
   logic [1:0] line_valid;
   logic [10:0] line_y0, line_y1;
   logic output_frame_completed, stream_synchronized;
+  logic output_sof_pending;
   logic frame_count_pending;
 
-  logic [10:0] x_offset, y_offset, emit_x, out_y_total, active_y_count;
+  logic [10:0] x_offset, y_offset, emit_x, output_x_last, out_y_total, active_y_remaining;
   logic [10:0] active_x_start_last, active_x_remaining;
   logic active_x_window;
   logic [10:0] pad_top_left, pad_bottom_left;
+
   logic top_emitted;
   localparam integer SOURCE_X_WIDTH =
       (MAX_BUFFER_WIDTH > 1) ? $clog2(2 * MAX_BUFFER_WIDTH + 1) : 2;
   logic [SOURCE_X_WIDTH-1:0] line_read_source_x, line_read_next_x;
+  logic [SOURCE_X_WIDTH-1:0] line_read_step_plus_one;
   logic [SOURCE_X_WIDTH-1:0] line_buf_read_current_x, line_buf_read_addr;
   logic [10:0] line_read_x_error, line_read_next_error;
-  logic [11:0] line_read_x_error_sum;
+  logic [10:0] line_read_error_threshold;
+  logic line_read_carry, line_read_next_carry;
+  logic line_read_carry_low_always, line_read_carry_high_possible;
+  logic [11:0] line_read_carry_low_threshold, line_read_carry_high_threshold;
+  logic [11:0] cfg_x_rem_twice, cfg_x_error_threshold_twice;
+  logic [11:0] line_read_error_extended;
   logic [10:0] source_y, source_x_origin, source_y_origin;
   logic [10:0] x_step, x_rem, y_step, y_rem, y_error;
   logic [11:0] y_error_sum;
@@ -66,9 +76,13 @@ module axis_video_nn_scaler_prefetch #(
   logic bank0_free, bank1_free, any_bank_free, selected_write_bank;
   logic [1:0] line_bank_reusable;
   logic line_bank_release_pending;
+  logic selected_line0_match, selected_line1_match;
   logic selected_line_valid, selected_line_bank;
   logic input_sof_allowed, input_sof_abort, input_line_error;
   logic input_first_pixel, input_new_line_pixel, input_capture_pixel;
+  logic scaled_ready, bypass_ready, input_scaled_handshake;
+  logic bypass_handshake, input_sof_handshake, input_stream_handshake;
+  logic abort_pending, abort_pending_to_wait;
   logic input_pixel_accept, input_line_complete;
   logic [10:0] input_pixel_y, input_pixel_x;
   logic line_buf_wr_en, line_buf_wr_bank;
@@ -77,7 +91,6 @@ module axis_video_nn_scaler_prefetch #(
   logic [23:0] line_buf_read_data;
   logic line_buf_pixel_needed;
   logic bypass_start, bypass_active_beat, bypass_beat;
-  logic in_handshake;
   logic output_row_end, output_frame_finish;
 
   always_ff @(posedge aclk) begin
@@ -97,6 +110,11 @@ module axis_video_nn_scaler_prefetch #(
   end
 
   always_comb begin
+    cfg_x_rem_twice = {1'b0, cfg_x_rem} << 1;
+    cfg_x_error_threshold_twice =
+        (({1'b0, cfg_active_width} - {1'b0, cfg_x_rem}) << 1);
+    line_read_error_extended = {1'b0, line_read_x_error};
+
     cfg_bypass_1to1_comb = (cfg_width == cfg_output_width) &&
                            (cfg_height == cfg_output_height) &&
                            (cfg_active_width == cfg_width) &&
@@ -153,34 +171,56 @@ module axis_video_nn_scaler_prefetch #(
                         !capture_active && any_bank_free;
     input_sof_abort = !cfg_bypass_1to1 && s_axis_tvalid && s_axis_tuser &&
                       input_frame_active;
-    if (cfg_invalid_geometry) begin
-      s_axis_tready = ((state == ST_WAIT_SOF) || (state == ST_DROP));
-    end else if (cfg_bypass_1to1) begin
-      if ((state == ST_WAIT_SOF) || (state == ST_DROP))
-        s_axis_tready = m_axis_tready;
-      else if (state == ST_BYPASS)
-        s_axis_tready = !s_axis_tuser && m_axis_tready;
-      else
-        s_axis_tready = 1'b0;
-    end else if (input_sof_abort) begin
-      s_axis_tready = 1'b0;
-    end else if (s_axis_tuser) begin
-      s_axis_tready = input_sof_allowed;
-    end else if ((state == ST_WAIT_SOF) || (state == ST_DROP)) begin
-      s_axis_tready = 1'b1;
-    end else if (capture_active) begin
-      s_axis_tready = 1'b1;
-    end else begin
-      s_axis_tready = input_frame_active && any_bank_free;
-    end
-    in_handshake = s_axis_tvalid && s_axis_tready;
 
-    input_first_pixel = in_handshake && s_axis_tuser &&
-                        !cfg_invalid_geometry && !cfg_bypass_1to1;
-    input_new_line_pixel = in_handshake && !s_axis_tuser &&
+    // Keep the scaled capture handshake independent of the downstream video
+    // READY path. The 1:1 bypass has its own transparent backpressure path.
+    scaled_ready = 1'b0;
+    if (cfg_invalid_geometry) begin
+      scaled_ready = ((state == ST_WAIT_SOF) || (state == ST_DROP));
+    end else if (input_sof_abort) begin
+      scaled_ready = 1'b0;
+    end else if (s_axis_tuser) begin
+      scaled_ready = input_sof_allowed;
+    end else if ((state == ST_WAIT_SOF) || (state == ST_DROP)) begin
+      scaled_ready = 1'b1;
+    end else if (capture_active) begin
+      scaled_ready = 1'b1;
+    end else begin
+      scaled_ready = input_frame_active && any_bank_free;
+    end
+
+    bypass_ready = 1'b0;
+    if (cfg_invalid_geometry) begin
+      bypass_ready = ((state == ST_WAIT_SOF) || (state == ST_DROP));
+    end else if ((state == ST_WAIT_SOF) || (state == ST_DROP)) begin
+      bypass_ready = m_axis_tready;
+    end else if (state == ST_BYPASS) begin
+      bypass_ready = !s_axis_tuser && m_axis_tready;
+    end
+
+    if (abort_pending)
+      s_axis_tready = 1'b0;
+    else if (cfg_bypass_1to1)
+      s_axis_tready = bypass_ready;
+    else
+      s_axis_tready = scaled_ready;
+
+    input_scaled_handshake = s_axis_tvalid && scaled_ready &&
+                             !abort_pending && !cfg_bypass_1to1;
+    bypass_handshake = s_axis_tvalid && bypass_ready &&
+                       !abort_pending && cfg_bypass_1to1;
+    input_sof_handshake = s_axis_tvalid && s_axis_tuser &&
+        !abort_pending && ((cfg_bypass_1to1 && bypass_ready) ||
+                           (!cfg_bypass_1to1 && scaled_ready));
+    input_stream_handshake = cfg_bypass_1to1 ? bypass_handshake :
+                                               input_scaled_handshake;
+
+    input_first_pixel = input_scaled_handshake && s_axis_tuser &&
+                        !cfg_invalid_geometry;
+    input_new_line_pixel = input_scaled_handshake && !s_axis_tuser &&
                            input_frame_active && !capture_active &&
                            (state != ST_DROP);
-    input_capture_pixel = in_handshake && !s_axis_tuser &&
+    input_capture_pixel = input_scaled_handshake && !s_axis_tuser &&
                           capture_active && (state != ST_DROP);
     input_pixel_accept = input_first_pixel || input_new_line_pixel ||
                          input_capture_pixel;
@@ -210,13 +250,20 @@ module axis_video_nn_scaler_prefetch #(
     bypass_active_beat = (state == ST_BYPASS) && !s_axis_tuser;
     bypass_beat = bypass_start || bypass_active_beat;
 
-    line_read_x_error_sum = line_read_x_error + x_rem;
-    if (line_read_x_error_sum >= active_width) begin
-      line_read_next_x = line_read_source_x + x_step + 1'b1;
-      line_read_next_error = line_read_x_error_sum - active_width;
+    // The registered carry selects the current source step. A second set of
+    // precomputed thresholds predicts the following carry without placing the
+    // error comparator and source-address adder in one timing path.
+    line_read_next_carry = line_read_carry ?
+        (line_read_carry_high_possible &&
+         (line_read_error_extended >= line_read_carry_high_threshold)) :
+        (line_read_carry_low_always ||
+         (line_read_error_extended >= line_read_carry_low_threshold));
+    if (line_read_carry) begin
+      line_read_next_x = line_read_source_x + line_read_step_plus_one;
+      line_read_next_error = line_read_x_error - line_read_error_threshold;
     end else begin
       line_read_next_x = line_read_source_x + x_step;
-      line_read_next_error = line_read_x_error_sum;
+      line_read_next_error = line_read_x_error + x_rem;
     end
     y_error_sum = {1'b0, y_error} + {1'b0, y_rem};
     y_carry = (y_error_sum >= {1'b0, active_height});
@@ -241,8 +288,9 @@ module axis_video_nn_scaler_prefetch #(
                     (bypass_beat && s_axis_tvalid);
     if (line_buf_pixel_needed)
       m_axis_tvalid = line_buf_read_valid;
-    m_axis_tuser = m_axis_tvalid && (out_y_total == 0) && (emit_x == 0);
-    m_axis_tlast = m_axis_tvalid && (emit_x == cfg_output_width-1'b1);
+    m_axis_tuser = m_axis_tvalid && (emit_x == 0) &&
+                   (output_sof_pending || (out_y_total == 0));
+    m_axis_tlast = m_axis_tvalid && (emit_x == output_x_last);
     m_axis_tdata = 24'd0;
     if (bypass_beat) begin
       m_axis_tdata = s_axis_tdata;
@@ -266,16 +314,17 @@ module axis_video_nn_scaler_prefetch #(
     end
 
     output_row_end = m_axis_tvalid && m_axis_tready &&
-                     (emit_x == cfg_output_width-1'b1) &&
+                     (emit_x == output_x_last) &&
                      ((state == ST_EMIT_ROW) || (state == ST_PAD_TOP) ||
                       (state == ST_PAD_BOTTOM));
     output_frame_finish =
       (output_row_end && (state == ST_EMIT_ROW) &&
-       (active_y_count + 1 >= active_height) && (pad_bottom_left == 0)) ||
+       (active_y_remaining <= 11'd1) && (pad_bottom_left == 0)) ||
       (output_row_end && (state == ST_PAD_BOTTOM) && (pad_bottom_left <= 1));
 
     busy = ((state != ST_WAIT_SOF) && (state != ST_DROP)) ||
            !input_frame_done;
+
   end
 
   (* ram_style = "block" *) logic [23:0] line_buf0 [0:MAX_BUFFER_WIDTH-1];
@@ -319,7 +368,8 @@ module axis_video_nn_scaler_prefetch #(
   assign input_frame_finished = input_line_complete &&
       (input_first_pixel ? cfg_input_single_pixel : input_is_last_line);
   assign input_abort = input_sof_abort || input_line_error ||
-                       (in_handshake && s_axis_tuser && cfg_invalid_geometry);
+                       (input_scaled_handshake && s_axis_tuser &&
+                        cfg_invalid_geometry);
   assign input_frame_done = !input_frame_active;
 
   always_ff @(posedge aclk) begin
@@ -329,40 +379,70 @@ module axis_video_nn_scaler_prefetch #(
       input_frame_active <= 1'b1;
   end
 
+  // Preload x=1 at EOL so a new row's first beat does not gate this cursor
+  // through the input-bank READY path.
+  always_ff @(posedge aclk) begin
+    if (!aresetn || cfg_bypass_1to1)
+      input_x <= '0;
+    else if (input_first_pixel)
+      input_x <= cfg_input_single_column ? 11'd0 : 11'd1;
+    else if (input_capture_pixel)
+      input_x <= s_axis_tlast ? 11'd1 : input_x + 1'b1;
+  end
+
+  // Advance source-row/crop state only on accepted input line boundaries.
+  // An aborted frame leaves these counters stale until the next valid SOF.
+  always_ff @(posedge aclk) begin
+    if (!aresetn || cfg_bypass_1to1) begin
+      input_y <= '0;
+      input_y_crop_last <= '0;
+      input_row_in_crop <= 1'b0;
+    end else if (input_first_pixel && !input_line_error) begin
+      input_y <= (cfg_input_single_column && !cfg_input_single_pixel) ?
+                 11'd1 : 11'd0;
+      input_y_crop_last <= (cfg_source_y_origin == 0) ?
+                           11'd0 : cfg_source_y_origin - 11'd1;
+      input_row_in_crop <= (cfg_source_y_origin == 0) ||
+                           (cfg_input_single_column &&
+                            !cfg_input_single_pixel &&
+                            (cfg_source_y_origin == 11'd1));
+    end else if (!input_abort && input_line_complete &&
+                 !input_is_last_line) begin
+      if (!input_row_in_crop && (input_y == input_y_crop_last))
+        input_row_in_crop <= 1'b1;
+      input_y <= input_y + 1'b1;
+    end
+  end
+
   always_ff @(posedge aclk) begin
     if (!aresetn) begin
       capture_active <= 1'b0;
       capture_bank <= 1'b0;
       next_write_bank <= 1'b0;
-      input_x <= '0;
-      input_y <= '0;
       input_pixels_left <= '0;
       line_valid <= 2'b00;
     end else if (cfg_bypass_1to1) begin
       capture_active <= 1'b0;
-      input_x <= '0;
-      input_y <= '0;
       input_pixels_left <= '0;
       line_valid <= 2'b00;
     end else if (input_abort) begin
       capture_active <= 1'b0;
-      input_x <= '0;
-      input_y <= '0;
       input_pixels_left <= '0;
       line_valid <= 2'b00;
     end else begin
-      // Start each input frame with empty row ownership. Line tags remain
-      // valid until reused; the reusable flags are updated separately.
       if (input_first_pixel) begin
-        if (input_line_complete &&
-            (input_pixel_y >= source_y_origin)) begin
+        if (input_line_complete && (cfg_source_y_origin == 0)) begin
           if (line_buf_wr_bank) line_valid <= 2'b10;
           else line_valid <= 2'b01;
         end else begin
           line_valid <= 2'b00;
         end
+      end else if (input_new_line_pixel && !input_line_complete) begin
+        // A recycled bank becomes invalid at its first new-row beat.
+        if (line_buf_wr_bank) line_valid[1] <= 1'b0;
+        else line_valid[0] <= 1'b0;
       end else if (input_line_complete) begin
-        if (input_pixel_y >= source_y_origin) begin
+        if (input_row_in_crop) begin
           if (line_buf_wr_bank) line_valid[1] <= 1'b1;
           else line_valid[0] <= 1'b1;
         end else begin
@@ -372,18 +452,13 @@ module axis_video_nn_scaler_prefetch #(
       end
 
       if (input_first_pixel) begin
-        input_y <= 11'd0;
         capture_bank <= selected_write_bank;
         next_write_bank <= ~selected_write_bank;
         if (cfg_input_single_column) begin
           capture_active <= 1'b0;
-          input_x <= '0;
           input_pixels_left <= '0;
-          if (!cfg_input_single_pixel)
-            input_y <= 11'd1;
         end else begin
           capture_active <= 1'b1;
-          input_x <= 11'd1;
           input_pixels_left <= cfg_width[10:0] - 11'd1;
         end
       end else if (input_new_line_pixel) begin
@@ -391,39 +466,29 @@ module axis_video_nn_scaler_prefetch #(
         next_write_bank <= ~selected_write_bank;
         if (input_single_column) begin
           capture_active <= 1'b0;
-          input_x <= '0;
           input_pixels_left <= '0;
-          if (!input_is_last_line)
-            input_y <= input_y + 1'b1;
         end else begin
           capture_active <= 1'b1;
-          input_x <= 11'd1;
-          input_pixels_left <= in_width - 11'd1;
+          // The previous row EOL has already primed width-1.
         end
       end else if (input_capture_pixel) begin
         if (s_axis_tlast) begin
           capture_active <= 1'b0;
-          input_x <= '0;
-          input_pixels_left <= '0;
-          if (!input_is_last_line)
-            input_y <= input_y + 1'b1;
+          input_pixels_left <= in_width - 11'd1;
         end else begin
-          input_x <= input_x + 1'b1;
           input_pixels_left <= input_pixels_left - 11'd1;
         end
       end
-
     end
   end
 
-  // Row tags are written on completed, in-crop input lines. A tag on a bank
-  // marked reusable remains harmless until that bank is selected and rewritten.
+  // Store the row tag on its first accepted pixel. The bank's valid bit stays
+  // clear until EOL is checked, so the tag cannot expose a partial line.
   always_ff @(posedge aclk) begin
     if (!aresetn) begin
       line_y0 <= '0;
       line_y1 <= '0;
-    end else if (input_line_complete &&
-                 (input_pixel_y >= source_y_origin)) begin
+    end else if (input_first_pixel || input_new_line_pixel) begin
       if (line_buf_wr_bank)
         line_y1 <= input_pixel_y;
       else
@@ -440,7 +505,7 @@ module axis_video_nn_scaler_prefetch #(
     end else begin
       line_bank_release_pending <= output_row_end && (state == ST_EMIT_ROW);
       if (cfg_bypass_1to1 || input_sof_abort || input_line_error ||
-          (in_handshake && s_axis_tuser && cfg_invalid_geometry) ||
+          (input_scaled_handshake && s_axis_tuser && cfg_invalid_geometry) ||
           input_first_pixel)
         line_bank_reusable <= 2'b11;
       if (line_bank_release_pending) begin
@@ -451,11 +516,15 @@ module axis_video_nn_scaler_prefetch #(
       end
       if (input_line_complete) begin
         if (line_buf_wr_bank)
-          line_bank_reusable[1] <= (input_pixel_y < source_y_origin) ||
-                                   (input_pixel_y < input_reuse_source_y);
+          line_bank_reusable[1] <=
+              (input_first_pixel ? (cfg_source_y_origin != 0) :
+                                   !input_row_in_crop) ||
+              (input_pixel_y < input_reuse_source_y);
         else
-          line_bank_reusable[0] <= (input_pixel_y < source_y_origin) ||
-                                   (input_pixel_y < input_reuse_source_y);
+          line_bank_reusable[0] <=
+              (input_first_pixel ? (cfg_source_y_origin != 0) :
+                                   !input_row_in_crop) ||
+              (input_pixel_y < input_reuse_source_y);
       end
     end
   end
@@ -499,13 +568,19 @@ module axis_video_nn_scaler_prefetch #(
     if (!aresetn) begin
       line_read_source_x <= '0;
       line_read_x_error <= '0;
+      line_read_carry <= 1'b0;
       line_buf_read_current_x <= '0;
-    end else if ((state == ST_WAIT_LINE) && selected_line_valid) begin
-      line_read_source_x <= source_x_origin;
+    end else if (state == ST_WAIT_LINE) begin
+      // Clear the horizontal DDA while waiting; do not route the row-tag hit
+      // comparator into the error-register reset cone.
       line_read_x_error <= '0;
+      line_read_carry <= 1'b0;
+      if (selected_line_valid)
+        line_read_source_x <= source_x_origin;
     end else if (line_buf_read_issue) begin
       line_read_source_x <= line_read_next_x;
       line_read_x_error <= line_read_next_error;
+      line_read_carry <= line_read_next_carry;
       line_buf_read_current_x <= line_buf_read_addr;
     end
   end
@@ -524,7 +599,7 @@ module axis_video_nn_scaler_prefetch #(
     if (!aresetn) begin
       source_y <= '0;
       y_error <= '0;
-    end else if (in_handshake && s_axis_tuser && !cfg_invalid_geometry) begin
+    end else if (input_first_pixel) begin
       source_y <= cfg_source_y_origin;
       y_error <= '0;
     end else if (output_row_end && (state == ST_EMIT_ROW)) begin
@@ -533,46 +608,135 @@ module axis_video_nn_scaler_prefetch #(
     end
   end
 
+  // Output row numbering advances only on completed output-row handshakes.
+  // The SOF pending bit preserves the first visible row marker without placing
+  // an input READY/error condition on the output-coordinate update path.
+  always_ff @(posedge aclk) begin
+    if (!aresetn) begin
+      out_y_total <= '0;
+      output_sof_pending <= 1'b0;
+    end else begin
+      if (input_first_pixel && !input_line_error)
+        output_sof_pending <= 1'b1;
+      if (output_row_end) begin
+        if (output_sof_pending) begin
+          out_y_total <= 11'd1;
+          output_sof_pending <= 1'b0;
+        end else begin
+          out_y_total <= out_y_total + 1'b1;
+        end
+      end
+    end
+  end
+
+  // Output counters are loaded while the stream waits for SOF. Accepted SOF
+  // no longer places READY/bank allocation on their configuration enables.
+  always_ff @(posedge aclk) begin
+    if (!aresetn) begin
+      emit_x <= '0;
+      output_x_last <= '0;
+      active_y_remaining <= '0;
+      pad_top_left <= '0;
+      pad_bottom_left <= '0;
+    end else if ((state == ST_WAIT_SOF) || (state == ST_DROP)) begin
+      emit_x <= '0;
+      output_x_last <= cfg_output_width - 11'd1;
+      active_y_remaining <= cfg_active_height;
+      pad_top_left <= cfg_y_offset;
+      pad_bottom_left <= cfg_output_height - cfg_y_offset - cfg_active_height;
+    end else begin
+      if (output_row_end)
+        emit_x <= '0;
+      else if (m_axis_tvalid && m_axis_tready &&
+               ((state == ST_PAD_TOP) || (state == ST_EMIT_ROW) ||
+                (state == ST_PAD_BOTTOM)))
+        emit_x <= emit_x + 1'b1;
+
+      if (output_row_end && (state == ST_EMIT_ROW)) begin
+        if (active_y_remaining <= 11'd1)
+          active_y_remaining <= '0;
+        else
+          active_y_remaining <= active_y_remaining - 1'b1;
+      end
+      if (output_row_end && (state == ST_PAD_TOP)) begin
+        if (pad_top_left <= 11'd1)
+          pad_top_left <= '0;
+        else
+          pad_top_left <= pad_top_left - 1'b1;
+      end
+      if (output_row_end && (state == ST_PAD_BOTTOM)) begin
+        if (pad_bottom_left <= 11'd1)
+          pad_bottom_left <= '0;
+        else
+          pad_bottom_left <= pad_bottom_left - 1'b1;
+      end
+    end
+  end
+
   always_ff @(posedge aclk) begin
     if (!aresetn) begin
       state <= ST_WAIT_SOF;
       in_width <= '0; input_last_y <= '0; input_single_column <= 1'b0;
       active_width <= '0; active_height <= '0;
-      x_offset <= '0; y_offset <= '0; emit_x <= '0;
+      x_offset <= '0; y_offset <= '0;
       active_x_start_last <= '0;
-      out_y_total <= '0; active_y_count <= '0;
-      pad_top_left <= '0; pad_bottom_left <= '0; top_emitted <= 1'b0;
+      top_emitted <= 1'b0;
       source_x_origin <= '0; source_y_origin <= '0;
       bypass_x_left <= '0; bypass_y_left <= '0;
       x_step <= '0; x_rem <= '0; y_step <= '0; y_rem <= '0;
+      line_read_error_threshold <= '0;
+      line_read_carry_low_always <= 1'b0;
+      line_read_carry_high_possible <= 1'b0;
+      line_read_carry_low_threshold <= '0;
+      line_read_carry_high_threshold <= '0;
+      line_read_step_plus_one <= '0;
       y_step_plus_one <= '0;
       output_read_bank <= 1'b0;
       output_frame_completed <= 1'b0;
       stream_synchronized <= 1'b0;
       frame_count_pending <= 1'b0;
       error_flags <= '0;
+      abort_pending <= 1'b0;
+      abort_pending_to_wait <= 1'b0;
     end else begin
       frame_count_pending <= 1'b0;
       if (clear_errors) error_flags <= '0;
 
-      if (input_sof_abort) begin
+      if (abort_pending) begin
+        // Finish the already-presented AXI beat before suppressing the
+        // damaged frame. This preserves TVALID and its payload under stall.
+        if (m_axis_tvalid && m_axis_tready) begin
+          abort_pending <= 1'b0;
+          state <= abort_pending_to_wait ? ST_WAIT_SOF : ST_DROP;
+        end
+      end else if (input_sof_abort) begin
         error_flags[2] <= 1'b1;
-        state <= ST_WAIT_SOF;
         output_frame_completed <= 1'b0;
-        emit_x <= '0; out_y_total <= '0; active_y_count <= '0;
+        if (m_axis_tvalid && !m_axis_tready) begin
+          abort_pending <= 1'b1;
+          abort_pending_to_wait <= 1'b1;
+        end else begin
+          state <= ST_WAIT_SOF;
+          abort_pending <= 1'b0;
+        end
       end else if (input_line_error) begin
         error_flags[1] <= 1'b1;
-        state <= ST_DROP;
         output_frame_completed <= 1'b0;
-        emit_x <= '0; out_y_total <= '0; active_y_count <= '0;
+        if (m_axis_tvalid && !m_axis_tready) begin
+          abort_pending <= 1'b1;
+          abort_pending_to_wait <= 1'b0;
+        end else begin
+          state <= ST_DROP;
+          abort_pending <= 1'b0;
+        end
       end else begin
         case (state)
           ST_WAIT_SOF, ST_DROP: begin
             if ((state == ST_WAIT_SOF) && stream_synchronized &&
-                in_handshake && !s_axis_tuser) begin
+                input_stream_handshake && !s_axis_tuser) begin
               error_flags[3] <= 1'b1;
             end
-            if (in_handshake && s_axis_tuser) begin
+            if (input_sof_handshake) begin
               if (cfg_invalid_geometry) begin
                 error_flags[0] <= 1'b1;
                 state <= ST_DROP;
@@ -587,13 +751,21 @@ module axis_video_nn_scaler_prefetch #(
                 active_x_start_last <= (cfg_x_offset == 0) ?
                                         11'd0 : cfg_x_offset - 11'd1;
                 y_offset <= cfg_y_offset;
-                pad_top_left <= cfg_y_offset;
-                pad_bottom_left <= cfg_output_height - cfg_y_offset - cfg_active_height;
                 top_emitted <= 1'b0;
-                emit_x <= '0; out_y_total <= '0; active_y_count <= '0;
                 source_x_origin <= cfg_source_x_origin;
                 source_y_origin <= cfg_source_y_origin;
                 x_step <= cfg_x_step; x_rem <= cfg_x_rem;
+                line_read_error_threshold <= cfg_active_width - cfg_x_rem;
+                line_read_carry_low_always <=
+                    (cfg_x_rem_twice >= {1'b0, cfg_active_width});
+                line_read_carry_low_threshold <=
+                    (cfg_x_rem_twice >= {1'b0, cfg_active_width}) ? 12'd0 :
+                    ({1'b0, cfg_active_width} - cfg_x_rem_twice);
+                line_read_carry_high_possible <=
+                    (cfg_x_error_threshold_twice < {1'b0, cfg_active_width});
+                line_read_carry_high_threshold <= cfg_x_error_threshold_twice;
+                line_read_step_plus_one <= SOURCE_X_WIDTH'(cfg_x_step) +
+                                           SOURCE_X_WIDTH'(1);
                 y_step <= cfg_y_step; y_rem <= cfg_y_rem;
                 y_step_plus_one <= cfg_y_step + 11'd1;
                 output_frame_completed <= 1'b0;
@@ -630,7 +802,7 @@ module axis_video_nn_scaler_prefetch #(
               output_frame_completed <= 1'b0;
               bypass_x_left <= '0;
               bypass_y_left <= '0;
-            end else if (in_handshake) begin
+            end else if (bypass_handshake) begin
               if (s_axis_tlast != (bypass_x_left == 11'd1)) begin
                 error_flags[1] <= 1'b1;
                 state <= ST_DROP;
@@ -653,12 +825,10 @@ module axis_video_nn_scaler_prefetch #(
 
           ST_WAIT_LINE: begin
             if (!top_emitted && (pad_top_left != 0)) begin
-              emit_x <= '0;
               state <= ST_PAD_TOP;
               top_emitted <= 1'b1;
             end else if (selected_line_valid) begin
               output_read_bank <= selected_line_bank;
-              emit_x <= '0;
               state <= ST_EMIT_ROW;
             end else if (input_frame_done && !input_frame_active) begin
               error_flags[3] <= 1'b1;
@@ -667,34 +837,20 @@ module axis_video_nn_scaler_prefetch #(
                 output_frame_completed <= 1'b1;
                 frame_count_pending <= 1'b1;
               end else begin
-                emit_x <= '0;
                 state <= ST_PAD_BOTTOM;
               end
             end
           end
 
           ST_PAD_TOP: begin
-            if (output_row_end) begin
-              emit_x <= '0;
-              out_y_total <= out_y_total + 1'b1;
-              if (pad_top_left <= 1) begin
-                pad_top_left <= '0;
-                state <= ST_WAIT_LINE;
-              end else begin
-                pad_top_left <= pad_top_left - 1'b1;
-              end
-            end else if (m_axis_tvalid && m_axis_tready) begin
-              emit_x <= emit_x + 1'b1;
-            end
+            if (output_row_end && (pad_top_left <= 1))
+              state <= ST_WAIT_LINE;
           end
 
           ST_EMIT_ROW: begin
             if (m_axis_tvalid && m_axis_tready) begin
-              if (emit_x == cfg_output_width-1'b1) begin
-                emit_x <= '0;
-                out_y_total <= out_y_total + 1'b1;
-                active_y_count <= active_y_count + 1'b1;
-                if (active_y_count + 1 >= active_height) begin
+              if (emit_x == output_x_last) begin
+                if (active_y_remaining <= 11'd1) begin
                   if (pad_bottom_left == 0) begin
                     state <= ST_WAIT_SOF;
                     output_frame_completed <= 1'b1;
@@ -705,26 +861,15 @@ module axis_video_nn_scaler_prefetch #(
                 end else begin
                   state <= ST_WAIT_LINE;
                 end
-              end else begin
-                emit_x <= emit_x + 1'b1;
               end
             end
           end
 
           ST_PAD_BOTTOM: begin
-            if (output_row_end) begin
-              emit_x <= '0;
-              out_y_total <= out_y_total + 1'b1;
-              if (pad_bottom_left <= 1) begin
-                pad_bottom_left <= '0;
-                state <= ST_WAIT_SOF;
-                output_frame_completed <= 1'b1;
-                frame_count_pending <= 1'b1;
-              end else begin
-                pad_bottom_left <= pad_bottom_left - 1'b1;
-              end
-            end else if (m_axis_tvalid && m_axis_tready) begin
-              emit_x <= emit_x + 1'b1;
+            if (output_row_end && (pad_bottom_left <= 1)) begin
+              state <= ST_WAIT_SOF;
+              output_frame_completed <= 1'b1;
+              frame_count_pending <= 1'b1;
             end
           end
 
