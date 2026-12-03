@@ -17,7 +17,7 @@
       "ip/video_pipeline_1_0/hdl/embedded_video_ip_top.v": "2d1853dc4972d6e237d1fa132170d83acfbd4247247b059032a7e9f0ffc60bec",
       "ip/video_pipeline_1_0/hdl/embedded_video_ip_video_out_wrapper.v": "f7ae5ea5f55449e46c815f131aac345808aad18b1098355b1302b8ec60828e8f",
       "ip/video_pipeline_1_0/hdl/hdmi_acr_packet.sv": "fc2cc0c5dd66f5e83ae9f8735d4ddf034645c7db47e9d8e3886e8aeefa6483ef",
-      "ip/video_pipeline_1_0/hdl/hdmi_audio_infoframe.sv": "1fcb1cbb1ec03765d8683286dcc5a35ed86cad1e8060a23602d22140f1cb3518",
+      "ip/video_pipeline_1_0/hdl/hdmi_audio_infoframe.sv": "8461e4a21b6ef32a490fc87059c99fe5f44bb709d7001c11c0468e0d7371c5d1",
       "ip/video_pipeline_1_0/hdl/hdmi_audio_sample_packet.sv": "b344856604a55620a0f336355f27c451bf9a321c2d2b2ff137b3ac89e962280f",
       "ip/video_pipeline_1_0/hdl/hdmi_avi_infoframe.sv": "29fa2fb32c49280b23cd043fda20ea4ea7350fef84edcd5309b37b581382cc71",
       "ip/video_pipeline_1_0/hdl/hdmi_bch_ecc.sv": "f5fc26501df9bdbbcc8af3cea3e633561470bc0ddedef5628e73efc2df0b7a95",
@@ -38,11 +38,11 @@
       "ip/video_pipeline_1_0/hdl/video_pipeline_v1_0_wrapper.v": "169c21714a768a99c3345f60ce068d49966229cdd985b9330fdf6c7e6fad62b1"
     },
     "root": "ip/video_pipeline_1_0",
-    "sha256": "4ebc08c85499e7cb7eb98e143c8d292324a8fca016b09b202f28dc267f674bef"
+    "sha256": "5eea5d9042585eb6d680f24a7bcadfbb83b1a7f7deec308b88071eae96cb4fc4"
   },
   "package": {
     "files": {
-      "component.xml": "e2dec14686ac72b61faad2036833e1e69ae79c5c8b08d576e7e360818ee02052",
+      "component.xml": "2d760df5b9642c42432943e033cd5ed82a6c63775da774e9a1e2aadf8316f1b1",
       "src/audio_event_pulse_sync.sv": "2419e1cf54273703425d02379232d54d7cf2ac79751031112905723dac22c814",
       "src/audio_pcm_async_fifo.sv": "729956f7f3fad2f678434c69c6d2b3b666724088fb476980dfc0fc74a782e014",
       "src/axi_lite_video_regs.sv": "a81dd683897d073b3f9b55dd608a87663f78b89aca3f57634373cfcae7540d1c",
@@ -57,7 +57,7 @@
       "src/embedded_video_ip_video_out_video_out_0.v": "bde7b110d84dfec2701c8d36830ff90fc59db67de05fae94bed5d84e78cecdff",
       "src/embedded_video_ip_video_out_wrapper.v": "f7ae5ea5f55449e46c815f131aac345808aad18b1098355b1302b8ec60828e8f",
       "src/hdmi_acr_packet.sv": "fc2cc0c5dd66f5e83ae9f8735d4ddf034645c7db47e9d8e3886e8aeefa6483ef",
-      "src/hdmi_audio_infoframe.sv": "1fcb1cbb1ec03765d8683286dcc5a35ed86cad1e8060a23602d22140f1cb3518",
+      "src/hdmi_audio_infoframe.sv": "8461e4a21b6ef32a490fc87059c99fe5f44bb709d7001c11c0468e0d7371c5d1",
       "src/hdmi_audio_sample_packet.sv": "b344856604a55620a0f336355f27c451bf9a321c2d2b2ff137b3ac89e962280f",
       "src/hdmi_avi_infoframe.sv": "29fa2fb32c49280b23cd043fda20ea4ea7350fef84edcd5309b37b581382cc71",
       "src/hdmi_bch_ecc.sv": "f5fc26501df9bdbbcc8af3cea3e633561470bc0ddedef5628e73efc2df0b7a95",
@@ -78,7 +78,7 @@
       "xgui/embedded_video_ip_top_v1_0.tcl": "024cc2a486319f6b91fbde0a2a797cb9944377883102fb832da2c00dbec86d71"
     },
     "root": "ip_repo/panfpga/embedded_video_ip",
-    "sha256": "9587aa6a761baedcef360026d3a9a959c0f10b7de460eac755d9981cd68b8d3c"
+    "sha256": "f82acd7bd48d83dd510806bdc2c2dc59e3ad0b6f53898fc89e1875c013c598f9"
   },
   "registered_canonical_sources": {
     "src/audio_event_pulse_sync.sv": "2419e1cf54273703425d02379232d54d7cf2ac79751031112905723dac22c814",
@@ -93,7 +93,7 @@
     "src/embedded_video_ip_top.v": "2d1853dc4972d6e237d1fa132170d83acfbd4247247b059032a7e9f0ffc60bec",
     "src/embedded_video_ip_video_out_wrapper.v": "f7ae5ea5f55449e46c815f131aac345808aad18b1098355b1302b8ec60828e8f",
     "src/hdmi_acr_packet.sv": "fc2cc0c5dd66f5e83ae9f8735d4ddf034645c7db47e9d8e3886e8aeefa6483ef",
-    "src/hdmi_audio_infoframe.sv": "1fcb1cbb1ec03765d8683286dcc5a35ed86cad1e8060a23602d22140f1cb3518",
+    "src/hdmi_audio_infoframe.sv": "8461e4a21b6ef32a490fc87059c99fe5f44bb709d7001c11c0468e0d7371c5d1",
     "src/hdmi_audio_sample_packet.sv": "b344856604a55620a0f336355f27c451bf9a321c2d2b2ff137b3ac89e962280f",
     "src/hdmi_avi_infoframe.sv": "29fa2fb32c49280b23cd043fda20ea4ea7350fef84edcd5309b37b581382cc71",
     "src/hdmi_bch_ecc.sv": "f5fc26501df9bdbbcc8af3cea3e633561470bc0ddedef5628e73efc2df0b7a95",

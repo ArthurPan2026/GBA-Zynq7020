@@ -297,6 +297,7 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                 xil_printf("[HDMI-DIAG] audio_ctrl=0x%08x audio_status=0x%08x\r\n",
                            (unsigned int)audio_ctrl, (unsigned int)audio_status);
                 if (app->hdmi != NULL) {
+                    u32 sad_idx;
                     xil_printf("[HDMI-DIAG] hpd=%u edid_valid=%u sink=%s link_mode_requested=%s request_written=%u vsdb=%u cea_v3=%u cea_block=%u extensions=%u read_extensions=%u\r\n",
                                (unsigned int)app->hdmi->hpd_level,
                                (unsigned int)app->hdmi->edid.edid_valid,
@@ -308,6 +309,24 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                                (unsigned int)app->hdmi->edid.cea_extension_block,
                                (unsigned int)app->hdmi->edid.extension_count,
                                (unsigned int)app->hdmi->edid.extension_blocks_read);
+                    xil_printf("[HDMI-EDID-AUDIO] sad_count=%u lpcm_channels=%u lpcm_rates=0x%02x lpcm_sizes=0x%02x speaker_valid=%u speaker=0x%02x,0x%02x,0x%02x\r\n",
+                               (unsigned int)app->hdmi->edid.audio_sad_count,
+                               (unsigned int)app->hdmi->edid.lpcm_max_channels,
+                               (unsigned int)app->hdmi->edid.lpcm_sample_rates,
+                               (unsigned int)app->hdmi->edid.lpcm_sample_sizes,
+                               (unsigned int)app->hdmi->edid.speaker_allocation_valid,
+                               (unsigned int)app->hdmi->edid.speaker_allocation[0],
+                               (unsigned int)app->hdmi->edid.speaker_allocation[1],
+                               (unsigned int)app->hdmi->edid.speaker_allocation[2]);
+                    for (sad_idx = 0U; sad_idx < (u32)app->hdmi->edid.audio_sad_count; ++sad_idx) {
+                        const PsAppEdidAudioSad *sad = &app->hdmi->edid.audio_sads[sad_idx];
+                        xil_printf("[HDMI-EDID-SAD] i=%u format=%u channels=%u rates=0x%02x detail=0x%02x\r\n",
+                                   (unsigned int)sad_idx,
+                                   (unsigned int)sad->format_code,
+                                   (unsigned int)sad->max_channels,
+                                   (unsigned int)sad->sample_rates,
+                                   (unsigned int)sad->format_detail);
+                    }
                 }
             }
             return 1U;

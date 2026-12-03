@@ -4,7 +4,7 @@
     "xci_name": "zynq_gba_system_hdmi_video_pipeline_0",
     "cell_name": "hdmi_video_pipeline",
     "component_reference": "panfpga.org:video:embedded_video_ip:1.0",
-    "ip_revision": "29",
+    "ip_revision": "30",
     "gen_directory": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0",
     "parameters": {
       "component_parameters": {
@@ -69,7 +69,7 @@
       },
       "runtime_parameters": {
         "IPCONTEXT": [ { "value": "IP_Integrator" } ],
-        "IPREVISION": [ { "value": "29" } ],
+        "IPREVISION": [ { "value": "30" } ],
         "MANAGED": [ { "value": "TRUE" } ],
         "OUTPUTDIR": [ { "value": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
@@ -355,5 +355,5 @@
       }
     }
   },
-  "checksum": "7bde041c"
+  "checksum": "9934536f"
 }
