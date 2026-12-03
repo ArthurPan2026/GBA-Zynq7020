@@ -57,7 +57,10 @@ class ProjectProfileTests(unittest.TestCase):
             (ROOT / hardware["package_dir"] / "VERSION").read_text().strip(),
             hardware["version"],
         )
-        self.assertEqual(project["vivado"]["project"], "vivado/gba-zynq7020.xpr")
+        self.assertEqual(
+            project["intake"]["entrypoints"]["vivado_project"],
+            "vivado/gba-zynq7020.xpr",
+        )
         self.assertNotIn("manifest", project["tests"])
 
     def test_clock_constraints_match_canonical_single_vga_wizard_package(self) -> None:
@@ -97,7 +100,30 @@ class ProjectProfileTests(unittest.TestCase):
             self.assertNotIn("ZYNQ_GBA_PROJECT_DIR", env)
             self.assertEqual(env["ZYNQ_GBA_REPO_ROOT"], str(backend.ROOT))
             self.assertEqual(env["ZYNQ_GBA_OUT_DIR"], str(backend.OUTPUT_DIR / "vivado/hardware"))
+            self.assertEqual(env["ZYNQ_GBA_INCREMENTAL_DCP"], "")
             publish.assert_not_called()
+
+    def test_incremental_dcp_override_requires_project_local_checkpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "project"
+            checkpoint = root / "build/fpga-flow/incremental/reference.dcp"
+            checkpoint.parent.mkdir(parents=True)
+            checkpoint.write_bytes(b"test checkpoint")
+            self.assertEqual(
+                backend._validated_incremental_dcp(root, str(checkpoint)),
+                str(checkpoint.resolve()),
+            )
+            self.assertEqual(backend._validated_incremental_dcp(root, None), "")
+            with self.assertRaisesRegex(backend.BackendError, "absolute path"):
+                backend._validated_incremental_dcp(root, "relative/reference.dcp")
+            outside = Path(temporary) / "outside.dcp"
+            outside.write_bytes(b"outside checkpoint")
+            with self.assertRaisesRegex(backend.BackendError, "inside the project root"):
+                backend._validated_incremental_dcp(root, str(outside))
+            invalid_suffix = root / "build/fpga-flow/incremental/reference.txt"
+            invalid_suffix.write_text("not a DCP", encoding="utf-8")
+            with self.assertRaisesRegex(backend.BackendError, "existing .dcp"):
+                backend._validated_incremental_dcp(root, str(invalid_suffix))
 
     def test_release_source_commit_change_keeps_same_hardware_package_identity(self) -> None:
         from scripts.flow.hardware_artifact_reuse import _same_release_metadata

@@ -155,6 +155,22 @@ def _publish(stage: str, sources: Mapping[str, Path]) -> dict[str, str]:
     return published
 
 
+def _validated_incremental_dcp(root: Path, value: str | None) -> str:
+    if value is None or not value.strip():
+        return ""
+    candidate = Path(value).expanduser()
+    if not candidate.is_absolute():
+        raise BackendError("ZYNQ_GBA_INCREMENTAL_DCP must be an absolute path")
+    try:
+        resolved = candidate.resolve(strict=True)
+        resolved.relative_to(root.resolve(strict=True))
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise BackendError("ZYNQ_GBA_INCREMENTAL_DCP must resolve to a file inside the project root") from exc
+    if not resolved.is_file() or resolved.suffix.lower() != ".dcp":
+        raise BackendError("ZYNQ_GBA_INCREMENTAL_DCP must name an existing .dcp file")
+    return str(resolved)
+
+
 def _hardware(vivado: Path, jobs: int, experiment_1080p60: bool = False) -> dict[str, Any]:
     _check_hw_contract()
     project_file = Path(os.environ.get("FPGA_FLOW_PROJECT_FILE", str(ROOT / "fpga-project.toml")))
@@ -176,13 +192,16 @@ def _hardware(vivado: Path, jobs: int, experiment_1080p60: bool = False) -> dict
             },
             "published": published,
         }
+    incremental_dcp = _validated_incremental_dcp(
+        ROOT, os.environ.get("ZYNQ_GBA_INCREMENTAL_DCP")
+    )
     env = os.environ.copy()
     env.pop("ZYNQ_GBA_PROJECT_DIR", None)
     env.update({
         "ZYNQ_GBA_REPO_ROOT": str(ROOT),
         "ZYNQ_GBA_OUT_DIR": str(OUTPUT_DIR / "vivado/hardware"),
         "ZYNQ_GBA_PYTHON": sys.executable,
-        "ZYNQ_GBA_INCREMENTAL_DCP": "",
+        "ZYNQ_GBA_INCREMENTAL_DCP": incremental_dcp,
         "ZYNQ_GBA_JOBS": str(max(1, min(8, jobs))),
     })
     env["ZYNQ_GBA_EXPERIMENT_1080P60"] = "1" if experiment_1080p60 else "0"

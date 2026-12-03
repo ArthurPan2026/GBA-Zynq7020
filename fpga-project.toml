@@ -136,12 +136,29 @@ default_mode = "fast"
 fast_suites = []
 
 [iteration.rules.embedded_video_ip_rtl]
-paths = ["ip-repo/embedded-video-ip/**", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
+paths = ["ip-repo/embedded-video-ip/**", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json", "fpga-project.toml", "vivado/gba-zynq7020.xpr", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci"]
+stages = ["hardware", "platform", "app"]
 suites = ["rtl-smoke"]
 functional = true
 
+[iteration.rules.gba_flow_hardware_adapter]
+paths = ["scripts/flow/fpga_flow_artifacts.py", "scripts/vivado/build_bitstream.tcl"]
+stages = ["hardware", "platform", "app"]
+suites = ["rtl-smoke"]
+functional = true
+
+[iteration.rules.flow_adapter_tests]
+paths = ["tests/flow/test_fpga_flow_integration.py"]
+suites = ["host-regression"]
+functional = false
+
+[iteration.rules.workspace_release_pin]
+paths = ["fpga-workspace.toml"]
+functional = false
+
 [iteration.rules.embedded_video_ip_ps_library]
 paths = ["src/ps/app/src/Video/Lib/**"]
+stages = ["app"]
 suites = ["host-regression"]
 functional = true
 
@@ -1132,8 +1149,8 @@ xsa = "build/fpga-flow/artifacts/hardware.xsa"
 
 [workflow.bundle.dependencies]
 board_profile = "zybo_z7_20"
-embedded_video_ip_hardware = "0.3.0-dev.28"
-embedded_video_ip_ps_zynq7000 = "0.3.0-dev.28"
+embedded_video_ip_hardware = "0.3.0-dev.29"
+embedded_video_ip_ps_zynq7000 = "0.3.0-dev.29"
 
 [workflow.flow]
 default_target = "zybo_z7_20"
