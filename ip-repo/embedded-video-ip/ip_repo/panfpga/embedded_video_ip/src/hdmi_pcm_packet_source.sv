@@ -21,6 +21,7 @@ module hdmi_pcm_packet_source #(
   input  logic        hdmi_mode_active,
   input  logic        vsync,
   input  logic        line_prepare,
+  input  logic        second_slot_window,
   input  logic        packet_active,
   input  logic [47:0] audio_pcm_tdata,
   input  logic        audio_pcm_tvalid,
@@ -120,12 +121,15 @@ module hdmi_pcm_packet_source #(
     logic select_acr, select_avi, select_infoframe, select_sample;
     logic select_acr_q, select_avi_q, select_infoframe_q, select_sample_q;
     logic packet_launch, packet_offer_q, packet_handshake;
+    logic second_slot_used;
+    logic packet_prepare_window;
     logic packet_sample_fire;
     logic [23:0] candidate_packet_header, packet_header_q;
     logic [55:0] candidate_packet_sub0, candidate_packet_sub1;
     logic [55:0] candidate_packet_sub2, candidate_packet_sub3;
     logic [55:0] packet_sub0_q, packet_sub1_q, packet_sub2_q, packet_sub3_q;
     logic acr_due;
+    logic [1:0] acr_pending_count;
     logic infoframe_due;
     logic avi_due;
     logic vsync_q;
@@ -421,7 +425,8 @@ module hdmi_pcm_packet_source #(
     );
 
     assign audio_packets_enabled = pixel_audio_enable && !rd_flush_pending;
-    assign acr_request = audio_packets_enabled && (acr_due || acr_line_tick);
+    assign acr_due = (acr_pending_count != 2'd0);
+    assign acr_request = audio_packets_enabled && acr_due;
     assign avi_request = hdmi_mode_active && avi_due;
     assign infoframe_request = audio_packets_enabled && infoframe_due;
     assign sample_request = audio_packets_enabled && (buffered_sample_count != 3'd0);
@@ -429,10 +434,13 @@ module hdmi_pcm_packet_source #(
     // Select one packet when the line token arrives, then hold a complete
     // snapshot for the assembler. This breaks the horizontal-coordinate and
     // ACR priority cone away from the assembler's 248 payload-register enables.
-    assign select_acr = acr_request;
-    assign select_avi = !acr_request && avi_request;
-    assign select_infoframe = !acr_request && !avi_request && infoframe_request;
-    assign select_sample = !acr_request && !avi_request && !infoframe_request && sample_request;
+    // CTS 1.4b §7.8.2 gives buffered audio samples priority over auxiliary packets.
+    assign select_sample = sample_request;
+    // ACR uses the secondary island after the line token latches acr_due.
+    assign select_acr = second_slot_window && !sample_request && acr_request;
+    assign select_avi = !sample_request && !select_acr && avi_request;
+    assign select_infoframe = !sample_request && !select_acr && !avi_request &&
+                              infoframe_request;
 
     assign candidate_packet_header = ({24{select_sample}} & sample_header) |
                                      ({24{select_acr}} & acr_header) |
@@ -455,10 +463,13 @@ module hdmi_pcm_packet_source #(
                                    ({56{select_infoframe}} & info_sub[3]) |
                                    ({56{select_avi}} & avi_sub[3]);
 
-    assign packet_launch = !packet_offer_q && line_prepare && hdmi_mode_active &&
+    assign packet_prepare_window = line_prepare ||
+                                   (second_slot_window && !second_slot_used);
+    assign packet_launch = !packet_offer_q && packet_prepare_window && hdmi_mode_active &&
                            packet_ready &&
-                           (acr_request || avi_request || infoframe_request || sample_request) &&
+                           (select_acr || select_avi || select_infoframe || select_sample) &&
                            !packet_cancel_link &&
+                           !(select_sample && gain_output_valid) &&
                            (!packet_cancel || (candidate_packet_header[7:0] == 8'h82));
     assign packet_valid = packet_offer_q && !packet_cancel_link &&
                           (!packet_cancel || (packet_header_q[7:0] == 8'h82));
@@ -469,6 +480,16 @@ module hdmi_pcm_packet_source #(
     assign packet_sub3 = packet_sub3_q;
     assign packet_handshake = packet_valid && packet_ready;
     assign packet_sample_fire = packet_handshake && select_sample_q;
+
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+      if (!pixel_aresetn) begin
+        second_slot_used <= 1'b0;
+      end else if (rd_clear || profile_params_changed || line_prepare) begin
+        second_slot_used <= 1'b0;
+      end else if (packet_launch && second_slot_window) begin
+        second_slot_used <= 1'b1;
+      end
+    end
 
     always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
       if (!pixel_aresetn) begin
@@ -502,25 +523,24 @@ module hdmi_pcm_packet_source #(
       end
     end
 
-    // CTS 7-29 checks the long-term ACR update interval. Use a fractional
-    // line accumulator rather than a fixed 31-line interval.
+    // CTS 7-29 requires the long-term ACR update average to remain exact.
+    // Advance phase once per video line even while a due packet waits for a
+    // sample-priority slot, and retain every accumulated due update.
     always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
       if (!pixel_aresetn) begin
-        acr_due <= 1'b1;
+        acr_pending_count <= 2'd1;
         acr_line_phase <= '0;
         infoframe_due <= 1'b1;
         avi_due <= 1'b1;
         vsync_q <= 1'b0;
       end else if (rd_clear) begin
-        acr_due <= 1'b1;
+        acr_pending_count <= 2'd1;
         acr_line_phase <= '0;
         infoframe_due <= 1'b1;
         avi_due <= 1'b1;
         vsync_q <= vsync;
       end else if (profile_params_changed) begin
-        // The timing profile changed at the pixel-domain boundary; restart the
-        // fractional ACR schedule and re-advertise both InfoFrames.
-        acr_due <= 1'b1;
+        acr_pending_count <= 2'd1;
         acr_line_phase <= '0;
         infoframe_due <= 1'b1;
         avi_due <= 1'b1;
@@ -534,28 +554,25 @@ module hdmi_pcm_packet_source #(
         end
 
         if (!pixel_audio_enable || rd_flush_pending) begin
-          acr_due <= 1'b1;
+          acr_pending_count <= 2'd1;
           acr_line_phase <= '0;
-          if (!pixel_audio_enable || rd_flush_pending)
-            infoframe_due <= 1'b1;
-        end else if (packet_handshake && select_acr_q) begin
-          // Anchor the fractional interval to the line token that launched this
-          // packet. While it is pending, the ACR phase remains unchanged.
-          acr_due <= 1'b0;
-          if (acr_line_tick)
-            acr_line_phase <= 32'(acr_line_phase_sum - 64'(scheduler_pixel_clock_hz));
-          else
-            acr_line_phase <= '0;
-        end else if (!(packet_offer_q && select_acr_q) &&
-                     !(packet_launch && select_acr) && line_prepare) begin
-          if (acr_due) begin
-            // A due packet is waiting for a free island slot; hold its phase.
-          end else if (acr_line_tick) begin
-            acr_line_phase <= 32'(acr_line_phase_sum - 64'(scheduler_pixel_clock_hz));
-            acr_due <= 1'b1;
-          end else begin
-            acr_line_phase <= acr_line_phase_sum[ACR_PHASE_WIDTH-1:0];
+          infoframe_due <= 1'b1;
+        end else begin
+          if (line_prepare) begin
+            if (acr_line_tick)
+              acr_line_phase <= 32'(acr_line_phase_sum - 64'(scheduler_pixel_clock_hz));
+            else
+              acr_line_phase <= acr_line_phase_sum[ACR_PHASE_WIDTH-1:0];
           end
+
+          case ({line_prepare && acr_line_tick,
+                 packet_handshake && select_acr_q})
+            2'b10: if (acr_pending_count != 2'd3)
+                     acr_pending_count <= acr_pending_count + 1'b1;
+            2'b01: if (acr_pending_count != 2'd0)
+                     acr_pending_count <= acr_pending_count - 1'b1;
+            default: begin end
+          endcase
         end
 
         if (packet_handshake && select_infoframe_q)
@@ -563,7 +580,6 @@ module hdmi_pcm_packet_source #(
         if (packet_handshake && select_avi_q)
           avi_due <= 1'b0;
 
-        // Use the actual frame marker instead of a duplicate line counter.
         if (vsync_rise) begin
           infoframe_due <= 1'b1;
           avi_due <= 1'b1;

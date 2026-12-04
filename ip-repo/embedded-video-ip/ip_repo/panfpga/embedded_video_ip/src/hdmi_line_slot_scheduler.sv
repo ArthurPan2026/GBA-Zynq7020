@@ -21,6 +21,8 @@ module hdmi_line_slot_scheduler #(
   input  logic       packet_offer,
   input  logic       packet_cancel,
   output logic       line_prepare,
+  output logic       packet_prepare_second_window,
+  output logic       packet_island_committed,
   output logic [2:0] symbol_mode,
   output logic       packet_start
 );
@@ -44,7 +46,11 @@ module hdmi_line_slot_scheduler #(
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_TWENTY_ONE = H_COUNT_WIDTH'(21);
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_PHASE_START_OFFSET =
       H_COUNT_WIDTH'(CONTROL_BEFORE_ISLAND - 1);
-  localparam logic [5:0] PHASE_LAST = 6'd43;
+  localparam logic [6:0] PHASE_LAST = 7'd99;
+  localparam logic [6:0] FIRST_ISLAND_LAST = 7'd43;
+  localparam logic [6:0] SECOND_ISLAND_START = 7'd56;
+  localparam logic [6:0] SECOND_PREPARE_START = 7'd44;
+  localparam logic [6:0] SECOND_PREPARE_LAST = 7'd54;
   logic [H_COUNT_WIDTH-1:0] prepare_x;
   logic [H_COUNT_WIDTH-1:0] prepare_x_previous;
   logic line_prepare_q;
@@ -59,10 +65,14 @@ module hdmi_line_slot_scheduler #(
   logic profile_geometry_changed;
   logic line_wrap;
   logic phase_active;
-  logic [5:0] phase_count;
+  logic [6:0] phase_count;
   logic lookahead_de_q;
   logic [3:0] video_preamble_count;
   logic island_available;
+  logic first_island_committed;
+  logic second_island_committed;
+  logic first_island_active;
+  logic second_island_active;
   logic hsync_active;
   logic hsync_active_q;
   logic hsync_active_rise;
@@ -141,6 +151,18 @@ module hdmi_line_slot_scheduler #(
     end
   end
   assign line_prepare = line_prepare_q;
+  assign packet_prepare_second_window = phase_active &&
+      (phase_count >= SECOND_PREPARE_START) &&
+      (phase_count <= SECOND_PREPARE_LAST);
+  assign packet_island_committed = first_island_committed ||
+      second_island_committed ||
+      (phase_active && ((phase_count == 7'd0) ||
+                        (phase_count == SECOND_ISLAND_START)) &&
+       hdmi_mode_active && !packet_cancel && (packet_loaded || packet_offer));
+  assign first_island_active = first_island_committed ||
+      (phase_active && (phase_count == 7'd0) && island_available);
+  assign second_island_active = second_island_committed ||
+      (phase_active && (phase_count == SECOND_ISLAND_START) && island_available);
 
   // HSync每行同步一次计数器；同一行既能处理活动区，也能处理VBlank。
   always_ff @(posedge pixel_clk or negedge aresetn) begin
@@ -189,21 +211,46 @@ module hdmi_line_slot_scheduler #(
   always_ff @(posedge pixel_clk or negedge aresetn) begin
     if (!aresetn) begin
       phase_active <= 1'b0;
-      phase_count <= 6'd0;
+      phase_count <= 7'd0;
     end else if (profile_geometry_changed || line_wrap ||
                  hsync_active_rise || (h_total == '0)) begin
       phase_active <= 1'b0;
-      phase_count <= 6'd0;
+      phase_count <= 7'd0;
     end else if (!phase_active) begin
       if (timing_locked && (x_count == phase_start_x)) begin
         phase_active <= 1'b1;
-        phase_count <= 6'd0;
+        phase_count <= 7'd0;
       end
     end else if (phase_count == PHASE_LAST) begin
       phase_active <= 1'b0;
-      phase_count <= 6'd0;
+      phase_count <= 7'd0;
     end else begin
       phase_count <= phase_count + 1'b1;
+    end
+  end
+
+  // Once a packet has entered its preamble, preserve the full 44-character
+  // island even when packet storage is released after payload character 31.
+  always_ff @(posedge pixel_clk or negedge aresetn) begin
+    if (!aresetn) begin
+      first_island_committed <= 1'b0;
+      second_island_committed <= 1'b0;
+    end else if (profile_geometry_changed || line_wrap ||
+                 hsync_active_rise || (h_total == '0)) begin
+      first_island_committed <= 1'b0;
+      second_island_committed <= 1'b0;
+    end else begin
+      if (phase_active && (phase_count == 7'd0))
+        first_island_committed <= hdmi_mode_active && !packet_cancel &&
+                                  (packet_loaded || packet_offer);
+      else if (phase_active && (phase_count == FIRST_ISLAND_LAST))
+        first_island_committed <= 1'b0;
+
+      if (phase_active && (phase_count == SECOND_ISLAND_START))
+        second_island_committed <= hdmi_mode_active && !packet_cancel &&
+                                   (packet_loaded || packet_offer);
+      else if (phase_active && (phase_count == PHASE_LAST))
+        second_island_committed <= 1'b0;
     end
   end
 
@@ -225,17 +272,34 @@ module hdmi_line_slot_scheduler #(
         symbol_mode = MODE_VIDEO_GUARD;
       end else if (video_de_delayed) begin
         symbol_mode = MODE_VIDEO;
-      end else if (timing_locked && island_available && phase_active) begin
-        if (phase_count < PREAMBLE_CYCLES)
-          symbol_mode = MODE_DATA_PREAMBLE;
-        else if (phase_count < PREAMBLE_CYCLES + GUARD_CYCLES ||
-                 phase_count >= PREAMBLE_CYCLES + GUARD_CYCLES + PACKET_CYCLES)
-          symbol_mode = MODE_DATA_GUARD;
-        else
-          symbol_mode = MODE_DATA_PAYLOAD;
+      end else if (timing_locked && phase_active) begin
+        if ((phase_count <= FIRST_ISLAND_LAST) && first_island_active) begin
+          if (phase_count < PREAMBLE_CYCLES)
+            symbol_mode = MODE_DATA_PREAMBLE;
+          else if (phase_count < PREAMBLE_CYCLES + GUARD_CYCLES ||
+                   phase_count >= PREAMBLE_CYCLES + GUARD_CYCLES + PACKET_CYCLES)
+            symbol_mode = MODE_DATA_GUARD;
+          else
+            symbol_mode = MODE_DATA_PAYLOAD;
 
-        if ((phase_count == 6'd9) && packet_loaded && !packet_cancel)
-          packet_start = 1'b1;
+          if ((phase_count == 7'd9) && packet_loaded &&
+              (!packet_cancel || first_island_committed))
+            packet_start = 1'b1;
+        end else if ((phase_count >= SECOND_ISLAND_START) &&
+                     second_island_active) begin
+          if (phase_count < SECOND_ISLAND_START + PREAMBLE_CYCLES)
+            symbol_mode = MODE_DATA_PREAMBLE;
+          else if (phase_count < SECOND_ISLAND_START + PREAMBLE_CYCLES + GUARD_CYCLES ||
+                   phase_count >= SECOND_ISLAND_START + PREAMBLE_CYCLES +
+                                  GUARD_CYCLES + PACKET_CYCLES)
+            symbol_mode = MODE_DATA_GUARD;
+          else
+            symbol_mode = MODE_DATA_PAYLOAD;
+
+          if ((phase_count == SECOND_ISLAND_START + 7'd9) &&
+              packet_loaded && (!packet_cancel || second_island_committed))
+            packet_start = 1'b1;
+        end
       end
     end
   end

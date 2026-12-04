@@ -53,7 +53,7 @@ module tb_gba_hdmi_pcm_profile_rates;
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk), .pixel_clock_hz(pixel_clock_hz),
     .h_total(h_total), .video_vic(video_vic),
     .pixel_aresetn(resetn), .audio_pcm_aresetn(resetn), .hdmi_mode_active(hdmi_mode_active),
-    .vsync(vsync), .line_prepare(line_prepare), .packet_active(1'b0),
+    .vsync(vsync), .line_prepare(line_prepare), .second_slot_window(line_prepare), .packet_active(1'b0),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid), .audio_pcm_tready(ready48),
     .hdmi_audio_enable(hdmi_audio_enable), .audio_mute(1'b0), .audio_gain_q15(17'd32768),
     .packet_ready(packet_ready), .packet_valid(valid48), .packet_cancel(cancel48), .packet_cancel_link(link_cancel48),
@@ -66,7 +66,7 @@ module tb_gba_hdmi_pcm_profile_rates;
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk), .pixel_clock_hz(pixel_clock_hz),
     .h_total(h_total), .video_vic(video_vic),
     .pixel_aresetn(resetn), .audio_pcm_aresetn(resetn), .hdmi_mode_active(hdmi_mode_active),
-    .vsync(vsync), .line_prepare(line_prepare), .packet_active(1'b0),
+    .vsync(vsync), .line_prepare(line_prepare), .second_slot_window(line_prepare), .packet_active(1'b0),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid), .audio_pcm_tready(ready96),
     .hdmi_audio_enable(hdmi_audio_enable), .audio_mute(1'b0), .audio_gain_q15(17'd32768),
     .packet_ready(packet_ready), .packet_valid(valid96), .packet_cancel(cancel96), .packet_cancel_link(link_cancel96),
@@ -79,7 +79,7 @@ module tb_gba_hdmi_pcm_profile_rates;
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk), .pixel_clock_hz(pixel_clock_hz),
     .h_total(h_total), .video_vic(video_vic),
     .pixel_aresetn(resetn), .audio_pcm_aresetn(resetn), .hdmi_mode_active(hdmi_mode_active),
-    .vsync(vsync), .line_prepare(line_prepare), .packet_active(1'b0),
+    .vsync(vsync), .line_prepare(line_prepare), .second_slot_window(line_prepare), .packet_active(1'b0),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid), .audio_pcm_tready(ready192),
     .hdmi_audio_enable(hdmi_audio_enable), .audio_mute(1'b0), .audio_gain_q15(17'd32768),
     .packet_ready(packet_ready), .packet_valid(valid192), .packet_cancel(cancel192), .packet_cancel_link(link_cancel192),
@@ -188,19 +188,19 @@ module tb_gba_hdmi_pcm_profile_rates;
       case(profile)
         0: begin
           if (header48[15:8]!==8'h01 || header48[23:16]!==8'h0A ||
-              sub48_0[23:16]!==8'h0F || sub48_0[15:8]!==8'h01 || sub48_0[7:0]!==8'h61)
+              sub48_0[23:16]!==8'h00 || sub48_0[15:8]!==8'h01 || sub48_0[7:0]!==8'h70)
             $fatal(1,"%s 48 kHz Audio InfoFrame mismatch",label);
           info_count48=info_count48+1;
         end
         1: begin
           if (header96[15:8]!==8'h01 || header96[23:16]!==8'h0A ||
-              sub96_0[23:16]!==8'h17 || sub96_0[15:8]!==8'h01 || sub96_0[7:0]!==8'h59)
+              sub96_0[23:16]!==8'h00 || sub96_0[15:8]!==8'h01 || sub96_0[7:0]!==8'h70)
             $fatal(1,"%s 96 kHz Audio InfoFrame mismatch",label);
           info_count96=info_count96+1;
         end
         default: begin
           if (header192[15:8]!==8'h01 || header192[23:16]!==8'h0A ||
-              sub192_0[23:16]!==8'h1F || sub192_0[15:8]!==8'h01 || sub192_0[7:0]!==8'h51)
+              sub192_0[23:16]!==8'h00 || sub192_0[15:8]!==8'h01 || sub192_0[7:0]!==8'h70)
             $fatal(1,"%s 192 kHz Audio InfoFrame mismatch",label);
           info_count192=info_count192+1;
         end

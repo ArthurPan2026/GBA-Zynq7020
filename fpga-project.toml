@@ -104,7 +104,7 @@ format = "local_bundle"
 component_xml = "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml"
 metadata = ["ip-repo/embedded-video-ip/VERSION", "ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds.xml", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds_rtl.xml", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
 package_dir = "ip-repo/embedded-video-ip"
-version = "0.3.0-dev.29"
+version = "0.3.0-dev.31"
 
 [dependencies.embedded_video_ip_hardware.provenance]
 lock_file = "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"
@@ -115,7 +115,7 @@ vlnv = "panfpga.org:video:embedded_video_ip:1.0"
 [dependencies.embedded_video_ip_ps_zynq7000]
 metadata = ["ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
 package_dir = "src/ps/app/src/Video/Lib"
-version = "0.3.0-dev.29"
+version = "0.3.0-dev.31"
 
 [dependencies.embedded_video_ip_ps_zynq7000.provenance]
 lock_file = "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"
@@ -244,9 +244,9 @@ top = "tb_gba_physical_key_mapper"
 name = "tb_gba_hdmi_pcm_profile_rates"
 parallel = true
 resources = ["vivado"]
-sources = ["tests/rtl/tb_gba_hdmi_pcm_profile_rates.sv"]
+sources = ["tests/rtl/tb_gba_hdmi_pcm_profile_rates.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_pcm_packet_source.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_pcm_async_fifo.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_sample_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_acr_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_avi_infoframe.sv"]
 success_markers = ["TEST_PASS"]
-suite = "smoke"
+suite = "audio-profile"
 timeout_seconds = 3600
 top = "tb_gba_hdmi_pcm_profile_rates"
 
@@ -361,6 +361,7 @@ timeout_seconds = 7200
 top = "tb_gba_top_full"
 
 [tests.suite_stages]
+audio-profile = "rtl_audio_profile"
 cpu = "rtl_cpu"
 memory = "rtl_memory"
 smoke = "rtl_smoke"
@@ -1124,8 +1125,9 @@ gameplay-press-start = ["gameplay_press_start"]
 gameplay-return-to-menu = ["gameplay_return_to_menu"]
 gameplay-start = ["gameplay_start"]
 host-regression = ["host_regression"]
+gba-audio-profile = ["rtl_project", "rtl_audio_profile"]
 menu-health = ["menu_health"]
-rtl = ["rtl_project", "rtl_smoke", "rtl_memory", "rtl_cpu", "rtl_system"]
+rtl = ["rtl_project", "rtl_smoke", "rtl_audio_profile", "rtl_memory", "rtl_cpu", "rtl_system"]
 rtl-project = ["rtl_project"]
 video-mode-1080p30 = ["video_mode_1080p30"]
 video-mode-1080p60 = ["video_mode_1080p60"]
@@ -1737,10 +1739,21 @@ toolchains = ["python", "vivado"]
 [workflow.stages.rtl_smoke]
 command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "smoke", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
 description = "运行声明式 RTL smoke suite，按 bench 记录并可恢复"
-inputs = ["src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/top/gba_config_mgr.v", "tests/rtl/tb_axi_lite_ctrl_regs_mem_ack_seq.sv", "tests/rtl/tb_cdc_mailbox_atomic.sv", "tests/rtl/tb_ddram_lifecycle.sv", "tests/rtl/tb_debug_snapshot_hold.sv", "tests/rtl/tb_gba_hdmi_pcm_profile_rates.sv", "tests/rtl/tb_gba_hdmi_video_timing_profiles.sv", "tests/rtl/tb_gba_pcm_audio_axis.sv", "tests/rtl/tb_gba_physical_key_mapper.sv", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+inputs = ["src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/top/gba_config_mgr.v", "tests/rtl/tb_axi_lite_ctrl_regs_mem_ack_seq.sv", "tests/rtl/tb_cdc_mailbox_atomic.sv", "tests/rtl/tb_ddram_lifecycle.sv", "tests/rtl/tb_debug_snapshot_hold.sv", "tests/rtl/tb_gba_hdmi_video_timing_profiles.sv", "tests/rtl/tb_gba_pcm_audio_axis.sv", "tests/rtl/tb_gba_physical_key_mapper.sv", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
 kind = "test"
 needs = ["rtl_project"]
 outputs = ["build/fpga-flow/tests/rtl/smoke/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 7200
+toolchains = ["python", "vivado"]
+
+[workflow.stages.rtl_audio_profile]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "audio-profile", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
+description = "运行 HDMI PCM profile rate GBA 集成 bench，使用 xelab standalone -a -R"
+inputs = ["tests/rtl/tb_gba_hdmi_pcm_profile_rates.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_pcm_packet_source.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_pcm_async_fifo.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_sample_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_acr_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_avi_infoframe.sv", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+kind = "test"
+needs = ["rtl_project"]
+outputs = ["build/fpga-flow/tests/rtl/audio-profile/seed-1/current/tb_gba_hdmi_pcm_profile_rates/xsim.log"]
 success_markers = ["FPGA_FLOW_RTL_PASS"]
 timeout_seconds = 7200
 toolchains = ["python", "vivado"]
@@ -2078,9 +2091,10 @@ gameplay-return-to-menu = ["gameplay_return_to_menu"]
 gameplay-start = ["gameplay_start"]
 host = ["host_regression"]
 host-regression = ["host_regression"]
+gba-audio-profile = ["rtl_project", "rtl_audio_profile"]
 memory = ["rtl_memory"]
 menu-health = ["menu_health"]
-rtl = ["rtl_project", "rtl_smoke", "rtl_memory", "rtl_cpu", "rtl_system"]
+rtl = ["rtl_project", "rtl_smoke", "rtl_audio_profile", "rtl_memory", "rtl_cpu", "rtl_system"]
 rtl-cpu = ["rtl_project", "rtl_cpu"]
 rtl-memory = ["rtl_project", "rtl_memory"]
 rtl-project = ["rtl_project"]

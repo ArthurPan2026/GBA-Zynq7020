@@ -33,6 +33,8 @@ module hdmi_tmds_mode_mux #(
   logic [8:0] packet_pipe [0:ENCODER_LATENCY-1];
   logic [ENCODER_LATENCY-1:0] hsync_pipe;
   logic [ENCODER_LATENCY-1:0] vsync_pipe;
+  logic [ENCODER_LATENCY-1:0] payload_first_pipe;
+  logic payload_active;
   logic [9:0] channel0_terc_symbol;
   logic [9:0] channel1_terc_symbol;
   logic [9:0] channel2_terc_symbol;
@@ -47,16 +49,21 @@ module hdmi_tmds_mode_mux #(
       end
       hsync_pipe <= '0;
       vsync_pipe <= '0;
+      payload_first_pipe <= '0;
+      payload_active <= 1'b0;
     end else begin
       mode_pipe[0] <= symbol_mode;
       packet_pipe[0] <= packet_data;
       hsync_pipe[0] <= hsync;
       vsync_pipe[0] <= vsync;
+      payload_first_pipe[0] <= (symbol_mode == MODE_DATA_PAYLOAD) && !payload_active;
+      payload_active <= (symbol_mode == MODE_DATA_PAYLOAD);
       for (stage = 1; stage < ENCODER_LATENCY; stage = stage + 1) begin
         mode_pipe[stage] <= mode_pipe[stage-1];
         packet_pipe[stage] <= packet_pipe[stage-1];
         hsync_pipe[stage] <= hsync_pipe[stage-1];
         vsync_pipe[stage] <= vsync_pipe[stage-1];
+        payload_first_pipe[stage] <= payload_first_pipe[stage-1];
       end
     end
   end
@@ -68,7 +75,8 @@ module hdmi_tmds_mode_mux #(
       channel0_terc_nibble = {2'b11, vsync_pipe[ENCODER_LATENCY-1],
                               hsync_pipe[ENCODER_LATENCY-1]};
     else
-      channel0_terc_nibble = {1'b0, packet_pipe[ENCODER_LATENCY-1][8],
+      channel0_terc_nibble = {payload_first_pipe[ENCODER_LATENCY-1] ? 1'b0 : 1'b1,
+                              packet_pipe[ENCODER_LATENCY-1][8],
                               vsync_pipe[ENCODER_LATENCY-1],
                               hsync_pipe[ENCODER_LATENCY-1]};
   end

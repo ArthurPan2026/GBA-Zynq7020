@@ -61,6 +61,8 @@ module embedded_video_ip_7series_tx #(
   logic hdmi_mode_active;
   logic packet_start;
   logic line_prepare, packet_cancel;
+  logic packet_prepare_second_window, packet_island_committed;
+  logic packet_cancel_assembler, packet_cancel_link_assembler;
   logic packet_valid, packet_ready, packet_loaded, packet_active, packet_done;
   logic packet_loaded_avi;
   logic packet_cancel_link;
@@ -266,7 +268,9 @@ module embedded_video_ip_7series_tx #(
     .pixel_clock_hz(active_pixel_clock_hz), .h_total(active_h_total), .video_vic(active_video_vic),
     .pixel_aresetn(pixel_aresetn), .audio_pcm_aresetn(audio_pcm_aresetn),
     .hdmi_mode_active(hdmi_mode_active), .vsync(vsync_pipe[VIDEO_LOOKAHEAD_CYCLES]),
-    .line_prepare(line_prepare), .packet_active(packet_active),
+    .line_prepare(line_prepare),
+    .second_slot_window(packet_prepare_second_window),
+    .packet_active(packet_active),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid),
     .audio_pcm_tready(audio_pcm_tready),
     .hdmi_audio_enable(hdmi_audio_enable),
@@ -279,8 +283,10 @@ module embedded_video_ip_7series_tx #(
 
   hdmi_packet_assembler #(.STATIC_AVI_ONLY(!ENABLE_HDMI_AUDIO)) u_packet_assembler (
     .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
-    .packet_valid(packet_valid), .packet_ready(packet_ready), .packet_cancel(packet_cancel),
-    .packet_cancel_link(packet_cancel_link), .packet_start(packet_start), .packet_loaded(packet_loaded),
+    .packet_valid(packet_valid), .packet_ready(packet_ready),
+    .packet_cancel(packet_cancel_assembler),
+    .packet_cancel_link(packet_cancel_link_assembler),
+    .packet_start(packet_start), .packet_loaded(packet_loaded),
     .packet_loaded_avi(packet_loaded_avi),
     .packet_header(assembler_packet_header), .packet_sub0(assembler_packet_sub0),
     .packet_sub1(assembler_packet_sub1), .packet_sub2(assembler_packet_sub2),
@@ -303,7 +309,10 @@ module embedded_video_ip_7series_tx #(
     .video_de_lookahead(video_de), .video_de_delayed(de_pipe[VIDEO_LOOKAHEAD_CYCLES]),
     .hsync_delayed(hsync_pipe[VIDEO_LOOKAHEAD_CYCLES]),
     .packet_loaded(packet_loaded), .packet_offer(packet_valid), .packet_cancel(packet_cancel_sched),
-    .line_prepare(line_prepare), .symbol_mode(symbol_mode), .packet_start(packet_start)
+    .line_prepare(line_prepare),
+    .packet_prepare_second_window(packet_prepare_second_window),
+    .packet_island_committed(packet_island_committed),
+    .symbol_mode(symbol_mode), .packet_start(packet_start)
   );
 
   // Audio disable may cancel a not-yet-started audio packet. Preserve an AVI
@@ -312,6 +321,8 @@ module embedded_video_ip_7series_tx #(
                                (packet_cancel &&
                                 !(packet_loaded_avi ||
                                   (packet_valid && packet_header[7:0] == 8'h82)));
+  assign packet_cancel_assembler = packet_cancel && !packet_island_committed;
+  assign packet_cancel_link_assembler = packet_cancel_link && !packet_island_committed;
 
   // RBG 顺序映射到 TMDS 通道0/1/2；YCbCr 模式下对应 Cb/Y/Cr。
   hdmi_tmds_video_encoder u_systemverilog_video_encoder (

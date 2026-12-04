@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tempfile
 from typing import Iterable
 
@@ -100,16 +101,47 @@ set_property -name xsim.simulate.wdb -value {{}} -objects [get_filesets sim_1]
 set_property -name xsim.simulate.log_all_signals -value false -objects [get_filesets sim_1]
 set xsim_options [list -sv_seed $seed -testplusarg "seed=$seed"]
 set_property -name {{xsim.simulate.xsim.more_options}} -value $xsim_options -objects [get_filesets sim_1]
-export_simulation -simulator xsim -directory $output_dir/xsim -force -absolute_path -exec
-set simulator_log [file join $output_dir xsim xsim simulate.log]
-if {{![file isfile $simulator_log]}} {{ error "XSim log was not produced: $simulator_log" }}
-file copy -force $simulator_log $log_path
+export_simulation -simulator xsim -directory $output_dir/xsim -force -absolute_path
 close_project
 '''
 
 
-def _simulator_log_path(output: Path) -> Path:
-    return output / "xsim" / "xsim" / "simulate.log"
+def _standalone_script_path(output: Path, top: str) -> Path:
+    return output / "xsim" / "xsim" / f"{top}.sh"
+
+
+def _prepare_standalone_script(script: Path) -> None:
+    lines = script.read_text(encoding="utf-8").splitlines()
+    elaboration = [i for i, line in enumerate(lines) if re.match(r"^\s*xelab\s", line)]
+    if len(elaboration) != 1:
+        raise RTLRunError(f"expected one xelab command in exported script: {script}")
+    index = elaboration[0]
+    indent = lines[index][:len(lines[index]) - len(lines[index].lstrip())]
+    command = lines[index].lstrip()[len("xelab "):]
+    if " -a " in f" {command} " or " -R " in f" {command} ":
+        raise RTLRunError(f"exported script already has standalone flags: {script}")
+    if command.count("-log elaborate.log") != 1:
+        raise RTLRunError(f"expected the generated elaboration log option: {script}")
+    command = command.replace("-log elaborate.log", "-log standalone.log", 1)
+    command = command.replace("--debug typical ", "", 1)
+    lines[index] = indent + "xelab -a -R " + command
+
+    starts = [i for i, line in enumerate(lines) if line.strip() == "simulate()"]
+    if len(starts) != 1:
+        raise RTLRunError(f"expected one simulate function in exported script: {script}")
+    start = starts[0]
+    opening = next((i for i in range(start + 1, len(lines)) if lines[i].strip() == "{"), None)
+    if opening is None:
+        raise RTLRunError(f"simulate function has no body: {script}")
+    closing = next((i for i in range(opening + 1, len(lines)) if lines[i].strip() == "}"), None)
+    if closing is None:
+        raise RTLRunError(f"simulate function is unterminated: {script}")
+    xsim_calls = [i for i in range(opening + 1, closing)
+                  if re.match(r"^\s*xsim\s", lines[i])]
+    if len(xsim_calls) != 1:
+        raise RTLRunError(f"expected one xsim invocation in exported script: {script}")
+    lines[xsim_calls[0]] = "  : # simulation already ran in xelab -a -R"
+    script.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _resume_hit(bench: RTLBench, output: Path, fingerprint: str) -> bool:
@@ -164,6 +196,7 @@ def _run_one(bench: RTLBench, vivado: Path, project: Path, root_out: Path, seed:
                 shutil.copyfile(fixture, local_fixture)
             tcl = output / "run.tcl"
             tcl.write_text(_render_tcl(project_copy, simulation, bench, seed), encoding="utf-8", newline="\n")
+            started = time.monotonic()
             log = output / "vivado.log"
             with log.open("w", encoding="utf-8") as stream:
                 result = subprocess.run(
@@ -171,12 +204,46 @@ def _run_one(bench: RTLBench, vivado: Path, project: Path, root_out: Path, seed:
                     cwd=output, stdout=stream, stderr=subprocess.STDOUT,
                     timeout=bench.timeout_seconds, check=False,
                 )
+            if result.returncode:
+                raise RTLRunError(f"{bench.name} Vivado simulation export failed; see {log}")
+
+            sim_script = _standalone_script_path(simulation, bench.top)
+            if not sim_script.is_file():
+                raise RTLRunError(f"{bench.name} XSim script was not exported: {sim_script}")
+            _prepare_standalone_script(sim_script)
+
             xsim_log = output / "xsim.log"
-            simulator_log = _simulator_log_path(simulation)
-            if simulator_log.is_file():
-                shutil.copyfile(simulator_log, xsim_log)
-            if result.returncode or not xsim_log.is_file():
-                raise RTLRunError(f"{bench.name} Vivado simulation failed; see {log}")
+            vivado_exe = Path(shutil.which(str(vivado)) or str(vivado)).resolve()
+            settings = vivado_exe.parent.parent / "settings64.sh"
+            shell_env = os.environ.copy()
+            shell_env["PATH"] = str(vivado_exe.parent) + os.pathsep + shell_env.get("PATH", "")
+            if settings.is_file():
+                shell_command = ["bash", "-c", 'source "$1"; shift; exec "$@"',
+                                 "bash", str(settings), "bash", str(sim_script)]
+            else:
+                shell_command = ["bash", str(sim_script)]
+            remaining = None if bench.timeout_seconds is None else max(
+                1.0, bench.timeout_seconds - (time.monotonic() - started)
+            )
+            with xsim_log.open("w", encoding="utf-8") as stream:
+                simulation_result = subprocess.run(
+                    shell_command, cwd=sim_script.parent, env=shell_env,
+                    stdout=stream, stderr=subprocess.STDOUT,
+                    timeout=remaining, check=False,
+                )
+
+            standalone_logs = [
+                sim_script.parent / "standalone.log",
+                sim_script.parent / "elaborate.log",
+                sim_script.parent / "simulate.log",
+            ]
+            with xsim_log.open("a", encoding="utf-8") as stream:
+                for standalone_log in standalone_logs:
+                    if standalone_log.is_file():
+                        stream.write(f"\n===== {standalone_log.name} =====\n")
+                        stream.write(standalone_log.read_text(encoding="utf-8", errors="replace"))
+            if simulation_result.returncode or not xsim_log.is_file():
+                raise RTLRunError(f"{bench.name} xelab -a -R simulation failed; see {xsim_log}")
             text = xsim_log.read_text(encoding="utf-8", errors="replace")
             if _has_failure(text):
                 raise RTLRunError(f"{bench.name} reported a failure; see {xsim_log}")
