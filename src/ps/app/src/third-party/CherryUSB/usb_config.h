@@ -53,7 +53,8 @@
 #endif
 
 #ifndef CONFIG_USBHOST_PSC_STACKSIZE
-#define CONFIG_USBHOST_PSC_STACKSIZE 3072
+/* USB descriptor enumeration and recovery paths are nested; 3 KiB overflowed the Hub task. */
+#define CONFIG_USBHOST_PSC_STACKSIZE 12288
 #endif
 
 #ifndef CONFIG_USBHOST_REQUEST_BUFFER_LEN

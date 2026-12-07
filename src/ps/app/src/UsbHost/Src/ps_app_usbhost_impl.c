@@ -230,6 +230,25 @@ XStatus PsAppUsbHost_InitImpl(PsAppUsbHostContext *ctx)
     impl_ctx->sticky_first_report_len = 0U;
     impl_ctx->sticky_first_report_dump_len = 0U;
     memset(impl_ctx->sticky_first_report, 0, sizeof(impl_ctx->sticky_first_report));
+    impl_ctx->intin_retry_pending = 0U;
+    impl_ctx->intin_error_streak = 0U;
+    impl_ctx->intin_recovery_in_progress = 0U;
+    impl_ctx->intin_waiting_enumeration = 0U;
+    impl_ctx->intin_retry_ticks = 0U;
+    impl_ctx->intin_recovery_attempts = 0U;
+    impl_ctx->intin_quarantined = 0U;
+    impl_ctx->intin_success_streak = 0U;
+    impl_ctx->intin_reenum_wait_ticks = 0U;
+    impl_ctx->intin_last_error = 0;
+    impl_ctx->intin_error_log_pending = 0U;
+    impl_ctx->first_report_log_pending = 0U;
+    impl_ctx->port_recovery_in_progress = 0U;
+    impl_ctx->intin_recovery_generation = 0U;
+    impl_ctx->active_device_generation = 0U;
+    impl_ctx->unsupported_input_interface = 0U;
+    impl_ctx->unsupported_input_intf = 0U;
+    impl_ctx->unsupported_input_vid = 0U;
+    impl_ctx->unsupported_input_pid = 0U;
 
     PsAppUsbHost_ForceSlcrUsb0Config();
     PsAppUsbHost_PulsePhyReset();
@@ -363,8 +382,15 @@ void PsAppUsbHost_ServiceImpl(PsAppUsbHostContext *ctx)
         }
         impl_ctx->enum_observe_ticks = 0U;
         impl_ctx->stale_detach_ticks = 0U;
-        impl_ctx->recover_attempts = 0U;
-        impl_ctx->recover_cooldown_ticks = 0U;
+        /*
+         * A VBUS bounce initiated by the recovery state machine creates its
+         * own disconnect/connect edges. Keep the escalation count through that
+         * reconnect while cooldown is active; otherwise every retry restarts
+         * at port-reset and VBUS-bounce never advances beyond attempt two.
+         */
+        if (impl_ctx->recover_cooldown_ticks == 0U) {
+            impl_ctx->recover_attempts = 0U;
+        }
         PsAppUsbHost_RequestRootHubScan();
         xil_printf("[USBH] physical %s stable (debounce=%u)\r\n",
                    (raw_ccs != 0U) ? "connect" : "disconnect",
@@ -857,10 +883,15 @@ static XStatus PsAppUsbHost_PortResetImplExpected(PsAppUsbHostContext *ctx,
         return XST_FAILURE;
     }
     impl_ctx->port_recovery_in_progress = 1U;
+    /*
+     * Only an existing XInput stream owns interrupt-IN recovery. A root-hub
+     * reset during first enumeration must remain under the root-hub retry
+     * state machine; physical CCS alone must not start an INT-IN wait that
+     * later quarantines and blocks VBUS-bounce escalation.
+     */
     if ((expected_generation == 0U) &&
         ((impl_ctx->active_xbox_ptr != NULL) ||
-         (impl_ctx->phy_connected != 0U) ||
-         (state->device_present != 0U))) {
+         (state->xbox_interface_active != 0U))) {
         impl_ctx->intin_retry_pending = 0U;
         impl_ctx->intin_retry_ticks = 0U;
         impl_ctx->intin_error_streak = 0U;

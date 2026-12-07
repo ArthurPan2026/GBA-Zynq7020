@@ -1,4 +1,5 @@
 #include "UsbHost/Src/ps_app_usbhost_impl_internal.h"
+#include "UsbHost/Src/ps_app_usbhost_internal.h"
 
 #include <string.h>
 
