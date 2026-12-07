@@ -483,14 +483,31 @@ void PsAppRuntime_ProcessAudioOutputPathRequest(PsAppRuntimeContext *ctx) {
         return;
     }
     taskENTER_CRITICAL();
+    if ((ctx->audio->route.active_path == (u8)PS_APP_AUDIO_PATH_HDMI) &&
+        (ctx->audio->route.status != (u8)PS_APP_AUDIO_ROUTE_PENDING) &&
+        (ctx->audio->route.status != (u8)PS_APP_AUDIO_ROUTE_SWITCHING) &&
+        ((ctx->hdmi == NULL) ||
+         (ctx->hdmi->hpd_level == 0U) ||
+         (PsAppHdmiEdid_IsValid(&ctx->hdmi->edid) == 0U) ||
+         (PsAppHdmiEdid_SinkType(&ctx->hdmi->edid) != (u8)PS_APP_HDMI_SINK_HDMI) ||
+         (ctx->hdmi->edid_audio_48k_24bit_supported == 0U))) {
+        PsAppAudioRouteResult safe_result =
+            PsAppAudioRouteLogic_Request(&ctx->audio->route,
+                                         (u8)PS_APP_AUDIO_PATH_I2S_CODEC);
+        if (safe_result == PS_APP_AUDIO_ROUTE_RESULT_OK) {
+            /* Re-evaluate HDMI routing automatically after the next EDID read. */
+            ctx->audio->auto_hdmi_pending = 1U;
+        }
+    }
     if ((ctx->audio->auto_hdmi_pending != 0U) &&
         (ctx->ui != NULL) &&
         (ctx->ui->mode == (u8)PS_APP_UI_MODE_MENU) &&
         (ctx->hdmi != NULL) &&
         (ctx->hdmi->hpd_level != 0U) &&
-        (ctx->hdmi->edid.edid_valid != 0U) &&
-        (ctx->hdmi->edid.sink_type == (u8)PS_APP_HDMI_SINK_HDMI) &&
-        (ctx->hdmi->edid.link_mode_request_written != 0U)) {
+        (PsAppHdmiEdid_IsValid(&ctx->hdmi->edid) != 0U) &&
+        (PsAppHdmiEdid_SinkType(&ctx->hdmi->edid) == (u8)PS_APP_HDMI_SINK_HDMI) &&
+        (ctx->hdmi->link_mode_request_written != 0U) &&
+        (ctx->hdmi->edid_audio_48k_24bit_supported != 0U)) {
         PsAppAudioRouteResult auto_result =
             PsAppAudioRouteLogic_Request(&ctx->audio->route,
                                          (u8)PS_APP_AUDIO_PATH_HDMI);

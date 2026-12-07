@@ -298,34 +298,49 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                            (unsigned int)audio_ctrl, (unsigned int)audio_status);
                 if (app->hdmi != NULL) {
                     u32 sad_idx;
-                    xil_printf("[HDMI-DIAG] hpd=%u edid_valid=%u sink=%s link_mode_requested=%s request_written=%u vsdb=%u cea_v3=%u cea_block=%u extensions=%u read_extensions=%u\r\n",
+                    u32 extensions = (app->hdmi->edid.block_count > 0U) ?
+                                    (u32)(app->hdmi->edid.block_count - 1U) : 0U;
+                    u32 read_extensions = (app->hdmi->edid_block_read_count > 0U) ?
+                                         (u32)(app->hdmi->edid_block_read_count - 1U) : 0U;
+                    xil_printf("[HDMI-DIAG] hpd=%u edid_valid=%u sink=%s link_mode_requested=%s request_written=%u vsdb=%u cea_v3=%u cea_block=%u extensions=%u read_extensions=%u degraded=%u optional_errors=%u optional_truncated=%u\r\n",
                                (unsigned int)app->hdmi->hpd_level,
-                               (unsigned int)app->hdmi->edid.edid_valid,
-                               PsAppHdmiEdid_SinkName(app->hdmi->edid.sink_type),
-                               PsAppHdmiEdid_LinkModeName(app->hdmi->edid.link_mode_requested),
-                               (unsigned int)app->hdmi->edid.link_mode_request_written,
+                               (unsigned int)PsAppHdmiEdid_IsValid(&app->hdmi->edid),
+                               PsAppHdmiEdid_SinkName(PsAppHdmiEdid_SinkType(&app->hdmi->edid)),
+                               PsAppHdmiEdid_LinkModeName(app->hdmi->link_mode_requested),
+                               (unsigned int)app->hdmi->link_mode_request_written,
                                (unsigned int)app->hdmi->edid.hdmi_vsdb_present,
-                               (unsigned int)app->hdmi->edid.cea_v3_valid,
-                               (unsigned int)app->hdmi->edid.cea_extension_block,
-                               (unsigned int)app->hdmi->edid.extension_count,
-                               (unsigned int)app->hdmi->edid.extension_blocks_read);
-                    xil_printf("[HDMI-EDID-AUDIO] sad_count=%u lpcm_channels=%u lpcm_rates=0x%02x lpcm_sizes=0x%02x speaker_valid=%u speaker=0x%02x,0x%02x,0x%02x\r\n",
+                               (unsigned int)app->hdmi->edid.required_cea_valid,
+                               (unsigned int)app->hdmi->edid.required_cea_block_index,
+                               (unsigned int)extensions,
+                               (unsigned int)read_extensions,
+                               (unsigned int)app->hdmi->edid.degraded,
+                               (unsigned int)app->hdmi->edid.optional_extension_error_count,
+                               (unsigned int)app->hdmi->edid.optional_extensions_truncated);
+                    xil_printf("[HDMI-EDID-MODE] selected_vic=%u selected_profile=%u active_profile=%u confirmed=%u pending=%u reason=%u\r\n",
+                               (unsigned int)app->hdmi->selected_vic,
+                               (unsigned int)app->hdmi->video_mode_request,
+                               (unsigned int)app->hdmi->video_mode_active,
+                               (unsigned int)app->hdmi->video_mode_confirmed,
+                               (unsigned int)app->hdmi->video_mode_apply_pending,
+                               (unsigned int)app->hdmi->edid_selection_reason);
+                    xil_printf("[HDMI-EDID-AUDIO] sad_count=%u lpcm_channels=%u lpcm_rates=0x%02x lpcm_sizes=0x%02x speaker_valid=%u speaker=0x%02x,0x%02x,0x%02x sink_has_48k24=%u\r\n",
                                (unsigned int)app->hdmi->edid.audio_sad_count,
-                               (unsigned int)app->hdmi->edid.lpcm_max_channels,
-                               (unsigned int)app->hdmi->edid.lpcm_sample_rates,
-                               (unsigned int)app->hdmi->edid.lpcm_sample_sizes,
+                               (unsigned int)PsAppHdmiEdid_LpcmMaxChannels(&app->hdmi->edid),
+                               (unsigned int)PsAppHdmiEdid_LpcmSampleRates(&app->hdmi->edid),
+                               (unsigned int)PsAppHdmiEdid_LpcmSampleSizes(&app->hdmi->edid),
                                (unsigned int)app->hdmi->edid.speaker_allocation_valid,
-                               (unsigned int)app->hdmi->edid.speaker_allocation[0],
-                               (unsigned int)app->hdmi->edid.speaker_allocation[1],
-                               (unsigned int)app->hdmi->edid.speaker_allocation[2]);
+                               (unsigned int)app->hdmi->edid.speaker_allocation_bitmap[0],
+                               (unsigned int)app->hdmi->edid.speaker_allocation_bitmap[1],
+                               (unsigned int)app->hdmi->edid.speaker_allocation_bitmap[2],
+                               (unsigned int)app->hdmi->edid_audio_48k_24bit_supported);
                     for (sad_idx = 0U; sad_idx < (u32)app->hdmi->edid.audio_sad_count; ++sad_idx) {
                         const PsAppEdidAudioSad *sad = &app->hdmi->edid.audio_sads[sad_idx];
                         xil_printf("[HDMI-EDID-SAD] i=%u format=%u channels=%u rates=0x%02x detail=0x%02x\r\n",
                                    (unsigned int)sad_idx,
                                    (unsigned int)sad->format_code,
-                                   (unsigned int)sad->max_channels,
+                                   (unsigned int)sad->channels,
                                    (unsigned int)sad->sample_rates,
-                                   (unsigned int)sad->format_detail);
+                                   (unsigned int)sad->format_specific);
                     }
                 }
             }

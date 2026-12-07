@@ -1,10 +1,12 @@
 #include "Hdmi/Inc/ps_app_hdmi_link.h"
+#include "Hdmi/Inc/ps_app_hdmi_ddc_contract.h"
 
 #include <string.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
 #include "xil_printf.h"
+#include "sleep.h"
 #include "xil_io.h"
 #include "xinterrupt_wrap.h"
 #include "xparameters.h"
@@ -32,13 +34,19 @@
 #endif
 
 #define PS_APP_HDMI_HPD_PIN                54U
-#define PS_APP_HDMI_DDC_EDID_I2C_ADDR      0x50U
-#define PS_APP_HDMI_DDC_SEGMENT_I2C_ADDR   0x30U
-#define PS_APP_HDMI_DDC_EDID_BLOCK_SIZE    PS_APP_EDID_BLOCK_SIZE
-#define PS_APP_HDMI_DDC_I2C_SCL_HZ         100000U
 #define PS_APP_HDMI_I2C_IDLE_WAIT_LOOPS    1000000U
+#define PS_APP_HDMI_DDC_RECOVERY_DELAY_US  5000U
+#define PS_APP_HDMI_SLCR_UNLOCK_ADDR        0xF8000008U
+#define PS_APP_HDMI_SLCR_LOCK_ADDR          0xF8000004U
+#define PS_APP_HDMI_SLCR_I2C_RST_CTRL_ADDR  0xF8000224U
+#define PS_APP_HDMI_SLCR_UNLOCK_KEY         0x0000DF0DU
+#define PS_APP_HDMI_SLCR_LOCK_KEY           0x0000767BU
+#define PS_APP_HDMI_SLCR_I2C1_RESET_MASK    0x00000002U
 #define PS_APP_HDMI_POLL_CONNECTED_MS      1000U
 #define PS_APP_HDMI_POLL_DISCONNECTED_MS   250U
+#define PS_APP_HDMI_HPD_HIGH_SETTLE_MS      50U
+#define PS_APP_HDMI_EDID_RETRY_LIMIT        3U
+#define PS_APP_HDMI_HPD_SETTLE_POLL_MS      10U
 #define PS_APP_HDMI_MODE_POLL_MS           1U
 #define PS_APP_HDMI_MODE_APPLY_TIMEOUT_MS  1000U
 #define PS_APP_HDMI_MODE_ERROR_GRACE_MS    10U
@@ -55,6 +63,13 @@ static u32 PsAppHdmiLink_PollIntervalTicks(const PsAppHdmiLinkState *state) {
 
     if ((state != NULL) && (state->video_mode_apply_pending != 0U)) {
         ticks = PsAppTime_MsToTicksCeil(PS_APP_HDMI_MODE_POLL_MS);
+    } else if ((state != NULL) &&
+               ((state->hpd_debounce.high_candidate_valid != 0U) ||
+                ((state->irq_connected == 0U) &&
+                 (state->hpd_level != 0U)))) {
+        /* Poll fast during high settling and when no GPIO edge IRQ is available,
+         * so a valid >=100 ms Sink low pulse cannot disappear between polls. */
+        ticks = PsAppTime_MsToTicksCeil(PS_APP_HDMI_HPD_SETTLE_POLL_MS);
     } else {
         ticks = PsAppTime_MsToTicksCeil((state->present_enable != 0U) ?
                                   PS_APP_HDMI_POLL_CONNECTED_MS :
@@ -107,14 +122,165 @@ static XStatus PsAppHdmiLink_InitDdcI2c(PsAppHdmiLinkContext *ctx) {
     return XST_SUCCESS;
 }
 
-static void PsAppHdmiLink_RecoverDdcI2c(PsAppHdmiLinkContext *ctx) {
-    if ((ctx == NULL) || (ctx->i2c_ready == 0U)) {
+
+static XStatus PsAppHdmiLink_ResetDdcI2cHw(PsAppHdmiLinkContext *ctx) {
+    u32 reset_ctrl;
+    XStatus status;
+
+    if (ctx == NULL) {
+        return XST_FAILURE;
+    }
+
+    /*
+     * XIicPs_Reset() only resets the driver's AMBA registers. A hot-unplug can
+     * leave the PS IIC1 bus-active detector wedged, so pulse the documented
+     * Zynq-7000 SLCR I2C1 reset, then rebuild the driver state and 100 kHz rate.
+     */
+    ctx->i2c_ready = 0U;
+    reset_ctrl = Xil_In32(PS_APP_HDMI_SLCR_I2C_RST_CTRL_ADDR);
+    Xil_Out32(PS_APP_HDMI_SLCR_UNLOCK_ADDR, PS_APP_HDMI_SLCR_UNLOCK_KEY);
+    Xil_Out32(PS_APP_HDMI_SLCR_I2C_RST_CTRL_ADDR,
+              reset_ctrl | PS_APP_HDMI_SLCR_I2C1_RESET_MASK);
+    usleep(100U);
+    Xil_Out32(PS_APP_HDMI_SLCR_I2C_RST_CTRL_ADDR,
+              reset_ctrl & ~PS_APP_HDMI_SLCR_I2C1_RESET_MASK);
+    Xil_Out32(PS_APP_HDMI_SLCR_LOCK_ADDR, PS_APP_HDMI_SLCR_LOCK_KEY);
+    usleep(100U);
+
+    status = PsAppHdmiLink_InitDdcI2c(ctx);
+    if (status == XST_SUCCESS) {
+        ctx->i2c_ready = 1U;
+    }
+    return status;
+}
+
+static XStatus PsAppHdmiLink_ClearDdcBus(XIicPs *i2c,
+                                                u8 issue_stop_probe,
+                                                s32 *probe_status_out) {
+    u32 control;
+    u8 pulse;
+    XStatus status;
+    u8 edid_offset = 0U;
+
+    if (i2c == NULL) {
+        return XST_FAILURE;
+    }
+    if (probe_status_out != NULL) {
+        *probe_status_out = XST_FAILURE;
+    }
+
+    /*
+     * Abort the interrupted transaction first. A hot-unplug during an EDID
+     * read can leave the PS IIC controller in receive/slave state with BA set.
+     * Reset() clears the transfer/FIFO state; then restore 100 kHz and enter
+     * master-transmit mode before issuing the nine HOLD-based SCL recovery
+     * clocks.
+     */
+    XIicPs_Reset(i2c);
+    status = XIicPs_SetSClk(i2c, PS_APP_HDMI_DDC_I2C_SCL_HZ);
+    if (status != XST_SUCCESS) {
+        return status;
+    }
+
+    control = XIicPs_ReadReg(i2c->Config.BaseAddress, XIICPS_CR_OFFSET);
+    control &= ~((u32)XIICPS_CR_RD_WR_MASK |
+                 (u32)XIICPS_CR_SLVMON_MASK |
+                 (u32)XIICPS_CR_HOLD_MASK);
+    control |= (u32)XIICPS_CR_MS_MASK |
+               (u32)XIICPS_CR_ACKEN_MASK |
+               (u32)XIICPS_CR_NEA_MASK |
+               (u32)XIICPS_CR_CLR_FIFO_MASK;
+    XIicPs_WriteReg(i2c->Config.BaseAddress, XIICPS_CR_OFFSET, control);
+
+    for (pulse = 0U; pulse < PS_APP_HDMI_DDC_RECOVERY_PULSES; ++pulse) {
+        XIicPsSclHold(i2c, 1U);
+        usleep(PS_APP_HDMI_DDC_RECOVERY_DELAY_US);
+        XIicPsSclHold(i2c, 0U);
+        usleep(PS_APP_HDMI_DDC_RECOVERY_DELAY_US);
+    }
+
+    if (XIicPs_BusIsBusy(i2c) == (s32)FALSE) {
+        return XST_SUCCESS;
+    }
+
+    /*
+     * If BA remains asserted after the recovery clocks, issue a normal EDID
+     * pointer transaction to make the controller produce a START/STOP and
+     * resynchronize with the sink.
+     */
+    if (issue_stop_probe != 0U) {
+        (void)XIicPs_ClearOptions(i2c, XIICPS_REP_START_OPTION);
+        status = XIicPs_MasterSendPolled(i2c, &edid_offset, 1,
+                                         PS_APP_HDMI_DDC_EDID_I2C_ADDR);
+        if (probe_status_out != NULL) {
+            *probe_status_out = (s32)status;
+        }
+        if (XIicPs_BusIsBusy(i2c) == (s32)FALSE) {
+            return XST_SUCCESS;
+        }
+    }
+
+    return XST_FAILURE;
+}
+
+static void PsAppHdmiLink_RecoverDdcBusyTimeout(PsAppHdmiLinkContext *ctx,
+                                                 const char *phase) {
+    u32 next_fail_count;
+    u32 control_before;
+    u32 status_before;
+    u32 control_after;
+    u32 status_after;
+    XStatus recovery_status;
+    s32 probe_status;
+    u8 issue_recovery;
+
+    if (ctx == NULL) {
+        return;
+    }
+    if (ctx->i2c_ready == 0U) {
+        recovery_status = PsAppHdmiLink_InitDdcI2c(ctx);
+        if (recovery_status != XST_SUCCESS) {
+            xil_printf("[HDMI-DDC] IIC1 reinitialization failed: %d\r\n",
+                       (int)recovery_status);
+            return;
+        }
+        ctx->i2c_ready = 1U;
+    }
+
+    next_fail_count = (ctx->state != NULL) ?
+                      (ctx->state->edid_read_fail_count + 1U) : 1U;
+    issue_recovery = ((next_fail_count == 1U) ||
+                      ((next_fail_count & 0x07U) == 0U)) ? 1U : 0U;
+    if (issue_recovery == 0U) {
         return;
     }
 
-    /* Abort a wedged polled transfer, clear the controller/FIFOs, and restore 100 kHz. */
-    XIicPs_Reset(&ctx->i2c_ddc);
-    (void)XIicPs_SetSClk(&ctx->i2c_ddc, PS_APP_HDMI_DDC_I2C_SCL_HZ);
+    control_before = XIicPs_ReadReg(ctx->i2c_ddc.Config.BaseAddress,
+                                    XIICPS_CR_OFFSET);
+    status_before = XIicPs_ReadReg(ctx->i2c_ddc.Config.BaseAddress,
+                                   XIICPS_SR_OFFSET);
+    probe_status = -1;
+    recovery_status = PsAppHdmiLink_ResetDdcI2cHw(ctx);
+    if ((recovery_status == XST_SUCCESS) &&
+        (XIicPs_BusIsBusy(&ctx->i2c_ddc) == (s32)TRUE)) {
+        recovery_status = PsAppHdmiLink_ClearDdcBus(&ctx->i2c_ddc,
+                                                     1U,
+                                                     &probe_status);
+    }
+    control_after = XIicPs_ReadReg(ctx->i2c_ddc.Config.BaseAddress,
+                                   XIICPS_CR_OFFSET);
+    status_after = XIicPs_ReadReg(ctx->i2c_ddc.Config.BaseAddress,
+                                  XIICPS_SR_OFFSET);
+
+    xil_printf("[HDMI-DDC] recovery phase=%s fail=%u status=%d probe=%d cr=0x%08x sr=0x%08x -> cr=0x%08x sr=0x%08x\r\n",
+               phase,
+               (unsigned int)next_fail_count,
+               (int)recovery_status,
+               (int)probe_status,
+               (unsigned int)control_before,
+               (unsigned int)status_before,
+               (unsigned int)control_after,
+               (unsigned int)status_after);
 }
 
 static XStatus PsAppHdmiLink_ReadEdidBlock(PsAppHdmiLinkContext *ctx,
@@ -131,7 +297,7 @@ static XStatus PsAppHdmiLink_ReadEdidBlock(PsAppHdmiLinkContext *ctx,
 
     status = PsAppHdmiLink_WaitBusIdle(&ctx->i2c_ddc);
     if (status != XST_SUCCESS) {
-        PsAppHdmiLink_RecoverDdcI2c(ctx);
+        PsAppHdmiLink_RecoverDdcBusyTimeout(ctx, "before-read");
         return (XStatus)PS_APP_HDMI_ERR_DDC_BUSY_TIMEOUT;
     }
 
@@ -141,6 +307,7 @@ static XStatus PsAppHdmiLink_ReadEdidBlock(PsAppHdmiLinkContext *ctx,
      */
     status = XIicPs_SetOptions(&ctx->i2c_ddc, XIICPS_REP_START_OPTION);
     if (status != XST_SUCCESS) {
+        PsAppHdmiLink_RecoverDdcBusyTimeout(ctx, "set-options");
         return status;
     }
     /*
@@ -154,7 +321,7 @@ static XStatus PsAppHdmiLink_ReadEdidBlock(PsAppHdmiLinkContext *ctx,
                                          PS_APP_HDMI_DDC_SEGMENT_I2C_ADDR);
         if (status != XST_SUCCESS) {
             (void)XIicPs_ClearOptions(&ctx->i2c_ddc, XIICPS_REP_START_OPTION);
-            PsAppHdmiLink_RecoverDdcI2c(ctx);
+            PsAppHdmiLink_RecoverDdcBusyTimeout(ctx, "send-segment");
             return (XStatus)PS_APP_HDMI_ERR_DDC_SEND_FAILED;
         }
     }
@@ -163,7 +330,7 @@ static XStatus PsAppHdmiLink_ReadEdidBlock(PsAppHdmiLinkContext *ctx,
                                      PS_APP_HDMI_DDC_EDID_I2C_ADDR);
     (void)XIicPs_ClearOptions(&ctx->i2c_ddc, XIICPS_REP_START_OPTION);
     if (status != XST_SUCCESS) {
-        PsAppHdmiLink_RecoverDdcI2c(ctx);
+        PsAppHdmiLink_RecoverDdcBusyTimeout(ctx, "send-offset");
         return (XStatus)PS_APP_HDMI_ERR_DDC_SEND_FAILED;
     }
 
@@ -171,42 +338,90 @@ static XStatus PsAppHdmiLink_ReadEdidBlock(PsAppHdmiLinkContext *ctx,
                                      PS_APP_HDMI_DDC_EDID_BLOCK_SIZE,
                                      PS_APP_HDMI_DDC_EDID_I2C_ADDR);
     if (status != XST_SUCCESS) {
-        PsAppHdmiLink_RecoverDdcI2c(ctx);
+        PsAppHdmiLink_RecoverDdcBusyTimeout(ctx, "receive-data");
         return (XStatus)PS_APP_HDMI_ERR_DDC_RECV_FAILED;
     }
 
     status = PsAppHdmiLink_WaitBusIdle(&ctx->i2c_ddc);
     if (status != XST_SUCCESS) {
-        PsAppHdmiLink_RecoverDdcI2c(ctx);
+        PsAppHdmiLink_RecoverDdcBusyTimeout(ctx, "after-read");
         return (XStatus)PS_APP_HDMI_ERR_DDC_BUSY_TIMEOUT;
     }
     return XST_SUCCESS;
 }
 
-static u8 PsAppHdmiLink_ReadEdidBlockCallback(void *context, u16 block_index,
-                                               u8 block_out[PS_APP_EDID_BLOCK_SIZE]) {
-    PsAppHdmiLinkContext *ctx = (PsAppHdmiLinkContext *)context;
-    return (PsAppHdmiLink_ReadEdidBlock(ctx, block_index, block_out) == XST_SUCCESS) ? 1U : 0U;
+static u32 PsAppHdmiLink_Crc32Byte(u32 crc, u8 byte) {
+    u32 bit;
+    crc ^= (u32)byte;
+    for (bit = 0U; bit < 8U; ++bit) {
+        crc = ((crc & 1U) != 0U) ? ((crc >> 1) ^ 0xEDB88320U) : (crc >> 1);
+    }
+    return crc;
 }
 
-static u32 PsAppHdmiLink_MapEdidError(PsAppEdidError error) {
+static int PsAppHdmiLink_ReadEdidBlockCallback(void *context,
+                                                u8 block_index,
+                                                u8 block_out[PS_APP_EDID_BLOCK_SIZE]) {
+    PsAppHdmiLinkContext *ctx = (PsAppHdmiLinkContext *)context;
+    XStatus status;
+    u32 index;
+    if ((ctx == NULL) || (ctx->state == NULL) || (block_out == NULL)) {
+        return -1;
+    }
+    ctx->state->edid_last_block_index = (u16)block_index;
+    ctx->state->edid_block_read_count++;
+    status = PsAppHdmiLink_ReadEdidBlock(ctx, (u16)block_index, block_out);
+    ctx->state->edid_last_read_status = (u32)status;
+    if (status != XST_SUCCESS) {
+        return -1;
+    }
+    if (block_index == 0U) {
+        memcpy(ctx->state->edid_block0, block_out, PS_APP_EDID_BLOCK_SIZE);
+    }
+    ctx->state->edid_crc32_work =
+        PsAppHdmiLink_Crc32Byte(ctx->state->edid_crc32_work, block_index);
+    for (index = 0U; index < PS_APP_EDID_BLOCK_SIZE; ++index) {
+        ctx->state->edid_crc32_work =
+            PsAppHdmiLink_Crc32Byte(ctx->state->edid_crc32_work, block_out[index]);
+    }
+    return 0;
+}
+
+static u32 PsAppHdmiLink_MapEdidError(const PsAppHdmiLinkState *state,
+                                      VideoEdidStatus error,
+                                      u16 failed_block,
+                                      u32 transport_status) {
     switch (error) {
-        case PS_APP_EDID_ERR_HEADER:
+        case VIDEO_EDID_STATUS_READ_ERROR:
+            return (failed_block == 0U) ?
+                   PS_APP_HDMI_ERR_DDC_RECV_FAILED :
+                   PS_APP_HDMI_ERR_EDID_EXTENSION_READ_FAILED;
+        case VIDEO_EDID_STATUS_BAD_CHECKSUM:
+            return (failed_block == 0U) ?
+                   PS_APP_HDMI_ERR_EDID_CHECKSUM_INVALID :
+                   PS_APP_HDMI_ERR_EDID_EXTENSION_CHECKSUM_INVALID;
+        case VIDEO_EDID_STATUS_BAD_HEADER:
             return PS_APP_HDMI_ERR_EDID_HEADER_INVALID;
-        case PS_APP_EDID_ERR_VERSION:
-            return PS_APP_HDMI_ERR_EDID_VERSION_INVALID;
-        case PS_APP_EDID_ERR_BASE_CHECKSUM:
-            return PS_APP_HDMI_ERR_EDID_CHECKSUM_INVALID;
-        case PS_APP_EDID_ERR_EXTENSION_READ:
-            return PS_APP_HDMI_ERR_EDID_EXTENSION_READ_FAILED;
-        case PS_APP_EDID_ERR_EXTENSION_CHECKSUM:
-            return PS_APP_HDMI_ERR_EDID_EXTENSION_CHECKSUM_INVALID;
-        case PS_APP_EDID_ERR_EXTENSION_MAP:
-        case PS_APP_EDID_ERR_EXTENSION_MAP_MISMATCH:
-        case PS_APP_EDID_ERR_CEA_BLOCK:
+        case VIDEO_EDID_STATUS_DEGRADED:
+            return (transport_status != XST_SUCCESS) ?
+                   PS_APP_HDMI_ERR_EDID_EXTENSION_READ_FAILED :
+                   PS_APP_HDMI_ERR_EDID_EXTENSION_INVALID;
+        case VIDEO_EDID_STATUS_MALFORMED:
+            if ((state != NULL) && (failed_block == 0U) &&
+                ((state->edid_block0[18] != 1U) ||
+                 (state->edid_block0[19] > 4U))) {
+                return PS_APP_HDMI_ERR_EDID_VERSION_INVALID;
+            }
             return PS_APP_HDMI_ERR_EDID_EXTENSION_INVALID;
-        default:
+        case VIDEO_EDID_STATUS_TOO_MANY_BLOCKS:
+        case VIDEO_EDID_STATUS_CAPACITY:
+            return PS_APP_HDMI_ERR_EDID_EXTENSION_INVALID;
+        case VIDEO_EDID_STATUS_INVALID_ARGUMENT:
             return PS_APP_HDMI_ERR_EDID_HEADER_INVALID;
+        default:
+            return (transport_status != XST_SUCCESS) ?
+                   PS_APP_HDMI_ERR_DDC_RECV_FAILED :
+                   PS_APP_HDMI_ERR_EDID_EXTENSION_INVALID;
     }
 }
 
@@ -215,6 +430,16 @@ static void PsAppHdmiLink_ResetEdidState(PsAppHdmiLinkState *state, u8 clear_blo
         return;
     }
     PsAppHdmiEdid_ResetInfo(&state->edid);
+    PsAppHdmiEdid_ResetInfo(&state->edid_candidate);
+    state->link_mode_requested = (u8)PS_APP_HDMI_SINK_DVI;
+    state->link_mode_request_written = 0U;
+    state->edid_audio_48k_24bit_supported = 0U;
+    state->edid_block_read_count = 0U;
+    state->edid_last_block_index = 0U;
+    state->edid_last_read_status = XST_SUCCESS;
+    state->edid_crc32_work = 0xffffffffU;
+    state->edid_crc32 = 0U;
+    state->edid_selection_reason = (u8)VIDEO_EDID_SELECTION_NONE;
     state->preferred_is_640x480p60 = 0U;
     state->preferred_timing_valid = 0U;
     state->preferred_vic = 0U;
@@ -233,22 +458,22 @@ static XStatus PsAppHdmiLink_ApplyLinkMode(PsAppHdmiLinkContext *ctx, u8 sink_ty
         return XST_FAILURE;
     }
     if ((sink_type == (u8)PS_APP_HDMI_SINK_HDMI) &&
-        ((ctx->state->edid.edid_valid == 0U) ||
+        ((PsAppHdmiEdid_IsValid(&ctx->state->edid) == 0U) ||
          (ctx->state->edid.hdmi_vsdb_present == 0U))) {
         sink_type = (u8)PS_APP_HDMI_SINK_DVI;
     }
     mode = (sink_type == (u8)PS_APP_HDMI_SINK_HDMI) ?
            VIDEO_OUT_LINK_HDMI : VIDEO_OUT_LINK_DVI;
-    ctx->state->edid.link_mode_requested = (u8)PS_APP_HDMI_SINK_DVI;
-    ctx->state->edid.link_mode_request_written = 0U;
+    ctx->state->link_mode_requested = (u8)PS_APP_HDMI_SINK_DVI;
+    ctx->state->link_mode_request_written = 0U;
     if ((ctx->vdma == NULL) || (ctx->vdma->is_ready == 0U)) {
         return XST_FAILURE;
     }
 
     status = (XStatus)VideoOutXilinx_SetLinkMode(&ctx->vdma->video_out, mode);
     if (status == XST_SUCCESS) {
-        ctx->state->edid.link_mode_requested = sink_type;
-        ctx->state->edid.link_mode_request_written = 1U;
+        ctx->state->link_mode_requested = sink_type;
+        ctx->state->link_mode_request_written = 1U;
     }
     return status;
 }
@@ -276,16 +501,24 @@ static u8 PsAppHdmiLink_HardwareMask(const PsAppHdmiLinkContext *ctx) {
                                                PS_APP_VIDEO_MODE_REG_STATUS));
 }
 
-static void PsAppHdmiLink_QueueVideoProfile(PsAppHdmiLinkContext *ctx,
-                                            const PsAppVideoModeProfile *profile,
-                                            u8 present_after,
-                                            u32 now_tick) {
+static void PsAppHdmiLink_QueueVideoProfileAtEdge(PsAppHdmiLinkContext *ctx,
+                                                   const PsAppVideoModeProfile *profile,
+                                                   u8 present_after,
+                                                   u32 now_tick,
+                                                   u32 hpd_edge_generation) {
     PsAppHdmiLinkState *state;
 
     if ((ctx == NULL) || (ctx->state == NULL) || (profile == NULL)) {
         return;
     }
     state = ctx->state;
+    if ((hpd_edge_generation != state->hpd_edge_generation) ||
+        (state->hpd_low_seen != 0U) || (state->hpd_pending != 0U)) {
+        state->present_enable = 0U;
+        return;
+    }
+    state->video_mode_request_generation = state->sink_generation;
+    state->video_mode_request_hpd_edge_generation = hpd_edge_generation;
     if ((state->dvi_recovery_latched != 0U) &&
         (state->dvi_recovery_preview == 0U)) {
         return;
@@ -306,6 +539,11 @@ static void PsAppHdmiLink_QueueVideoProfile(PsAppHdmiLinkContext *ctx,
         if ((PsHdmiVdma_ReadOutputModeStatus(ctx->vdma, &hardware_mode) == XST_SUCCESS) &&
             (hardware_mode.active_mode == profile->mode_id) &&
             (hardware_mode.busy == 0U) && (hardware_mode.error == 0U)) {
+            if ((hpd_edge_generation != state->hpd_edge_generation) ||
+                (state->hpd_low_seen != 0U) || (state->hpd_pending != 0U)) {
+                state->present_enable = 0U;
+                return;
+            }
             state->video_mode_request = profile->mode_id;
             state->selected_vic = profile->vic;
             state->present_enable = state->video_mode_present_after;
@@ -315,12 +553,26 @@ static void PsAppHdmiLink_QueueVideoProfile(PsAppHdmiLinkContext *ctx,
 
     state->video_mode_request = profile->mode_id;
     state->selected_vic = profile->vic;
+    state->video_mode_request_generation = state->sink_generation;
+    state->video_mode_request_hpd_edge_generation = hpd_edge_generation;
     state->video_mode_apply_pending = 1U;
     state->video_mode_commit_sent = 0U;
     state->video_mode_fallback_attempted = 0U;
     state->video_mode_request_tick = now_tick;
     state->present_enable = 0U;
     state->video_mode_retry_count = 0U;
+}
+
+static void PsAppHdmiLink_QueueVideoProfile(PsAppHdmiLinkContext *ctx,
+                                            const PsAppVideoModeProfile *profile,
+                                            u8 present_after,
+                                            u32 now_tick) {
+    u32 edge_generation = 0U;
+    if ((ctx != NULL) && (ctx->state != NULL)) {
+        edge_generation = ctx->state->hpd_edge_generation;
+    }
+    PsAppHdmiLink_QueueVideoProfileAtEdge(ctx, profile, present_after,
+                                          now_tick, edge_generation);
 }
 
 static void PsAppHdmiLink_QueueVgaFallback(PsAppHdmiLinkContext *ctx,
@@ -379,6 +631,10 @@ static void PsAppHdmiLink_FailVideoModeRequest(PsAppHdmiLinkContext *ctx,
             return;
         }
     } else if ((state->video_mode_request != state->video_mode_confirmed) &&
+               (state->video_mode_confirmed < PS_APP_VIDEO_MODE_COUNT) &&
+               (state->video_mode_confirmed_generation == state->sink_generation) &&
+               (state->video_mode_confirmed_hpd_edge_generation == state->hpd_edge_generation) &&
+               (PsAppHdmiLink_ModeSupported(ctx, state->video_mode_confirmed) != 0U) &&
                (PsAppHdmiLink_ComputeVideoProfile(ctx, state->video_mode_confirmed,
                                                   &recovery_profile) != 0U)) {
         recovery_mode = state->video_mode_confirmed;
@@ -416,6 +672,17 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
         return;
     }
     state = ctx->state;
+    if (PsAppHdmiHpd_ModeRequestCurrent(
+            state->video_mode_request_generation, state->sink_generation,
+            state->video_mode_request_hpd_edge_generation,
+            state->hpd_edge_generation, state->hpd_low_seen,
+            state->hpd_pending) == 0U) {
+        state->video_mode_apply_pending = 0U;
+        state->video_mode_commit_sent = 0U;
+        state->present_enable = 0U;
+        state->last_error = PS_APP_HDMI_ERR_VIDEO_MODE_FAILED;
+        return;
+    }
     timeout_ticks = (u32)PsAppTime_MsToTicksCeil(PS_APP_HDMI_MODE_APPLY_TIMEOUT_MS);
     error_grace_ticks = (u32)PsAppTime_MsToTicksCeil(PS_APP_HDMI_MODE_ERROR_GRACE_MS);
     if (timeout_ticks == 0U) timeout_ticks = 1U;
@@ -443,6 +710,16 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
             PsAppHdmiLink_FailVideoModeRequest(ctx, now_tick);
             return;
         }
+        if (PsAppHdmiHpd_ModeRequestCurrent(
+                state->video_mode_request_generation, state->sink_generation,
+                state->video_mode_request_hpd_edge_generation,
+                state->hpd_edge_generation, state->hpd_low_seen,
+                state->hpd_pending) == 0U) {
+            state->video_mode_apply_pending = 0U;
+            state->video_mode_commit_sent = 0U;
+            state->present_enable = 0U;
+            return;
+        }
         status = (ctx->video_ctx != NULL)
             ? PsAppVideo_ApplyOutputMode(ctx->video_ctx, &profile)
             : PsHdmiVdma_ApplyOutputMode(ctx->vdma, &profile);
@@ -464,6 +741,16 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
     if ((mode_status.busy == 0U) &&
         (mode_status.active_mode == state->video_mode_request) &&
         (mode_status.error == 0U)) {
+        if (PsAppHdmiHpd_ModeRequestCurrent(
+                state->video_mode_request_generation, state->sink_generation,
+                state->video_mode_request_hpd_edge_generation,
+                state->hpd_edge_generation, state->hpd_low_seen,
+                state->hpd_pending) == 0U) {
+            state->video_mode_apply_pending = 0U;
+            state->video_mode_commit_sent = 0U;
+            state->present_enable = 0U;
+            return;
+        }
         state->video_mode_active = state->video_mode_request;
         if ((state->last_error == PS_APP_HDMI_ERR_VIDEO_MODE_FAILED) &&
             (state->video_mode_fallback_attempted == 0U) &&
@@ -476,8 +763,8 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
         if ((state->dvi_recovery_latched == 0U) &&
             (state->dvi_recovery_preview == 0U) &&
             (state->video_mode_fallback_attempted == 0U) &&
-            (state->hpd_level != 0U) && (state->edid.edid_valid != 0U)) {
-            (void)PsAppHdmiLink_ApplyLinkMode(ctx, state->edid.sink_type);
+            (state->hpd_level != 0U) && (PsAppHdmiEdid_IsValid(&state->edid) != 0U)) {
+            (void)PsAppHdmiLink_ApplyLinkMode(ctx, PsAppHdmiEdid_SinkType(&state->edid));
         }
         state->video_mode_fallback_attempted = 0U;
         return;
@@ -491,98 +778,11 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
     }
 }
 
-static u8 PsAppHdmiLink_ParsePreferredTiming(const u8 *edid, u16 *hact, u16 *vact) {
-    const u8 *dtd0;
-    u16 pixel_clock_10khz;
-    u16 h_active;
-    u16 v_active;
-
-    if ((edid == NULL) || (hact == NULL) || (vact == NULL)) {
-        return 0U;
-    }
-
-    dtd0 = &edid[54];
-    pixel_clock_10khz = (u16)dtd0[0] | ((u16)dtd0[1] << 8);
-    if (pixel_clock_10khz == 0U) {
-        return 0U;
-    }
-
-    h_active = (u16)dtd0[2] | (((u16)dtd0[4] & 0xF0U) << 4);
-    v_active = (u16)dtd0[5] | (((u16)dtd0[7] & 0xF0U) << 4);
-
-    *hact = h_active;
-    *vact = v_active;
-    return 1U;
-}
-
 static void PsAppHdmiLink_ManufacturerToAscii(u16 vendor_id, char out_code[4]) {
     out_code[0] = (char)('A' + (char)(((vendor_id >> 10) & 0x1FU) - 1U));
     out_code[1] = (char)('A' + (char)(((vendor_id >> 5) & 0x1FU) - 1U));
     out_code[2] = (char)('A' + (char)((vendor_id & 0x1FU) - 1U));
     out_code[3] = '\0';
-}
-
-static u8 PsAppHdmiLink_Has640x480p60InStandardTimings(const u8 *edid) {
-    u32 idx;
-
-    for (idx = 0U; idx < 8U; ++idx) {
-        u32 base = 38U + (idx * 2U);
-        u8 b0 = edid[base];
-        u8 b1 = edid[base + 1U];
-        u16 hact;
-        u16 vact;
-        u16 aspect;
-        u16 refresh;
-
-        if ((b0 == 0x01U) && (b1 == 0x01U)) {
-            continue;
-        }
-
-        hact = (u16)((u16)b0 + 31U) * 8U;
-        aspect = (u16)((b1 >> 6) & 0x03U);
-        refresh = (u16)(60U + (u16)(b1 & 0x3FU));
-
-        switch (aspect) {
-            case 0U:
-                vact = (u16)((hact * 10U) / 16U);
-                break;
-            case 1U:
-                vact = (u16)((hact * 3U) / 4U);
-                break;
-            case 2U:
-                vact = (u16)((hact * 4U) / 5U);
-                break;
-            default:
-                vact = (u16)((hact * 9U) / 16U);
-                break;
-        }
-
-        if ((hact == 640U) && (vact == 480U) && (refresh == 60U)) {
-            return 1U;
-        }
-    }
-
-    return 0U;
-}
-
-static u8 PsAppHdmiLink_EdidClaims640x480p60(const u8 *edid,
-                                             u8 preferred_valid,
-                                             u16 preferred_h,
-                                             u16 preferred_v) {
-    if (edid == NULL) {
-        return 0U;
-    }
-
-    /* EDID byte35 bit5 indicates 640x480@60 established timing. */
-    if ((edid[35] & 0x20U) != 0U) {
-        return 1U;
-    }
-
-    if ((preferred_valid != 0U) && (preferred_h == 640U) && (preferred_v == 480U)) {
-        return 1U;
-    }
-
-    return PsAppHdmiLink_Has640x480p60InStandardTimings(edid);
 }
 
 static u8 PsAppHdmiLink_ReadHpdLevel(PsAppHdmiLinkContext *ctx) {
@@ -619,6 +819,10 @@ static void PsAppHdmiLink_GpioCallback(void *callback_ref, u32 bank, u32 status)
     }
 
     XGpioPs_IntrClearPin(ctx->ps_gpio, (u32)ctx->hpd_pin);
+    if (PsAppHdmiLink_ReadHpdLevel(ctx) == 0U) {
+        ctx->state->hpd_edge_generation++;
+        ctx->state->hpd_low_seen = 1U;
+    }
     ctx->state->hpd_pending = 1U;
 }
 
@@ -639,8 +843,16 @@ XStatus PsAppHdmiLink_Init(PsAppHdmiLinkContext *ctx) {
     ctx->state->hpd_level = 0U;
     ctx->state->present_enable = 0U;
     ctx->state->hpd_pending = 1U;
+    ctx->state->hpd_low_seen = 0U;
+    ctx->state->hpd_edge_generation = 0U;
+    ctx->state->sink_generation = 0U;
+    ctx->state->video_mode_request_generation = 0U;
+    ctx->state->video_mode_confirmed_generation = 0U;
+    ctx->state->video_mode_request_hpd_edge_generation = 0U;
+    ctx->state->video_mode_confirmed_hpd_edge_generation = 0U;
+    PsAppHdmiHpd_Init(&ctx->state->hpd_debounce, 0U, PsAppHdmiLink_GetTick());
     PsAppHdmiLink_ResetEdidState(ctx->state, 1U);
-    ctx->state->edid_refresh_pending = 1U;
+    ctx->state->edid_refresh_pending = 0U;
     ctx->state->blank_frame_pending = 1U;
     ctx->state->last_error = PS_APP_HDMI_ERR_NONE;
     ctx->state->last_service_tick = 0U;
@@ -683,10 +895,13 @@ XStatus PsAppHdmiLink_Init(PsAppHdmiLinkContext *ctx) {
 #if defined(XPAR_XGPIOPS_0_BASEADDR) || defined(XPAR_XGPIOPS_0_DEVICE_ID)
         XGpioPs_SetDirectionPin(ctx->ps_gpio, (u32)ctx->hpd_pin, 0U);
         XGpioPs_SetOutputEnablePin(ctx->ps_gpio, (u32)ctx->hpd_pin, 0U);
-        ctx->state->hpd_level = PsAppHdmiLink_ReadHpdLevel(ctx);
-        ctx->state->present_enable = ctx->state->hpd_level;
-        ctx->state->edid_refresh_pending = ctx->state->hpd_level;
-        ctx->state->blank_frame_pending = (ctx->state->hpd_level == 0U) ? 1U : 0U;
+        PsAppHdmiHpd_Init(&ctx->state->hpd_debounce,
+                          PsAppHdmiLink_ReadHpdLevel(ctx),
+                          PsAppHdmiLink_GetTick());
+        ctx->state->hpd_level = 0U;
+        ctx->state->present_enable = 0U;
+        ctx->state->edid_refresh_pending = 0U;
+        ctx->state->blank_frame_pending = 1U;
 
         if ((PS_APP_HDMI_GPIO_INTR_ID != 0U) && (PS_APP_HDMI_GPIO_INTR_PARENT != 0U)) {
             XGpioPs_SetCallbackHandler(ctx->ps_gpio, (void *)ctx, PsAppHdmiLink_GpioCallback);
@@ -721,18 +936,105 @@ XStatus PsAppHdmiLink_Init(PsAppHdmiLinkContext *ctx) {
     return XST_SUCCESS;
 }
 
+static const char *PsAppHdmiLink_SelectionReasonName(
+    VideoEdidSelectionReason reason) {
+    switch (reason) {
+        case VIDEO_EDID_SELECTION_PREFERRED_DTD:
+            return "preferred-dtd";
+        case VIDEO_EDID_SELECTION_NATIVE_VIC:
+            return "native-vic";
+        case VIDEO_EDID_SELECTION_HIGHEST_COMMON:
+            return "highest-common";
+        default:
+            return "none";
+    }
+}
+
+static void PsAppHdmiLink_HandleEdidFailure(PsAppHdmiLinkContext *ctx,
+                                             u32 error,
+                                             u8 base_only_available,
+                                             u32 now_tick) {
+    PsAppHdmiLinkState *state;
+    XStatus link_status;
+
+    if ((ctx == NULL) || (ctx->state == NULL)) {
+        return;
+    }
+    state = ctx->state;
+    state->edid_read_fail_count++;
+    state->edid_refresh_pending = 1U;
+    state->present_enable = 0U;
+    state->video_mode_apply_pending = 0U;
+    state->video_mode_commit_sent = 0U;
+    state->video_mode_present_after = 0U;
+    state->last_error = error;
+    link_status = PsAppHdmiLink_ApplyLinkMode(ctx,
+                                               (u8)PS_APP_HDMI_SINK_DVI);
+    if (link_status != XST_SUCCESS) {
+        state->last_error = PS_APP_HDMI_ERR_LINK_MODE_FAILED;
+    }
+
+    if (state->edid_read_fail_count < PS_APP_HDMI_EDID_RETRY_LIMIT) {
+        if (state->edid_read_fail_count == 1U) {
+            xil_printf("[HDMI] EDID read/validation failed block=%u error=%u; short retry %u/%u\r\n",
+                       (unsigned int)state->edid_last_block_index,
+                       (unsigned int)state->last_error,
+                       (unsigned int)state->edid_read_fail_count,
+                       (unsigned int)PS_APP_HDMI_EDID_RETRY_LIMIT);
+        }
+        return;
+    }
+
+    PsAppHdmiEdid_ResetInfo(&state->edid);
+    if ((base_only_available != 0U) &&
+        (state->edid_candidate.base_valid != 0U)) {
+        state->edid = state->edid_candidate;
+        state->vendor_id = ((u16)state->edid_block0[8] << 8) |
+                           (u16)state->edid_block0[9];
+        state->product_code = (u16)state->edid_block0[10] |
+                              ((u16)state->edid_block0[11] << 8);
+        state->edid_crc32 = state->edid_crc32_work ^ 0xffffffffU;
+    } else {
+        state->vendor_id = 0U;
+        state->product_code = 0U;
+        state->edid_crc32 = 0U;
+        memset(state->edid_block0, 0, sizeof(state->edid_block0));
+    }
+    state->link_mode_requested = (u8)PS_APP_HDMI_SINK_DVI;
+    state->link_mode_request_written = (link_status == XST_SUCCESS) ? 1U : 0U;
+    state->edid_audio_48k_24bit_supported = 0U;
+    state->edid_selection_reason = (u8)VIDEO_EDID_SELECTION_NONE;
+    state->preferred_timing_valid = 0U;
+    state->preferred_is_640x480p60 = 0U;
+    state->preferred_vic = 0U;
+    PsAppHdmiLink_QueueVgaFallback(ctx, 1U, now_tick);
+    PsAppHdmiLink_ServiceVideoMode(ctx, now_tick);
+    if (state->dvi_recovery_latched != 0U) {
+        state->present_enable = 1U;
+    }
+    xil_printf("[HDMI] DVI-safe VGA fallback active after %u EDID failures; retrying while HPD remains high\r\n",
+               (unsigned int)state->edid_read_fail_count);
+}
+
 void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
     PsAppHdmiLinkState *state;
     u8 hpd_now;
+    u8 hpd_low_event;
     u32 now_tick;
     u32 poll_interval;
+    u32 hpd_high_settle_ticks;
+    u32 edid_snapshot_edge_generation;
+    PsAppHdmiHpdResult hpd_result;
     XStatus status;
-    PsAppEdidError edid_error;
-    u8 claims_480p;
+    VideoEdidStatus edid_status;
+    VideoEdidReader reader;
+    VideoEdidSelection selection;
+    PsAppVideoModeProfile output_profile;
+    u8 selected_mode;
     u8 preferred_valid;
     u16 preferred_h;
     u16 preferred_v;
-    PsAppVideoModeProfile output_profile;
+    XStatus link_status;
     char vendor_code[4];
 
     if ((ctx == NULL) || (ctx->state == NULL)) {
@@ -755,28 +1057,86 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
     ctx->last_poll_tick = now_tick;
 
     hpd_now = PsAppHdmiLink_ReadHpdLevel(ctx);
-    if (hpd_now != state->hpd_level) {
-        state->hpd_level = hpd_now;
+    hpd_low_event = state->hpd_low_seen;
+    state->hpd_low_seen = 0U;
+    hpd_high_settle_ticks =
+        (u32)PsAppTime_MsToTicksCeil(PS_APP_HDMI_HPD_HIGH_SETTLE_MS);
+    if (hpd_low_event != 0U) {
+        hpd_result = PsAppHdmiHpd_LowEvent(&state->hpd_debounce);
+    } else {
+        hpd_result = PsAppHdmiHpd_Update(&state->hpd_debounce, hpd_now,
+                                         now_tick, hpd_high_settle_ticks);
+    }
+
+    if (hpd_result == PS_APP_HDMI_HPD_FALLING) {
+        state->hpd_level = 0U;
+        state->sink_generation = state->hpd_debounce.generation;
         state->last_hpd_change_tick = now_tick;
-        state->edid_refresh_pending = hpd_now;
-        PsAppHdmiLink_ResetEdidState(state, (hpd_now == 0U) ? 1U : 0U);
+        state->edid_read_fail_count = 0U;
+        state->hpd_fall_count++;
+        state->last_error = PS_APP_HDMI_ERR_NONE;
+        state->video_mode_request_generation = state->sink_generation;
+        state->video_mode_request_hpd_edge_generation = state->hpd_edge_generation;
+        PsAppHdmiLink_ResetEdidState(state, 1U);
+        state->edid_refresh_pending = 0U;
+        state->present_enable = 0U;
+        state->blank_frame_pending = 1U;
+        state->video_mode_apply_pending = 0U;
+        state->video_mode_commit_sent = 0U;
+        state->video_mode_present_after = 0U;
+        state->video_mode_fallback_attempted = 0U;
+        state->video_mode_confirmed = PS_APP_VIDEO_MODE_COUNT;
+        state->video_mode_confirmed_generation = 0U;
+        state->video_mode_confirmed_hpd_edge_generation = 0U;
+        state->video_mode_confirmed_link_mode = (u8)PS_APP_HDMI_SINK_DVI;
+        state->dvi_recovery_latched = 0U;
+        state->dvi_recovery_preview = 0U;
+        state->dvi_recovery_failed = 0U;
         status = PsAppHdmiLink_ApplyLinkMode(ctx, (u8)PS_APP_HDMI_SINK_DVI);
         if (status != XST_SUCCESS) {
             state->last_error = PS_APP_HDMI_ERR_LINK_MODE_FAILED;
         }
-        if (hpd_now != 0U) {
-            if (state->video_mode_apply_pending != 0U)
-                state->present_enable = 0U;
-            state->hpd_rise_count++;
-            xil_printf("[HDMI] HPD high, probing EDID over IIC1\r\n");
-        } else {
-            state->hpd_fall_count++;
-            state->present_enable = 0U;
-            state->blank_frame_pending = 1U;
-            PsAppHdmiLink_QueueVgaFallback(ctx, 0U, now_tick);
-            xil_printf("[HDMI] HPD low, DVI-safe mode, pause video present\r\n");
-        }
+        PsAppHdmiLink_QueueVgaFallback(ctx, 0U, now_tick);
+        state->hpd_pending = 0U;
+        xil_printf("[HDMI] HPD low captured; sink generation invalidated immediately\r\n");
+        PsAppHdmiLink_ServiceVideoMode(ctx, now_tick);
+        return;
     }
+
+    if (hpd_result == PS_APP_HDMI_HPD_WAITING) {
+        state->hpd_pending = 0U;
+        return;
+    }
+
+    if (hpd_result == PS_APP_HDMI_HPD_RISING) {
+        state->hpd_level = 1U;
+        state->sink_generation = state->hpd_debounce.generation;
+        state->last_hpd_change_tick = now_tick;
+        state->edid_read_fail_count = 0U;
+        state->last_error = PS_APP_HDMI_ERR_NONE;
+        PsAppHdmiLink_ResetEdidState(state, 1U);
+        state->edid_refresh_pending = 1U;
+        state->present_enable = 0U;
+        state->blank_frame_pending = 1U;
+        state->hpd_rise_count++;
+        state->video_mode_confirmed = PS_APP_VIDEO_MODE_COUNT;
+        state->video_mode_confirmed_generation = 0U;
+        state->video_mode_confirmed_hpd_edge_generation = 0U;
+        state->video_mode_confirmed_link_mode = (u8)PS_APP_HDMI_SINK_DVI;
+        state->video_mode_apply_pending = 0U;
+        state->video_mode_commit_sent = 0U;
+        state->dvi_recovery_latched = 0U;
+        state->dvi_recovery_preview = 0U;
+        state->dvi_recovery_failed = 0U;
+        status = PsAppHdmiLink_ApplyLinkMode(ctx, (u8)PS_APP_HDMI_SINK_DVI);
+        if (status != XST_SUCCESS) {
+            state->last_error = PS_APP_HDMI_ERR_LINK_MODE_FAILED;
+        }
+        xil_printf("[HDMI] HPD high settled, probing EDID over IIC1\r\n");
+    } else {
+        state->hpd_level = state->hpd_debounce.stable_level;
+    }
+
     state->hpd_pending = 0U;
     PsAppHdmiLink_ServiceVideoMode(ctx, now_tick);
 
@@ -789,146 +1149,201 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
     }
 
     if (ctx->i2c_ready == 0U) {
-        PsAppHdmiLink_ResetEdidState(state, 0U);
-        state->edid_refresh_pending = 0U;
-        state->present_enable = 0U;
-        (void)PsAppHdmiLink_ApplyLinkMode(ctx, (u8)PS_APP_HDMI_SINK_DVI);
-        PsAppHdmiLink_QueueVgaFallback(ctx, 1U, now_tick);
-        PsAppHdmiLink_ServiceVideoMode(ctx, now_tick);
-        if (state->dvi_recovery_latched != 0U) {
-            state->present_enable = 1U;
+        status = PsAppHdmiLink_InitDdcI2c(ctx);
+        if (status == XST_SUCCESS) {
+            ctx->i2c_ready = 1U;
+            xil_printf("[HDMI-DDC] IIC1 reinitialized; retrying EDID\r\n");
         }
-        if (state->last_error == PS_APP_HDMI_ERR_NONE) {
-            state->last_error = PS_APP_HDMI_ERR_I2C1_INIT_FAILED;
-        }
-        xil_printf("[HDMI] warning: DDC IIC1 unavailable, keep DVI-safe 640x480@60\r\n");
+    }
+    if (ctx->i2c_ready == 0U) {
+        PsAppHdmiLink_HandleEdidFailure(ctx,
+                                        PS_APP_HDMI_ERR_I2C1_INIT_FAILED,
+                                        0U, now_tick);
         return;
     }
 
-    status = PsAppHdmiLink_ReadEdidBlock(ctx, 0U, state->edid_block0);
-    if (status != XST_SUCCESS) {
-        PsAppHdmiLink_ResetEdidState(state, 0U);
-        state->edid_read_fail_count++;
-        /* HPD can stay high while a sink/adapter is still bringing up E-DDC. */
-        state->edid_refresh_pending = 1U;
-        state->present_enable = 0U;
-        state->last_error = (u32)status;
-        (void)PsAppHdmiLink_ApplyLinkMode(ctx, (u8)PS_APP_HDMI_SINK_DVI);
-        PsAppHdmiLink_QueueVgaFallback(ctx, 1U, now_tick);
-        PsAppHdmiLink_ServiceVideoMode(ctx, now_tick);
-        if (state->dvi_recovery_latched != 0U) {
-            state->present_enable = 1U;
-        }
-        if ((state->edid_read_fail_count == 1U) ||
-            ((state->edid_read_fail_count & 0x07U) == 0U)) {
-            xil_printf("[HDMI] warning: EDID block 0 read failed (%d), retrying in DVI-safe 640x480@60 (fail=%u)\r\n",
-                       status, (unsigned int)state->edid_read_fail_count);
-        }
+    PsAppHdmiEdid_ResetInfo(&state->edid_candidate);
+    state->edid_block_read_count = 0U;
+    state->edid_last_block_index = 0U;
+    state->edid_last_read_status = XST_SUCCESS;
+    state->edid_crc32_work = 0xffffffffU;
+    state->edid_crc32 = 0U;
+    memset(state->edid_block0, 0, sizeof(state->edid_block0));
+    edid_snapshot_edge_generation = state->hpd_edge_generation;
+    reader.read_block = PsAppHdmiLink_ReadEdidBlockCallback;
+    reader.context = ctx;
+    edid_status = VideoEdid_ReadSink(&reader, &state->edid_candidate);
+
+    /*
+     * HPD can fall in the GPIO ISR while the synchronous EDID reader is in I2C.
+     * Do not publish those caps or queue a mode from the previous Sink snapshot.
+     */
+    hpd_now = PsAppHdmiLink_ReadHpdLevel(ctx);
+    if (PsAppHdmiHpd_EdidSnapshotCurrent(
+            edid_snapshot_edge_generation, state->hpd_edge_generation,
+            (u8)((state->hpd_low_seen != 0U) ||
+                 (state->hpd_pending != 0U)),
+            hpd_now) == 0U) {
+        xil_printf("[HDMI] discarded EDID snapshot after HPD event gen=%u/%u pending=%u hpd=%u\r\n",
+                   (unsigned int)edid_snapshot_edge_generation,
+                   (unsigned int)state->sink_generation,
+                   (unsigned int)((state->hpd_low_seen != 0U) ||
+                                  (state->hpd_pending != 0U)),
+                   (unsigned int)hpd_now);
+        PsAppHdmiEdid_ResetInfo(&state->edid_candidate);
+        memset(state->edid_block0, 0, sizeof(state->edid_block0));
+        state->edid_crc32 = 0U;
         return;
     }
 
-    edid_error = PsAppHdmiEdid_Parse(state->edid_block0,
-                                     PsAppHdmiLink_ReadEdidBlockCallback,
-                                     ctx,
-                                     &state->edid);
-    if (edid_error != PS_APP_EDID_OK) {
-        state->edid_read_fail_count++;
-        /* Retry at the connected polling interval; never leave HPD-high sinks stale forever. */
-        state->edid_refresh_pending = 1U;
-        state->present_enable = 0U;
-        state->last_error = PsAppHdmiLink_MapEdidError(edid_error);
-        (void)PsAppHdmiLink_ApplyLinkMode(ctx, (u8)PS_APP_HDMI_SINK_DVI);
-        PsAppHdmiLink_QueueVgaFallback(ctx, 1U, now_tick);
-        PsAppHdmiLink_ServiceVideoMode(ctx, now_tick);
-        if (state->dvi_recovery_latched != 0U) {
-            state->present_enable = 1U;
+    if (edid_status == VIDEO_EDID_STATUS_DEGRADED) {
+        PsAppHdmiLink_HandleEdidFailure(
+            ctx,
+            PsAppHdmiLink_MapEdidError(state, edid_status,
+                                       state->edid_last_block_index,
+                                       state->edid_last_read_status),
+            (state->edid_candidate.base_valid != 0U) ? 1U : 0U,
+            now_tick);
+        if (state->edid_read_fail_count < PS_APP_HDMI_EDID_RETRY_LIMIT) {
+            return;
         }
-        if ((state->edid_read_fail_count == 1U) ||
-            ((state->edid_read_fail_count & 0x07U) == 0U)) {
-            xil_printf("[HDMI] warning: EDID validation failed (%u), retrying in DVI-safe 640x480@60 (fail=%u)\r\n",
-                       (unsigned int)state->last_error,
-                       (unsigned int)state->edid_read_fail_count);
-        }
+        /* After three failed snapshots, keep valid base-only facts but force DVI/VGA. */
+        PsAppHdmiLink_ManufacturerToAscii(state->vendor_id, vendor_code);
+        xil_printf("[HDMI] degraded EDID base accepted for safe fallback vendor=%s product=0x%04x block=%u crc32=0x%08x\r\n",
+                   vendor_code,
+                   (unsigned int)state->product_code,
+                   (unsigned int)state->edid.required_cea_block_index,
+                   (unsigned int)state->edid_crc32);
+        return;
+    }
+    hpd_now = PsAppHdmiLink_ReadHpdLevel(ctx);
+    if (PsAppHdmiHpd_EdidSnapshotCurrent(
+            edid_snapshot_edge_generation, state->hpd_edge_generation,
+            (u8)((state->hpd_low_seen != 0U) ||
+                 (state->hpd_pending != 0U)),
+            hpd_now) == 0U) {
+        PsAppHdmiEdid_ResetInfo(&state->edid_candidate);
+        memset(state->edid_block0, 0, sizeof(state->edid_block0));
+        state->edid_crc32 = 0U;
         return;
     }
 
-    preferred_h = 0U;
-    preferred_v = 0U;
-    preferred_valid = PsAppHdmiLink_ParsePreferredTiming(state->edid_block0, &preferred_h, &preferred_v);
-    claims_480p = PsAppHdmiLink_EdidClaims640x480p60(state->edid_block0,
-                                                     preferred_valid,
-                                                     preferred_h,
-                                                     preferred_v);
+    if (edid_status != VIDEO_EDID_STATUS_OK ||
+        state->edid_candidate.base_valid == 0U) {
+        u32 error = PsAppHdmiLink_MapEdidError(state, edid_status,
+                                               state->edid_last_block_index,
+                                               state->edid_last_read_status);
+        PsAppHdmiLink_HandleEdidFailure(ctx, error, 0U, now_tick);
+        return;
+    }
 
-    state->vendor_id = ((u16)state->edid_block0[8] << 8) | (u16)state->edid_block0[9];
-    state->product_code = (u16)state->edid_block0[10] | ((u16)state->edid_block0[11] << 8);
-    state->preferred_timing_valid = preferred_valid;
-    state->preferred_is_640x480p60 =
-        ((preferred_valid != 0U) && (preferred_h == 640U) && (preferred_v == 480U)) ? 1U : 0U;
-    state->preferred_vic = (state->preferred_is_640x480p60 != 0U) ? 1U : 0U;
+    state->edid = state->edid_candidate;
+    state->edid_crc32 = state->edid_crc32_work ^ 0xffffffffU;
+    state->edid_read_fail_count = 0U;
     state->edid_read_ok_count++;
     state->edid_refresh_pending = 0U;
+    state->last_error = PS_APP_HDMI_ERR_NONE;
+    preferred_valid = state->edid.preferred_timing_valid;
+    preferred_h = preferred_valid != 0U ?
+                  state->edid.preferred_timing.h_active : 0U;
+    preferred_v = preferred_valid != 0U ?
+                  state->edid.preferred_timing.v_active : 0U;
+    state->preferred_timing_valid = preferred_valid;
+    state->preferred_is_640x480p60 =
+        ((preferred_valid != 0U) && (preferred_h == 640U) &&
+         (preferred_v == 480U)) ? 1U : 0U;
+    state->preferred_vic = state->preferred_is_640x480p60 ? 1U : 0U;
+    state->vendor_id = ((u16)state->edid_block0[8] << 8) |
+                       (u16)state->edid_block0[9];
+    state->product_code = (u16)state->edid_block0[10] |
+                          ((u16)state->edid_block0[11] << 8);
+
     if (state->dvi_recovery_latched != 0U) {
         state->present_enable = (state->hpd_level != 0U) ? 1U : 0U;
         return;
     }
-    state->present_enable = 0U;
-    state->last_error = PS_APP_HDMI_ERR_NONE;
 
-    status = PsAppHdmiLink_ApplyLinkMode(ctx, state->edid.sink_type);
-    if (status != XST_SUCCESS) {
-        state->last_error = PS_APP_HDMI_ERR_LINK_MODE_FAILED;
-        (void)PsAppHdmiLink_ApplyLinkMode(ctx, (u8)PS_APP_HDMI_SINK_DVI);
-        if (PsAppHdmiLink_ComputeVideoProfile(ctx, PS_APP_VIDEO_MODE_VGA480,
-                                              &output_profile) == 0U) {
-            state->present_enable = 0U;
-            return;
-        }
-    } else if (PsAppHdmiLink_ComputeNativeVideoProfile(
-                   PsAppVideoMode_Preferred(&state->edid, PsAppHdmiLink_HardwareMask(ctx)),
-                   &output_profile) == 0U) {
-        if (PsAppHdmiLink_ComputeVideoProfile(ctx, PS_APP_VIDEO_MODE_VGA480,
-                                              &output_profile) == 0U) {
-            state->present_enable = 0U;
-            state->last_error = PS_APP_HDMI_ERR_VIDEO_MODE_FAILED;
-            return;
-        }
-        state->last_error = PS_APP_HDMI_ERR_VIDEO_MODE_FAILED;
+    if (PsAppVideoMode_SelectSink(&state->edid,
+                                 PsAppHdmiLink_HardwareMask(ctx),
+                                 &selection) == 0U) {
+        state->present_enable = 0U;
+        state->video_mode_apply_pending = 0U;
+        state->video_mode_commit_sent = 0U;
+        state->video_mode_present_after = 0U;
+        state->edid_audio_48k_24bit_supported = 0U;
+        state->edid_selection_reason = (u8)VIDEO_EDID_SELECTION_NONE;
+        state->last_error = PS_APP_HDMI_ERR_NO_COMMON_MODE;
+        (void)PsAppHdmiLink_ApplyLinkMode(ctx,
+                                          (u8)PS_APP_HDMI_SINK_DVI);
+        xil_printf("[HDMI] valid EDID has no common Sink/TX/PHY mode; output held blank\r\n");
+        return;
     }
-    PsAppHdmiLink_QueueVideoProfile(ctx, &output_profile, 1U, now_tick);
+
+    selected_mode = (u8)selection.profile_index;
+    state->edid_selection_reason = (u8)selection.selection_reason;
+    state->selected_vic = selection.vic;
+    state->edid_audio_48k_24bit_supported =
+        ((selection.link_protocol == VIDEO_EDID_LINK_HDMI) &&
+         (selection.lpcm_channels_by_rate_size[2][2] >= 2U)) ? 1U : 0U;
+    if (selection.profile_index >= PS_APP_VIDEO_MODE_COUNT ||
+        PsAppHdmiLink_ComputeNativeVideoProfile(selected_mode,
+                                                &output_profile) == 0U) {
+        state->present_enable = 0U;
+        state->last_error = PS_APP_HDMI_ERR_NO_COMMON_MODE;
+        return;
+    }
+
+    state->present_enable = 0U;
+    hpd_now = PsAppHdmiLink_ReadHpdLevel(ctx);
+    if (PsAppHdmiHpd_EdidSnapshotCurrent(
+            edid_snapshot_edge_generation, state->hpd_edge_generation,
+            (u8)((state->hpd_low_seen != 0U) ||
+                 (state->hpd_pending != 0U)),
+            hpd_now) == 0U) {
+        PsAppHdmiEdid_ResetInfo(&state->edid);
+        state->edid_crc32 = 0U;
+        state->edid_audio_48k_24bit_supported = 0U;
+        state->present_enable = 0U;
+        state->video_mode_apply_pending = 0U;
+        state->video_mode_commit_sent = 0U;
+        return;
+    }
+    link_status = PsAppHdmiLink_ApplyLinkMode(ctx,
+                                               (u8)selection.link_protocol);
+    if (link_status != XST_SUCCESS) {
+        state->last_error = PS_APP_HDMI_ERR_LINK_MODE_FAILED;
+        (void)PsAppHdmiLink_ApplyLinkMode(ctx,
+                                          (u8)PS_APP_HDMI_SINK_DVI);
+        state->edid_audio_48k_24bit_supported = 0U;
+    }
+    PsAppHdmiLink_QueueVideoProfileAtEdge(
+        ctx, &output_profile, 1U, now_tick, edid_snapshot_edge_generation);
     PsAppHdmiLink_ServiceVideoMode(ctx, now_tick);
 
-    if (status != XST_SUCCESS) {
-        xil_printf("[HDMI] warning: sink=%s link mode apply failed (%d), safe mode=%s\r\n",
-                   PsAppHdmiEdid_SinkName(state->edid.sink_type), (int)status,
-                   PsAppHdmiEdid_LinkModeName(state->edid.link_mode_requested));
-    }
-
     PsAppHdmiLink_ManufacturerToAscii(state->vendor_id, vendor_code);
-    if (preferred_valid != 0U) {
-        xil_printf("[HDMI] EDID ok vendor=%s product=0x%04x preferred=%ux%u sink=%s link=%s vsdb=%u cea_block=%u\r\n",
-                   vendor_code,
-                   (unsigned int)state->product_code,
-                   (unsigned int)preferred_h,
-                   (unsigned int)preferred_v,
-                   PsAppHdmiEdid_SinkName(state->edid.sink_type),
-                   PsAppHdmiEdid_LinkModeName(state->edid.link_mode_requested),
-                   (unsigned int)state->edid.hdmi_vsdb_present,
-                   (unsigned int)state->edid.cea_extension_block);
-    } else {
-        xil_printf("[HDMI] EDID ok vendor=%s product=0x%04x preferred=unknown sink=%s link=%s vsdb=%u cea_block=%u\r\n",
-                   vendor_code,
-                   (unsigned int)state->product_code,
-                   PsAppHdmiEdid_SinkName(state->edid.sink_type),
-                   PsAppHdmiEdid_LinkModeName(state->edid.link_mode_requested),
-                   (unsigned int)state->edid.hdmi_vsdb_present,
-                   (unsigned int)state->edid.cea_extension_block);
+    xil_printf("[HDMI] EDID valid vendor=%s product=0x%04x blocks=%u read=%u crc32=0x%08x preferred=%ux%u sink=%s link=%s selected_vic=%u reason=%s implicit_vic1=%u audio_48k24=%u vsdb=%u cea_block=%u optional_errors=%u truncated=%u\r\n",
+               vendor_code,
+               (unsigned int)state->product_code,
+               (unsigned int)state->edid.block_count,
+               (unsigned int)state->edid_block_read_count,
+               (unsigned int)state->edid_crc32,
+               (unsigned int)preferred_h,
+               (unsigned int)preferred_v,
+               PsAppHdmiEdid_SinkName(PsAppHdmiEdid_SinkType(&state->edid)),
+               PsAppHdmiEdid_LinkModeName(state->link_mode_requested),
+               (unsigned int)selection.vic,
+               PsAppHdmiLink_SelectionReasonName(selection.selection_reason),
+               (unsigned int)((selection.vic == 1U) &&
+                              (state->edid.explicitly_advertised_vic[1] == 0U)),
+               (unsigned int)state->edid_audio_48k_24bit_supported,
+               (unsigned int)state->edid.hdmi_vsdb_present,
+               (unsigned int)state->edid.required_cea_block_index,
+               (unsigned int)state->edid.optional_extension_error_count,
+               (unsigned int)state->edid.optional_extensions_truncated);
+    if (state->edid_audio_48k_24bit_supported == 0U) {
+        xil_printf("[HDMI-AUDIO] Sink does not advertise 2ch LPCM 48kHz/24-bit; HDMI audio remains disabled\r\n");
     }
 
-    if ((claims_480p == 0U) &&
-        (output_profile.mode_id == PS_APP_VIDEO_MODE_VGA480)) {
-        xil_printf("[HDMI] warning: EDID does not explicitly claim 640x480@60, keep fixed 640x480@60\r\n");
-    }
 }
 
 u8 PsAppHdmiLink_ModeSupported(const PsAppHdmiLinkContext *ctx, u8 mode) {
@@ -950,6 +1365,9 @@ XStatus PsAppHdmiLink_RequestMode(PsAppHdmiLinkContext *ctx, u8 mode) {
     }
     was_dvi_recovery = state->dvi_recovery_latched;
     state->dvi_recovery_failed = 0U;
+    if ((state->hpd_low_seen != 0U) || (state->hpd_pending != 0U)) {
+        return XST_DEVICE_BUSY;
+    }
     if (mode == PS_APP_HDMI_MODE_SAFE) {
         mode = PS_APP_VIDEO_MODE_VGA480;
     } else if (mode == PS_APP_HDMI_MODE_AUTO) {
@@ -962,8 +1380,8 @@ XStatus PsAppHdmiLink_RequestMode(PsAppHdmiLinkContext *ctx, u8 mode) {
         return XST_FAILURE;
     }
     if (was_dvi_recovery != 0U) {
-        if ((state->hpd_level != 0U) && (state->edid.edid_valid != 0U) &&
-            (PsAppHdmiLink_ApplyLinkMode(ctx, state->edid.sink_type) != XST_SUCCESS)) {
+        if ((state->hpd_level != 0U) && (PsAppHdmiEdid_IsValid(&state->edid) != 0U) &&
+            (PsAppHdmiLink_ApplyLinkMode(ctx, PsAppHdmiEdid_SinkType(&state->edid)) != XST_SUCCESS)) {
             return XST_FAILURE;
         }
         state->dvi_recovery_preview = 1U;
@@ -983,8 +1401,11 @@ void PsAppHdmiLink_ConfirmMode(PsAppHdmiLinkContext *ctx) {
         return;
     }
     ctx->state->video_mode_confirmed = ctx->state->video_mode_active;
+    ctx->state->video_mode_confirmed_generation = ctx->state->sink_generation;
+    ctx->state->video_mode_confirmed_hpd_edge_generation =
+        ctx->state->hpd_edge_generation;
     ctx->state->video_mode_confirmed_link_mode =
-        ctx->state->edid.link_mode_requested;
+        ctx->state->link_mode_requested;
     ctx->state->dvi_recovery_latched = 0U;
     ctx->state->dvi_recovery_preview = 0U;
     if (ctx->state->last_error == PS_APP_HDMI_ERR_VIDEO_MODE_FAILED) {

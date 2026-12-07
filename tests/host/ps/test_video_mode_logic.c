@@ -51,25 +51,35 @@ static void fake_write_reg(void *context, uint32_t offset, uint32_t value) {
     }
 }
 
-static void make_hdmi_edid(PsAppHdmiEdidInfo *info, uint16_t max_tmds_mhz) {
+static void make_base_edid(PsAppHdmiEdidInfo *info) {
     memset(info, 0, sizeof(*info));
-    info->edid_valid = 1U;
-    info->sink_type = (u8)PS_APP_HDMI_SINK_HDMI;
-    info->cea_v3_valid = 1U;
+    info->base_valid = 1U;
+    info->block_count = 1U;
+    info->required_cea_block_index = VIDEO_EDID_NO_BLOCK;
+    info->supported_vic[1] = 1U;
+    info->implicitly_supported_vic[1] = 1U;
+}
+
+static void make_hdmi_edid(PsAppHdmiEdidInfo *info, uint16_t max_tmds_mhz) {
+    make_base_edid(info);
+    info->block_count = 2U;
+    info->required_cea_valid = 1U;
+    info->required_cea_block_index = 1U;
     info->hdmi_vsdb_present = 1U;
     info->max_tmds_clock_mhz = max_tmds_mhz;
 }
 
 static void add_vic(PsAppHdmiEdidInfo *info, uint8_t vic) {
-    assert(vic != 0U && vic <= 127U);
-    info->cea_vic_bitmap[vic >> 5] |= ((uint32_t)1U << (vic & 0x1FU));
+    assert(vic != 0U && vic < VIDEO_EDID_MAX_VICS);
+    info->supported_vic[vic] = 1U;
+    info->explicitly_advertised_vic[vic] = 1U;
 }
 
 static void test_vga_default_and_fit_geometry(void) {
     PsAppHdmiEdidInfo edid;
     PsAppVideoModeProfile profile;
 
-    memset(&edid, 0, sizeof(edid));
+    make_base_edid(&edid);
     assert(PsAppVideoMode_Select(&edid, 640U, 480U, &profile) == PS_APP_VIDEO_MODE_OK);
     assert(profile.mode_id == PS_APP_VIDEO_MODE_VGA480 && profile.vic == 1U);
     assert(profile.output_width == 640U && profile.output_height == 480U);
@@ -115,24 +125,68 @@ static void test_edid_mode_priority_and_tmds_limits(void) {
     assert(PsAppVideoMode_Select(&edid, 640U, 480U, &profile) == PS_APP_VIDEO_MODE_OK);
     assert(profile.mode_id == PS_APP_VIDEO_MODE_VGA480);
 
-    make_hdmi_edid(&edid, 0U); /* Unknown TMDS maximum is not sufficient evidence. */
+    make_hdmi_edid(&edid, 0U); /* Zero Max_TMDS_Clock means no explicit limit (165 MHz baseline). */
     add_vic(&edid, 4U);
     assert(PsAppVideoMode_Select(&edid, 640U, 480U, &profile) == PS_APP_VIDEO_MODE_OK);
-    assert(profile.mode_id == PS_APP_VIDEO_MODE_VGA480);
+    assert(profile.mode_id == PS_APP_VIDEO_MODE_720P60);
 
-    make_hdmi_edid(&edid, 75U);
-    edid.sink_type = (u8)PS_APP_HDMI_SINK_DVI;
+    make_base_edid(&edid); /* DVI framing does not erase EDID-indicated video timing support. */
     add_vic(&edid, 4U);
-    assert(PsAppVideoMode_Select(&edid, 640U, 480U, &profile) == PS_APP_VIDEO_MODE_OK);
-    assert(profile.mode_id == PS_APP_VIDEO_MODE_VGA480);
-
-    make_hdmi_edid(&edid, 75U);
-    edid.cea_v3_valid = 0U;
-    add_vic(&edid, 34U);
-    assert(PsAppVideoMode_Select(&edid, 640U, 480U, &profile) == PS_APP_VIDEO_MODE_OK);
-    assert(profile.mode_id == PS_APP_VIDEO_MODE_VGA480);
+    {
+        VideoEdidSelection selection;
+        assert(PsAppVideoMode_SelectSink(&edid, 0x0fU, &selection) == 1U);
+        assert(selection.profile_index == PS_APP_VIDEO_MODE_720P60);
+        assert(selection.link_protocol == VIDEO_EDID_LINK_DVI);
+    }
 }
 
+
+static void test_vic1_is_implicit_and_selection_honors_priority(void) {
+    PsAppHdmiEdidInfo edid;
+    VideoEdidSelection selection;
+    VideoEdidTiming preferred_1080p60;
+
+    make_base_edid(&edid);
+    assert(PsAppVideoMode_SelectSink(&edid, 1U, &selection) == 1U);
+    assert(selection.profile_index == PS_APP_VIDEO_MODE_VGA480);
+    assert(selection.vic == 1U);
+    assert(selection.link_protocol == VIDEO_EDID_LINK_DVI);
+    assert(edid.explicitly_advertised_vic[1] == 0U);
+
+    make_hdmi_edid(&edid, 165U);
+    add_vic(&edid, 4U);
+    add_vic(&edid, 16U);
+    add_vic(&edid, 34U);
+    edid.native_vic[4] = 1U;
+    memset(&preferred_1080p60, 0, sizeof(preferred_1080p60));
+    preferred_1080p60.pixel_clock_khz = 148500U;
+    preferred_1080p60.h_active = 1920U;
+    preferred_1080p60.h_blank = 280U;
+    preferred_1080p60.h_sync_offset = 88U;
+    preferred_1080p60.h_sync_width = 44U;
+    preferred_1080p60.v_active = 1080U;
+    preferred_1080p60.v_blank = 45U;
+    preferred_1080p60.v_sync_offset = 4U;
+    preferred_1080p60.v_sync_width = 5U;
+    preferred_1080p60.sync_type = 3U;
+    preferred_1080p60.hsync_positive = 1U;
+    preferred_1080p60.vsync_positive = 1U;
+    edid.preferred_timing_valid = 1U;
+    edid.preferred_timing = preferred_1080p60;
+    assert(PsAppVideoMode_SelectSink(&edid, 0x0fU, &selection) == 1U);
+    assert(selection.profile_index == PS_APP_VIDEO_MODE_1080P60);
+    assert(selection.selection_reason == VIDEO_EDID_SELECTION_PREFERRED_DTD);
+
+    edid.preferred_timing_valid = 0U;
+    assert(PsAppVideoMode_SelectSink(&edid, 0x0fU, &selection) == 1U);
+    assert(selection.profile_index == PS_APP_VIDEO_MODE_720P60);
+    assert(selection.selection_reason == VIDEO_EDID_SELECTION_NATIVE_VIC);
+
+    edid.native_vic[4] = 0U;
+    assert(PsAppVideoMode_SelectSink(&edid, 0x0fU, &selection) == 1U);
+    assert(selection.profile_index == PS_APP_VIDEO_MODE_1080P60);
+    assert(selection.selection_reason == VIDEO_EDID_SELECTION_HIGHEST_COMMON);
+}
 
 static void test_native_1280x720_input_contract(void) {
     PsAppHdmiEdidInfo edid;
@@ -390,6 +444,7 @@ static void test_commit_rejects_busy_mode_and_invalid_geometry(void) {
 int main(void) {
     test_vga_default_and_fit_geometry();
     test_edid_mode_priority_and_tmds_limits();
+    test_vic1_is_implicit_and_selection_honors_priority();
     test_native_1280x720_input_contract();
     test_gba_240x160_source_geometry_for_all_output_modes();
     test_atomic_geometry_and_mode_commit();

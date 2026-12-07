@@ -6,6 +6,7 @@
 #include "Common/Inc/ps_app_audio_route_logic.h"
 #include "Common/Inc/ps_project_config.h"
 #include "Hdmi/Inc/ps_app_edid.h"
+#include "Hdmi/Inc/ps_app_hdmi_hpd_logic.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -193,12 +194,26 @@ typedef struct {
     u8 hpd_level;
     u8 present_enable;
     volatile u8 hpd_pending;
+    volatile u8 hpd_low_seen;
+    volatile u32 hpd_edge_generation;
+    PsAppHdmiHpdDebounce hpd_debounce;
+    u32 sink_generation;
     PsAppHdmiEdidInfo edid;
+    PsAppHdmiEdidInfo edid_candidate;
+    u8 link_mode_requested;
+    u8 link_mode_request_written;
+    u8 edid_audio_48k_24bit_supported;
     u8 edid_refresh_pending;
+    u16 edid_block_read_count;
+    u16 edid_last_block_index;
+    u32 edid_last_read_status;
+    u32 edid_crc32_work;
+    u32 edid_crc32;
     u8 blank_frame_pending;
     u8 preferred_is_640x480p60;
     u8 preferred_timing_valid;
     u8 preferred_vic;
+    u8 edid_selection_reason;
     u8 selected_vic;
     u8 video_mode_active;
     u8 video_mode_request;
@@ -214,6 +229,10 @@ typedef struct {
     u8 dvi_recovery_failed;
     u8 reserved_video_mode;
     u32 video_mode_request_tick;
+    u32 video_mode_request_generation;
+    u32 video_mode_confirmed_generation;
+    u32 video_mode_request_hpd_edge_generation;
+    u32 video_mode_confirmed_hpd_edge_generation;
     u16 vendor_id;
     u16 product_code;
     u32 hpd_rise_count;

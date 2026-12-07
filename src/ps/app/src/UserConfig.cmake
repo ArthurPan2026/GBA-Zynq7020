@@ -247,13 +247,8 @@ if(("${CMAKE_SYSTEM_PROCESSOR}" STREQUAL "microblaze") OR ("${CMAKE_SYSTEM_PROCE
 	endif()
 endif()
 # BEGIN EmbeddedVideoIP PS library
-# version: 0.1.0-dev.3; paired PS library for the PL IP in ip_repo/.
-list(APPEND USER_INCLUDE_DIRECTORIES
-    "${CMAKE_CURRENT_SOURCE_DIR}/Video/Lib/Inc"
-    "${CMAKE_CURRENT_SOURCE_DIR}/Video/Lib/XilinxZynq7000"
-)
+# version: 0.3.0-dev.31; paired PS library for the PL IP in ip_repo/.
 list(APPEND USER_COMPILE_SOURCES
-    "Video/Lib/Src/video_out.c"
-    "Video/Lib/XilinxZynq7000/video_out_xilinx.c"
+    "Video/Lib/Src/video_edid.c"
 )
 # END EmbeddedVideoIP PS library

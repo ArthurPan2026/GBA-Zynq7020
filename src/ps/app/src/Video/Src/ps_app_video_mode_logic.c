@@ -36,11 +36,140 @@ static u8 PsAppVideoMode_IsSupportedInput(u16 width, u16 height) {
     return 0U;
 }
 
-static u8 PsAppVideoMode_HasVic(const PsAppHdmiEdidInfo *edid, u8 vic) {
-    if ((edid == NULL) || (vic == 0U) || (vic > 127U)) {
+static const VideoEdidProfile edid_profiles[PS_APP_VIDEO_MODE_COUNT] = {
+    {
+        .vic = 1U, .rank = 0U,
+        .timing = {
+            .pixel_clock_khz = 25179U,
+            .h_active = 640U, .h_blank = 160U, .h_sync_offset = 16U,
+            .h_sync_width = 96U, .v_active = 480U, .v_blank = 45U,
+            .v_sync_offset = 10U, .v_sync_width = 2U,
+            .interlaced = 0U, .sync_type = 3U,
+            .hsync_positive = 0U, .vsync_positive = 0U
+        },
+        .tmds_clock_khz = 25179U
+    },
+    {
+        .vic = 4U, .rank = 1U,
+        .timing = {
+            .pixel_clock_khz = 74250U,
+            .h_active = 1280U, .h_blank = 370U, .h_sync_offset = 110U,
+            .h_sync_width = 40U, .v_active = 720U, .v_blank = 30U,
+            .v_sync_offset = 5U, .v_sync_width = 5U,
+            .interlaced = 0U, .sync_type = 3U,
+            .hsync_positive = 1U, .vsync_positive = 1U
+        },
+        .tmds_clock_khz = 74250U
+    },
+    {
+        .vic = 34U, .rank = 2U,
+        .timing = {
+            .pixel_clock_khz = 74250U,
+            .h_active = 1920U, .h_blank = 280U, .h_sync_offset = 88U,
+            .h_sync_width = 44U, .v_active = 1080U, .v_blank = 45U,
+            .v_sync_offset = 4U, .v_sync_width = 5U,
+            .interlaced = 0U, .sync_type = 3U,
+            .hsync_positive = 1U, .vsync_positive = 1U
+        },
+        .tmds_clock_khz = 74250U
+    },
+    {
+        .vic = 16U, .rank = 3U,
+        .timing = {
+            .pixel_clock_khz = 148500U,
+            .h_active = 1920U, .h_blank = 280U, .h_sync_offset = 88U,
+            .h_sync_width = 44U, .v_active = 1080U, .v_blank = 45U,
+            .v_sync_offset = 4U, .v_sync_width = 5U,
+            .interlaced = 0U, .sync_type = 3U,
+            .hsync_positive = 1U, .vsync_positive = 1U
+        },
+        .tmds_clock_khz = 148500U
+    }
+};
+
+u8 PsAppVideoMode_HardwareMask(u32 status) {
+    /* Legacy images leave STATUS[19:14] zero. */
+    return ((status >> 18) & 3U) == 1U ? (u8)((status >> 14) & 15U) : 1U;
+}
+
+static void PsAppVideoMode_SetTxCaps(VideoEdidTxCaps *caps) {
+    if (caps == NULL) {
+        return;
+    }
+    *caps = (VideoEdidTxCaps){0};
+    caps->supports_hdmi = 1U;
+    caps->supports_dvi = 1U;
+    caps->max_tmds_clock_khz = 148500U;
+    caps->hdmi_audio_enabled = 1U;
+    caps->lpcm_max_channels = 2U;
+    /* GBA-Zynq7020's current XCI builds a 48 kHz, 24-bit HDMI audio profile. */
+    caps->lpcm_sample_rates = (u8)PS_APP_EDID_RATE_48000;
+    caps->lpcm_sample_sizes = (u8)PS_APP_EDID_SAMPLE_SIZE_24;
+}
+
+u8 PsAppVideoMode_SelectSink(const PsAppHdmiEdidInfo *edid,
+                              u8 hardware_mask,
+                              VideoEdidSelection *selection) {
+    VideoEdidProfile available[PS_APP_VIDEO_MODE_COUNT];
+    u8 mode_ids[PS_APP_VIDEO_MODE_COUNT];
+    size_t available_count = 0U;
+    u8 mode;
+    VideoEdidTxCaps tx_caps;
+    VideoEdidSelection local_selection;
+
+    if ((edid == NULL) || (selection == NULL) ||
+        (edid->base_valid == 0U)) {
         return 0U;
     }
-    return (u8)((edid->cea_vic_bitmap[vic >> 5] >> (vic & 0x1FU)) & 1U);
+    for (mode = 0U; mode < (u8)PS_APP_VIDEO_MODE_COUNT; ++mode) {
+        if ((hardware_mask & (u8)(1U << mode)) != 0U) {
+            available[available_count] = edid_profiles[mode];
+            mode_ids[available_count] = mode;
+            available_count++;
+        }
+    }
+    if (available_count == 0U) {
+        return 0U;
+    }
+
+    PsAppVideoMode_SetTxCaps(&tx_caps);
+    if (VideoEdid_SelectMode(edid, &tx_caps, available, available_count,
+                             &local_selection) != VIDEO_EDID_STATUS_OK) {
+        return 0U;
+    }
+    if (local_selection.profile_index >= available_count) {
+        return 0U;
+    }
+    *selection = local_selection;
+    selection->profile_index = mode_ids[local_selection.profile_index];
+    return 1U;
+}
+
+u8 PsAppVideoMode_SinkSupports(const PsAppHdmiEdidInfo *edid,
+                                u8 hardware_mask,
+                                u8 mode) {
+    VideoEdidSelection selection;
+    if (mode >= PS_APP_VIDEO_MODE_COUNT ||
+        (hardware_mask & (u8)(1U << mode)) == 0U) {
+        return 0U;
+    }
+    if (PsAppVideoMode_SelectSink(edid, (u8)(1U << mode), &selection) == 0U) {
+        return 0U;
+    }
+    return (selection.profile_index == mode) ? 1U : 0U;
+}
+
+u8 PsAppVideoMode_Preferred(const PsAppHdmiEdidInfo *edid, u8 hardware_mask) {
+    VideoEdidSelection selection;
+    return PsAppVideoMode_SelectSink(edid, hardware_mask, &selection) != 0U ?
+           (u8)selection.profile_index : (u8)PS_APP_VIDEO_MODE_COUNT;
+}
+
+int PsAppVideoMode_Select(const PsAppHdmiEdidInfo *edid, u16 source_width,
+                          u16 source_height, PsAppVideoModeProfile *profile) {
+    return PsAppVideoMode_Compute(
+        PsAppVideoMode_Preferred(edid, (1U << PS_APP_VIDEO_MODE_COUNT) - 1U),
+        source_width, source_height, profile);
 }
 
 int PsAppVideoMode_Compute(u8 mode_id,
@@ -106,33 +235,6 @@ int PsAppVideoMode_Compute(u8 mode_id,
 int PsAppVideoMode_ComputeNative(u8 mode, PsAppVideoModeProfile *profile) {
     if (mode >= PS_APP_VIDEO_MODE_COUNT) return PS_APP_VIDEO_MODE_ERR_ARGUMENT;
     return PsAppVideoMode_Compute(mode, modes[mode].width, modes[mode].height, profile);
-}
-
-u8 PsAppVideoMode_HardwareMask(u32 status) {
-    /* Legacy images leave STATUS[19:14] zero. */
-    return ((status >> 18) & 3U) == 1U ? (u8)((status >> 14) & 15U) : 1U;
-}
-
-u8 PsAppVideoMode_SinkSupports(const PsAppHdmiEdidInfo *edid, u8 hardware_mask, u8 mode) {
-    if (mode >= PS_APP_VIDEO_MODE_COUNT || (hardware_mask & (1U << mode)) == 0U) return 0U;
-    if (mode == PS_APP_VIDEO_MODE_VGA480) return 1U;
-    return edid != NULL && edid->edid_valid && edid->cea_v3_valid &&
-           edid->sink_type == (u8)PS_APP_HDMI_SINK_HDMI && edid->hdmi_vsdb_present &&
-           (u32)edid->max_tmds_clock_mhz * 1000U >= modes[mode].clock_khz &&
-           PsAppVideoMode_HasVic(edid, modes[mode].vic);
-}
-
-u8 PsAppVideoMode_Preferred(const PsAppHdmiEdidInfo *edid, u8 hardware_mask) {
-    for (u8 mode = PS_APP_VIDEO_MODE_COUNT; mode > 0U; --mode) {
-        if (PsAppVideoMode_SinkSupports(edid, hardware_mask, mode - 1U)) return mode - 1U;
-    }
-    return PS_APP_VIDEO_MODE_COUNT;
-}
-
-int PsAppVideoMode_Select(const PsAppHdmiEdidInfo *edid, u16 source_width,
-                          u16 source_height, PsAppVideoModeProfile *profile) {
-    return PsAppVideoMode_Compute(PsAppVideoMode_Preferred(edid, (1U << PS_APP_VIDEO_MODE_COUNT) - 1U),
-                                  source_width, source_height, profile);
 }
 
 int PsAppVideoMode_ReadStatus(const PsAppVideoModeRegisterIo *io,

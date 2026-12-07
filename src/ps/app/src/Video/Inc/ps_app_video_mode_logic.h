@@ -92,6 +92,7 @@ typedef enum {
 } PsAppVideoModeResult;
 
 u8 PsAppVideoMode_HardwareMask(u32 status);
+u8 PsAppVideoMode_SelectSink(const PsAppHdmiEdidInfo *edid, u8 hardware_mask, VideoEdidSelection *selection);
 u8 PsAppVideoMode_SinkSupports(const PsAppHdmiEdidInfo *edid, u8 hardware_mask, u8 mode);
 u8 PsAppVideoMode_Preferred(const PsAppHdmiEdidInfo *edid, u8 hardware_mask);
 int PsAppVideoMode_ComputeNative(u8 mode_id, PsAppVideoModeProfile *profile);
