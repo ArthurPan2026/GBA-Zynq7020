@@ -19,7 +19,10 @@ class RTLManifestTests(unittest.TestCase):
             "tb_gba_hdmi_pcm_profile_rates",
             "tb_gba_hdmi_video_timing_profiles",
         }.issubset(names))
-        self.assertEqual(set(suite_names(ROOT)), {"smoke", "memory", "cpu", "system"})
+        self.assertEqual(
+            set(suite_names(ROOT)),
+            {"smoke", "audio-profile", "memory", "cpu", "system"},
+        )
         for bench in benches:
             self.assertTrue(all((ROOT / source).is_file() for source in bench.sources))
             self.assertTrue(bench.success_markers)
