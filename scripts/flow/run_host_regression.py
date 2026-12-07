@@ -20,8 +20,9 @@ HOST_TESTS = [
     ("input-driver-registry", "tests/host/ps/test_input_driver_registry.c", ("src/ps/app/src/Input/Drivers/ps_app_input_driver.c", "src/ps/app/src/Input/Src/ps_xinput_xbox360.c", "src/ps/app/src/Input/Drivers/ps_app_input_profile.c")),
     ("rom-load-progress", "tests/host/ps/test_rom_load_progress.c", ("src/ps/app/src/Common/Src/ps_app_rom_load_progress.c", "src/ps/app/src/Common/Src/ps_app_ui_launch_logic.c")),
     ("audio-route-logic", "tests/host/ps/test_audio_route_logic.c", ("src/ps/app/src/Common/Src/ps_app_audio_route_logic.c",)),
-    ("hdmi-edid", "tests/host/ps/test_hdmi_edid.c", ("src/ps/app/src/Hdmi/Src/ps_app_edid.c",)),
-    ("video-mode-logic", "tests/host/ps/test_video_mode_logic.c", ("src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",)),
+    ("hdmi-hpd-logic", "tests/host/ps/test_hdmi_hpd_logic.c", ("src/ps/app/src/Hdmi/Src/ps_app_hdmi_hpd_logic.c", "src/ps/app/src/Video/Lib/Src/video_edid.c")),
+    ("hdmi-ddc-adapter", "tests/host/ps/test_hdmi_ddc_adapter.c", ("src/ps/app/src/Hdmi/Src/ps_app_edid.c",)),
+    ("video-mode-logic", "tests/host/ps/test_video_mode_logic.c", ("src/ps/app/src/Video/Src/ps_app_video_mode_logic.c", "src/ps/app/src/Video/Lib/Src/video_edid.c")),
 ]
 LVGL_SOURCES = tuple(
     path.relative_to(ROOT).as_posix()
@@ -43,6 +44,7 @@ def main() -> int:
         "-I", str(ROOT / "tests/host/ps/stubs"),
         "-I", str(ROOT / "src/ps/app/src"),
         "-I", str(ROOT / "src/generated/ps"),
+        "-I", str(ROOT / "src/ps/app/src/Video/Lib/Inc"),
         "-I", str(ROOT / LVGL_VENDOR_REL),
         "-I", str(ROOT / LVGL_VENDOR_REL / "include"),
     ]

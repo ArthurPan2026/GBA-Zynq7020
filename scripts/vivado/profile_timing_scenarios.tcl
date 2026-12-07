@@ -65,7 +65,33 @@ proc qor_collect_profile_clocks {output_path} {
     return $clocks
 }
 
-proc qor_write_profile_clock_metrics {profile_clocks output_path} {
+proc qor_collect_serializer_data_pins {} {
+    set pins {}
+    foreach lane {0 1 2} {
+        for {set bit 1} {$bit <= 8} {incr bit} {
+            set pin_filter [format {NAME =~ *u_data%s_serdes/serializer_master/D%s} $lane $bit]
+            set found [get_pins -quiet -hier -filter $pin_filter]
+            if {[llength $found] != 1} {
+                error "Expected one data-lane $lane master D$bit pin; found [llength $found]"
+            }
+            lappend pins [lindex $found 0]
+        }
+        foreach bit {3 4} {
+            set pin_filter [format {NAME =~ *u_data%s_serdes/serializer_slave/D%s} $lane $bit]
+            set found [get_pins -quiet -hier -filter $pin_filter]
+            if {[llength $found] != 1} {
+                error "Expected one data-lane $lane slave D$bit pin; found [llength $found]"
+            }
+            lappend pins [lindex $found 0]
+        }
+    }
+    if {[llength $pins] != 30} {
+        error "Expected exactly 30 TMDS data serializer D pins; found [llength $pins]"
+    }
+    return $pins
+}
+
+proc qor_write_profile_clock_metrics {profile_clocks output_path endpoint_output_path} {
     set limit 100000
     set setup_paths [get_timing_paths -quiet -setup -no_report_unconstrained \
         -from $profile_clocks -to $profile_clocks -max_paths $limit -nworst 1]
@@ -95,6 +121,72 @@ proc qor_write_profile_clock_metrics {profile_clocks output_path} {
         if {$slack < $hold_whs} { set hold_whs $slack }
         if {$slack < 0.0} { set hold_ths [expr {$hold_ths + $slack}]; incr hold_fail_count }
     }
+
+    # Each 10-bit TMDS symbol uses master D1-D8 and slave D3-D4 on each data lane.
+    set pixel_clock [lindex $profile_clocks 2]
+    set data_pins [qor_collect_serializer_data_pins]
+    set data_setup_paths [get_timing_paths -quiet -setup -no_report_unconstrained \
+        -from $pixel_clock -to $data_pins -max_paths $limit -nworst 1]
+    set data_hold_paths [get_timing_paths -quiet -hold -no_report_unconstrained \
+        -from $pixel_clock -to $data_pins -max_paths $limit -nworst 1]
+    set data_ignored_setup [get_timing_paths -quiet -setup -user_ignored \
+        -from $pixel_clock -to $data_pins -max_paths $limit -nworst 1]
+    set data_ignored_hold [get_timing_paths -quiet -hold -user_ignored \
+        -from $pixel_clock -to $data_pins -max_paths $limit -nworst 1]
+
+    set gain_source_cells [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/src_gain_hold_reg*}]
+    set gain_meta_cells [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/gain_meta_reg*}]
+    if {[llength $gain_source_cells] != 17 || [llength $gain_meta_cells] != 17} {
+        error "Expected 17 source and 17 gain_meta cells for bundled-data timing"
+    }
+    set gain_paths [get_timing_paths -quiet -setup -no_report_unconstrained \
+        -from $gain_source_cells -to $gain_meta_cells -max_paths $limit -nworst 1]
+    set gain_ignored [get_timing_paths -quiet -setup -user_ignored \
+        -from $gain_source_cells -to $gain_meta_cells -max_paths $limit -nworst 1]
+
+    set data_setup_wns -999999.0
+    if {[llength $data_setup_paths] > 0} {
+        set data_setup_wns 1.0e30
+        foreach path $data_setup_paths {
+            set slack [get_property SLACK $path]
+            if {![string is double -strict $slack]} { error "Serializer setup path has nonnumeric slack" }
+            if {$slack < $data_setup_wns} { set data_setup_wns $slack }
+        }
+    }
+    set data_hold_whs -999999.0
+    if {[llength $data_hold_paths] > 0} {
+        set data_hold_whs 1.0e30
+        foreach path $data_hold_paths {
+            set slack [get_property SLACK $path]
+            if {![string is double -strict $slack]} { error "Serializer hold path has nonnumeric slack" }
+            if {$slack < $data_hold_whs} { set data_hold_whs $slack }
+        }
+    }
+
+    set gain_bundle_wns -999999.0
+    set gain_bundle_requirement -1.0
+    if {[llength $gain_paths] > 0} {
+        set gain_bundle_wns 1.0e30
+        foreach path $gain_paths {
+            set slack [get_property SLACK $path]
+            if {![string is double -strict $slack]} { error "Gain bundle path has nonnumeric slack" }
+            if {$slack < $gain_bundle_wns} { set gain_bundle_wns $slack }
+        }
+        set gain_bundle_requirement [get_property REQUIREMENT [lindex $gain_paths 0]]
+    }
+
+    set endpoint_stream [open $endpoint_output_path w]
+    puts $endpoint_stream "kind\tendpoint\tslack_ns"
+    foreach {kind paths} [list setup $data_setup_paths hold $data_hold_paths] {
+        foreach path $paths {
+            set endpoint_pin [get_property ENDPOINT_PIN $path]
+            set endpoint_name [get_property NAME $endpoint_pin]
+            set slack [get_property SLACK $path]
+            puts $endpoint_stream [format "%s\t%s\t%.6f" $kind $endpoint_name $slack]
+        }
+    }
+    close $endpoint_stream
+
     set stream [open $output_path w]
     puts $stream "setup_wns_ns=[format %.6f $setup_wns]"
     puts $stream "setup_tns_ns=[format %.6f $setup_tns]"
@@ -104,6 +196,16 @@ proc qor_write_profile_clock_metrics {profile_clocks output_path} {
     puts $stream "hold_fail_count=$hold_fail_count"
     puts $stream "setup_path_count=[llength $setup_paths]"
     puts $stream "hold_path_count=[llength $hold_paths]"
+    puts $stream "serializer_data_setup_wns_ns=[format %.6f $data_setup_wns]"
+    puts $stream "serializer_data_hold_whs_ns=[format %.6f $data_hold_whs]"
+    puts $stream "serializer_data_setup_path_count=[llength $data_setup_paths]"
+    puts $stream "serializer_data_hold_path_count=[llength $data_hold_paths]"
+    puts $stream "serializer_data_ignored_setup_count=[llength $data_ignored_setup]"
+    puts $stream "serializer_data_ignored_hold_count=[llength $data_ignored_hold]"
+    puts $stream "gain_bundle_path_count=[llength $gain_paths]"
+    puts $stream "gain_bundle_wns_ns=[format %.6f $gain_bundle_wns]"
+    puts $stream "gain_bundle_requirement_ns=[format %.6f $gain_bundle_requirement]"
+    puts $stream "gain_bundle_ignored_count=[llength $gain_ignored]"
     close $stream
 }
 
@@ -159,7 +261,8 @@ proc qor_report_static_profile_scenarios {checkpoint report_root policy_file pyt
         set clock_map [file join $scenario_dir profile_clock_map.tsv]
         set profile_clocks [qor_collect_profile_clocks $clock_map]
         qor_write_profile_clock_metrics $profile_clocks \
-            [file join $scenario_dir profile_timing_metrics.tsv]
+            [file join $scenario_dir profile_timing_metrics.tsv] \
+            [file join $scenario_dir serializer_data_paths.tsv]
         report_timing_summary -delay_type min_max -file [file join $scenario_dir timing_summary.rpt]
         report_methodology -file [file join $scenario_dir methodology.rpt]
         report_cdc -details -file [file join $scenario_dir cdc.rpt]

@@ -47,28 +47,23 @@ class QorGateTests(unittest.TestCase):
         rows.extend(extra_rows or [])
         path.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
-    def write_bus_skew(self, path: Path, endpoints: tuple[int, int] = (5, 5), requirement: float = 5.5) -> None:
-        rows = [
-            "Bus Skew Report Summary",
-            "2. Bus Skew Report Per Constraint",
-            "Id: 1",
-            f"set_bus_skew -from [get_cells u_audio_fifo/rd_gray_reg[0]] "
-            f"-to [get_cells u_audio_fifo/rd_gray_wsync1_reg[0]] {requirement:.3f}",
-            f"Requirement: {requirement:.3f}ns",
-            f"Endpoints: {endpoints[0]}",
+    def write_bus_skew(self, path: Path, endpoints: tuple[int, int, int] = (5, 5, 17), requirement: float = 5.5) -> None:
+        specs = [
+            ("u_audio_fifo/rd_gray_reg[0]", "u_audio_fifo/rd_gray_wsync1_reg[0]"),
+            ("u_audio_fifo/wr_gray_reg[0]", "u_audio_fifo/wr_gray_rsync1_reg[0]"),
+            ("u_audio_gain_cdc/src_gain_hold_reg[0]", "u_audio_gain_cdc/gain_meta_reg[0]"),
         ]
-        if endpoints[0]:
-            rows.extend(["Slack (MET) : 1.250ns (requirement - actual skew)"])
-        rows.extend([
-            "",
-            "Id: 2",
-            f"set_bus_skew -from [get_cells u_audio_fifo/wr_gray_reg[0]] "
-            f"-to [get_cells u_audio_fifo/wr_gray_rsync1_reg[0]] {requirement:.3f}",
-            f"Requirement: {requirement:.3f}ns",
-            f"Endpoints: {endpoints[1]}",
-        ])
-        if endpoints[1]:
-            rows.extend(["Slack (MET) : 1.375ns (requirement - actual skew)"])
+        rows = ["Bus Skew Report Summary", "2. Bus Skew Report Per Constraint"]
+        for index, ((source, destination), endpoint_count) in enumerate(zip(specs, endpoints), start=1):
+            rows.extend([
+                f"Id: {index}",
+                f"set_bus_skew -from [get_cells {source}] -to [get_cells {destination}] {requirement:.3f}",
+                f"Requirement: {requirement:.3f}ns",
+                f"Endpoints: {endpoint_count}",
+            ])
+            if endpoint_count:
+                rows.append("Slack (MET) : 1.250ns (requirement - actual skew)")
+            rows.append("")
         path.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
     def write_utilization(self, path: Path, luts: int, bram: int) -> None:
@@ -156,9 +151,11 @@ class QorGateTests(unittest.TestCase):
             self.write_bus_skew(report)
             passed, details = gate_helper.bus_skew_gate(report, self.policy)
             self.assertTrue(passed)
-            self.assertEqual([check["endpoints"] for check in details["constraints"]], [5, 5])
-            self.assertEqual([check["requirement_ns"] for check in details["constraints"]], [5.5, 5.5])
-            self.write_bus_skew(report, endpoints=(0, 5))
+            self.assertEqual([check["endpoints"] for check in details["constraints"]], [5, 5, 17])
+            self.assertEqual([check["requirement_ns"] for check in details["constraints"]], [5.5, 5.5, 5.5])
+            self.write_bus_skew(report, endpoints=(0, 5, 17))
+            self.assertFalse(gate_helper.bus_skew_gate(report, self.policy)[0])
+            self.write_bus_skew(report, endpoints=(5, 5, 0))
             self.assertFalse(gate_helper.bus_skew_gate(report, self.policy)[0])
             self.write_bus_skew(report, requirement=3.5)
             self.assertFalse(gate_helper.bus_skew_gate(report, self.policy)[0])
@@ -496,9 +493,28 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
             (mode / "profile_timing_metrics.tsv").write_text(
                 "setup_wns_ns=0.600\nsetup_tns_ns=0.000\nsetup_fail_count=0\n"
                 "hold_whs_ns=0.300\nhold_ths_ns=0.000\nhold_fail_count=0\n"
-                "setup_path_count=10\nhold_path_count=10\n",
+                "setup_path_count=10\nhold_path_count=10\n"
+                "serializer_data_setup_wns_ns=0.600\nserializer_data_hold_whs_ns=0.300\n"
+                "serializer_data_setup_path_count=30\nserializer_data_hold_path_count=30\n"
+                "serializer_data_ignored_setup_count=0\nserializer_data_ignored_hold_count=0\n"
+                "gain_bundle_path_count=17\ngain_bundle_wns_ns=2.000\n"
+                "gain_bundle_requirement_ns=12.000\ngain_bundle_ignored_count=0\n",
                 encoding="utf-8",
             )
+            data_endpoints = [
+                f"top/hdmi_tx/u_data{lane}_serdes/serializer_master/D{bit}"
+                for lane in range(3)
+                for bit in range(1, 9)
+            ]
+            data_endpoints.extend(
+                f"top/hdmi_tx/u_data{lane}_serdes/serializer_slave/D{bit}"
+                for lane in range(3)
+                for bit in (3, 4)
+            )
+            path_rows = ["kind\tendpoint\tslack_ns"]
+            path_rows.extend(f"setup\t{endpoint}\t0.600" for endpoint in data_endpoints)
+            path_rows.extend(f"hold\t{endpoint}\t0.300" for endpoint in data_endpoints)
+            (mode / "serializer_data_paths.tsv").write_text("\n".join(path_rows) + "\n", encoding="utf-8")
             self.write_drc(mode / "drc.rpt", timing1=[])
             self.write_methodology(
                 mode / "methodology.rpt",
@@ -603,6 +619,50 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
                 "top/u_audio_fifo/rd_gray_reg[4:0]/C top/u_audio_fifo/rd_gray_wsync1_reg[4:0]/D\n"
                 "1 CDC-4 Critical Multi-bit unknown CDC circuitry 0 Max Delay Datapath Only "
                 "top/u_audio_fifo/wr_gray_reg[4:0]/C top/u_audio_fifo/wr_gray_rsync1_reg[4:0]/D\n"
+            )
+            self.assertFalse(gate_helper._profile_scenarios_gate(reports, self.policy)[0])
+
+    def test_partial_false_path_requires_complete_serializer_data_coverage(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory)
+            self.write_profile_scenarios(reports)
+            interaction = reports / "1080p60" / "clock_interaction.rpt"
+            original = interaction.read_text(encoding="utf-8")
+            self.assertIn("Clean  Timed", original)
+            interaction.write_text(original.replace("Clean  Timed", "Clean  Partial False Path"), encoding="utf-8")
+            self.assertTrue(gate_helper._profile_scenarios_gate(reports, self.policy)[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory)
+            self.write_profile_scenarios(reports)
+            paths = reports / "1080p60" / "serializer_data_paths.tsv"
+            rows = paths.read_text(encoding="utf-8").splitlines()
+            del rows[next(index for index, row in enumerate(rows) if row.startswith("setup\t"))]
+            paths.write_text("\n".join(rows) + "\n", encoding="utf-8")
+            self.assertFalse(gate_helper._profile_scenarios_gate(reports, self.policy)[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory)
+            self.write_profile_scenarios(reports)
+            metrics = reports / "1080p60" / "profile_timing_metrics.tsv"
+            text = metrics.read_text(encoding="utf-8")
+            metrics.write_text(
+                text.replace(
+                    "serializer_data_ignored_setup_count=0",
+                    "serializer_data_ignored_setup_count=1",
+                ),
+                encoding="utf-8",
+            )
+            self.assertFalse(gate_helper._profile_scenarios_gate(reports, self.policy)[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            reports = Path(directory)
+            self.write_profile_scenarios(reports)
+            metrics = reports / "1080p60" / "profile_timing_metrics.tsv"
+            text = metrics.read_text(encoding="utf-8")
+            metrics.write_text(
+                text.replace("gain_bundle_path_count=17", "gain_bundle_path_count=16"),
+                encoding="utf-8",
             )
             self.assertFalse(gate_helper._profile_scenarios_gate(reports, self.policy)[0])
 

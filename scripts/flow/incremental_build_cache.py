@@ -21,7 +21,7 @@ def load_policy(path: Path = DEFAULT_POLICY) -> dict[str, Any]:
     with path.open("rb") as stream:
         policy = tomllib.load(stream)
     required = ("timing", "drc", "hold_fix", "bus_skew", "pulse_width",
-                "profiles", "methodology", "cdc")
+                "profiles", "methodology", "cdc", "bundled_gain")
     missing = [section for section in required if section not in policy]
     if missing:
         raise ValueError(f"QoR policy is missing sections: {', '.join(missing)}")
@@ -40,6 +40,8 @@ def load_policy(path: Path = DEFAULT_POLICY) -> dict[str, Any]:
                 raise ValueError(f"QoR profile {profile.get('id')} is missing {key}")
     if not policy["bus_skew"].get("required_constraints"):
         raise ValueError("QoR policy must name expected bus-skew constraints")
+    if int(policy["bundled_gain"].get("expected_paths", 0)) != 17 or float(policy["bundled_gain"].get("max_delay_ns", 0.0)) <= 0:
+        raise ValueError("QoR policy must define the 17-bit bundled gain path budget")
     return policy
 
 
@@ -557,6 +559,78 @@ def combined_cdc_gate(path: Path, policy: dict[str, Any] | None = None) -> tuple
     }
 
 
+def _expected_serializer_data_endpoints() -> set[str]:
+    endpoints = {
+        f"u_data{lane}_serdes/serializer_master/D{bit}"
+        for lane in range(3)
+        for bit in range(1, 9)
+    }
+    endpoints.update(
+        f"u_data{lane}_serdes/serializer_slave/D{bit}"
+        for lane in range(3)
+        for bit in (3, 4)
+    )
+    return endpoints
+
+
+def _serializer_data_path_evidence(path: Path) -> tuple[bool, dict[str, Any]]:
+    expected = _expected_serializer_data_endpoints()
+    endpoints: dict[str, dict[str, float]] = {"setup": {}, "hold": {}}
+    malformed: list[str] = []
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    if not lines or lines[0] != "kind\tendpoint\tslack_ns":
+        malformed.append("missing or invalid TSV header")
+    for line_number, line in enumerate(lines[1:], start=2):
+        if not line:
+            continue
+        fields = line.split("\t")
+        if len(fields) != 3 or fields[0] not in endpoints:
+            malformed.append(f"invalid row {line_number}")
+            continue
+        kind, endpoint, raw_slack = fields
+        suffix = next(
+            (item for item in expected if endpoint == item or endpoint.endswith("/" + item)),
+            None,
+        )
+        if suffix is None:
+            malformed.append(f"unexpected endpoint {endpoint}")
+            continue
+        try:
+            slack = float(raw_slack)
+        except ValueError:
+            malformed.append(f"nonnumeric slack at {endpoint}")
+            continue
+        if not math.isfinite(slack):
+            malformed.append(f"nonfinite slack at {endpoint}")
+            continue
+        if suffix in endpoints[kind]:
+            malformed.append(f"duplicate {kind} endpoint {endpoint}")
+            continue
+        endpoints[kind][suffix] = slack
+    setup_set = set(endpoints["setup"])
+    hold_set = set(endpoints["hold"])
+    details = {
+        "expected_endpoint_count": len(expected),
+        "setup_path_count": len(endpoints["setup"]),
+        "hold_path_count": len(endpoints["hold"]),
+        "setup_missing": sorted(expected - setup_set),
+        "setup_extra": sorted(setup_set - expected),
+        "hold_missing": sorted(expected - hold_set),
+        "hold_extra": sorted(hold_set - expected),
+        "setup_wns_ns": min(endpoints["setup"].values()) if endpoints["setup"] else -999999.0,
+        "hold_whs_ns": min(endpoints["hold"].values()) if endpoints["hold"] else -999999.0,
+        "malformed_rows": malformed,
+    }
+    passed = (
+        len(expected) == 30
+        and setup_set == expected
+        and hold_set == expected
+        and not malformed
+    )
+    details["passed"] = passed
+    return passed, details
+
+
 def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bool, dict[str, Any]]:
     results: dict[str, Any] = {}
     passed = True
@@ -574,6 +648,7 @@ def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bo
             "bus_skew": mode_dir / "bus_skew.rpt",
             "clocks": mode_dir / "clocks.rpt",
             "clock_interaction": mode_dir / "clock_interaction.rpt",
+            "serializer_paths": mode_dir / "serializer_data_paths.tsv",
         }
         missing = [str(path) for path in required.values() if not path.is_file()]
         if missing:
@@ -620,6 +695,11 @@ def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bo
             "setup_wns_ns", "setup_tns_ns", "setup_fail_count",
             "hold_whs_ns", "hold_ths_ns", "hold_fail_count",
             "setup_path_count", "hold_path_count",
+            "serializer_data_setup_wns_ns", "serializer_data_hold_whs_ns",
+            "serializer_data_setup_path_count", "serializer_data_hold_path_count",
+            "serializer_data_ignored_setup_count", "serializer_data_ignored_hold_count",
+            "gain_bundle_path_count", "gain_bundle_wns_ns",
+            "gain_bundle_requirement_ns", "gain_bundle_ignored_count",
         )
         missing_metrics = [key for key in metric_keys if key not in metric_values]
         if missing_metrics:
@@ -631,6 +711,44 @@ def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bo
             "ths_ns": float(metric_values["hold_ths_ns"]),
         }
         thresholds = policy["timing"]
+        serializer_evidence_ok, serializer_evidence = _serializer_data_path_evidence(
+            required["serializer_paths"]
+        )
+        serializer_setup_wns = float(metric_values["serializer_data_setup_wns_ns"])
+        serializer_hold_whs = float(metric_values["serializer_data_hold_whs_ns"])
+        serializer_counts_ok = (
+            int(metric_values["serializer_data_setup_path_count"]) == serializer_evidence["setup_path_count"]
+            and int(metric_values["serializer_data_hold_path_count"]) == serializer_evidence["hold_path_count"]
+            and serializer_evidence["setup_path_count"] == serializer_evidence["expected_endpoint_count"]
+            and serializer_evidence["hold_path_count"] == serializer_evidence["expected_endpoint_count"]
+        )
+        serializer_metrics_match = (
+            abs(serializer_setup_wns - float(serializer_evidence["setup_wns_ns"])) <= 0.001
+            and abs(serializer_hold_whs - float(serializer_evidence["hold_whs_ns"])) <= 0.001
+        )
+        serializer_ignored_ok = (
+            int(metric_values["serializer_data_ignored_setup_count"]) == 0
+            and int(metric_values["serializer_data_ignored_hold_count"]) == 0
+        )
+        serializer_data_timing_ok = (
+            serializer_evidence_ok
+            and serializer_counts_ok
+            and serializer_metrics_match
+            and serializer_ignored_ok
+            and serializer_setup_wns >= float(thresholds["setup_wns_min_ns"])
+            and serializer_hold_whs >= float(thresholds["hold_whs_min_ns"])
+        )
+        gain_bundle_policy = policy["bundled_gain"]
+        gain_bundle_path_count = int(metric_values["gain_bundle_path_count"])
+        gain_bundle_wns = float(metric_values["gain_bundle_wns_ns"])
+        gain_bundle_requirement = float(metric_values["gain_bundle_requirement_ns"])
+        gain_bundle_ignored = int(metric_values["gain_bundle_ignored_count"])
+        gain_bundle_timing_ok = (
+            gain_bundle_path_count == int(gain_bundle_policy["expected_paths"])
+            and gain_bundle_ignored == 0
+            and gain_bundle_wns >= float(gain_bundle_policy["minimum_slack_ns"])
+            and abs(gain_bundle_requirement - float(gain_bundle_policy["max_delay_ns"])) <= 0.001
+        )
         timing_ok = (
             timing["wns_ns"] >= float(thresholds["setup_wns_min_ns"])
             and timing["whs_ns"] >= float(thresholds["hold_whs_min_ns"])
@@ -703,11 +821,20 @@ def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bo
         # it from this fabric path table. It is checked in report_clocks.
         pixel, serdes = (re.escape(clock_map.get(f"{suffix}_clock_name", ""))
                          for suffix in ("pixel", "serdes"))
-        interaction_ok = clock_map_ok and re.search(
-            rf"(?m)^\s*{pixel}[ \t]+{serdes}[ \t]+[^\n]*\bClean[ \t]+Timed[ \t]*$",
+        interaction_match = re.search(
+            rf"(?m)^\s*{pixel}[ \t]+{serdes}[ \t]+[^\n]*\bClean[ \t]+(Timed|Partial[ \t]+False[ \t]+Path)[ \t]*$",
             interaction_text,
-        ) is not None
-        mode_ok = config_ok and timing_ok and drc_ok and method_ok and cdc_ok and bus_ok and clock_map_ok and clocks_ok and interaction_ok
+        )
+        interaction_constraint = (
+            re.sub(r"[ \t]+", " ", interaction_match.group(1))
+            if interaction_match is not None else None
+        )
+        interaction_ok = (
+            clock_map_ok
+            and interaction_match is not None
+            and serializer_data_timing_ok
+        )
+        mode_ok = config_ok and timing_ok and serializer_data_timing_ok and gain_bundle_timing_ok and drc_ok and method_ok and cdc_ok and bus_ok and clock_map_ok and clocks_ok and interaction_ok
         results[name] = {
             "configuration": config_values,
             "configuration_passed": config_ok,
@@ -715,6 +842,16 @@ def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bo
             "clock_map_passed": clock_map_ok,
             "timing": timing,
             "timing_passed": timing_ok,
+            "serializer_data_paths": serializer_evidence,
+            "serializer_data_setup_wns_ns": serializer_setup_wns,
+            "serializer_data_hold_whs_ns": serializer_hold_whs,
+            "serializer_data_timing_passed": serializer_data_timing_ok,
+            "gain_bundle_path_count": gain_bundle_path_count,
+            "gain_bundle_wns_ns": gain_bundle_wns,
+            "gain_bundle_requirement_ns": gain_bundle_requirement,
+            "gain_bundle_ignored_count": gain_bundle_ignored,
+            "gain_bundle_timing_passed": gain_bundle_timing_ok,
+            "clock_interaction_constraint": interaction_constraint,
             "drc": drc_details,
             "methodology_zero_rules": method_details,
             "methodology_passed": method_ok,
