@@ -2,6 +2,7 @@
 // 固定640x480时序的水平消隐调度器，活动区和垂直消隐区逐行执行。
 module hdmi_line_slot_scheduler #(
   parameter integer VIDEO_LOOKAHEAD_CYCLES = 10,
+  parameter bit SPREAD_PACKET_SLOTS = 1'b1,
   parameter integer H_COUNT_WIDTH = 32
 ) (
   input  logic        pixel_clk,
@@ -46,17 +47,20 @@ module hdmi_line_slot_scheduler #(
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_TWENTY_ONE = H_COUNT_WIDTH'(21);
   localparam logic [H_COUNT_WIDTH-1:0] H_COUNT_PHASE_START_OFFSET =
       H_COUNT_WIDTH'(CONTROL_BEFORE_ISLAND - 1);
-  localparam logic [6:0] PHASE_LAST = 7'd99;
-  localparam logic [6:0] FIRST_ISLAND_LAST = 7'd43;
-  localparam logic [6:0] SECOND_ISLAND_START = 7'd56;
-  localparam logic [6:0] SECOND_PREPARE_START = 7'd44;
-  localparam logic [6:0] SECOND_PREPARE_LAST = 7'd54;
+  localparam logic [8:0] FIRST_ISLAND_LAST = 9'd43;
   logic [H_COUNT_WIDTH-1:0] prepare_x;
   logic [H_COUNT_WIDTH-1:0] prepare_x_previous;
   logic line_prepare_q;
   logic timing_locked;
   logic [H_COUNT_WIDTH-1:0] x_count;
   logic [H_COUNT_WIDTH-1:0] phase_start_x;
+  logic [8:0] second_island_start_count;
+  logic [8:0] second_prepare_start_count;
+  logic [8:0] second_prepare_last_count;
+  logic [8:0] third_island_start_count;
+  logic [8:0] third_prepare_start_count;
+  logic [8:0] third_prepare_last_count;
+  logic [8:0] phase_last_count;
   logic [H_COUNT_WIDTH-1:0] profile_h_total_q;
   logic [H_COUNT_WIDTH-1:0] profile_h_total_last_q;
   logic [H_COUNT_WIDTH-1:0] profile_h_active_size_q;
@@ -65,14 +69,19 @@ module hdmi_line_slot_scheduler #(
   logic profile_geometry_changed;
   logic line_wrap;
   logic phase_active;
-  logic [6:0] phase_count;
+  logic [8:0] phase_count;
+  logic packet_start_phase_q;
   logic lookahead_de_q;
   logic [3:0] video_preamble_count;
   logic island_available;
   logic first_island_committed;
   logic second_island_committed;
+  logic third_island_committed;
   logic first_island_active;
   logic second_island_active;
+  logic third_island_active;
+  logic [9:0] lines_since_ecp;
+  logic skip_second_slot_line;
   logic hsync_active;
   logic hsync_active_q;
   logic hsync_active_rise;
@@ -98,6 +107,13 @@ module hdmi_line_slot_scheduler #(
       profile_h_sync_start_q <= '0;
       profile_hsync_active_level_q <= 1'b0;
       phase_start_x <= '0;
+      second_island_start_count <= 9'd0;
+      second_prepare_start_count <= 9'd0;
+      second_prepare_last_count <= 9'd0;
+      third_island_start_count <= 9'd0;
+      third_prepare_start_count <= 9'd0;
+      third_prepare_last_count <= 9'd0;
+      phase_last_count <= 9'd0;
     end else begin
       profile_h_total_q <= h_total;
       profile_h_active_size_q <= h_active_size;
@@ -105,7 +121,42 @@ module hdmi_line_slot_scheduler #(
       profile_hsync_active_level_q <= hsync_active_level;
       if (profile_geometry_changed) begin
         profile_h_total_last_q <= (h_total == '0) ? '0 : h_total - H_COUNT_ONE;
-        phase_start_x <= h_sync_start + H_COUNT_PHASE_START_OFFSET;
+        if (SPREAD_PACKET_SLOTS &&
+            (h_total >= h_active_size + H_COUNT_WIDTH'(160))) begin
+          // Three 44-TPIXEL islands fit in VGA blanking. At VIC 1 the first
+          // preamble starts six TPIXEL after active video, islands are 48
+          // TPIXEL apart, and the last island leaves six Control characters
+          // before the next eight-character video preamble. Wider porches add
+          // more space between slots. H/V continue through Channel 0.
+          phase_start_x <= h_active_size + H_COUNT_WIDTH'(6);
+          third_island_start_count <=
+              9'(h_total - h_active_size - H_COUNT_WIDTH'(64));
+          second_island_start_count <=
+              9'((h_total - h_active_size - H_COUNT_WIDTH'(64)) / H_COUNT_WIDTH'(2));
+          // Store the cycle immediately before the true prepare-window start.
+          // The registered window can then assert on the same phase_count as
+          // the original combinational range decode.
+          second_prepare_start_count <=
+              9'((h_total - h_active_size - H_COUNT_WIDTH'(64)) / H_COUNT_WIDTH'(2) - 9'd13);
+          second_prepare_last_count <=
+              9'((h_total - h_active_size - H_COUNT_WIDTH'(64)) / H_COUNT_WIDTH'(2) - 9'd2);
+          third_prepare_start_count <=
+              9'(h_total - h_active_size - H_COUNT_WIDTH'(77));
+          third_prepare_last_count <=
+              9'(h_total - h_active_size - H_COUNT_WIDTH'(66));
+          phase_last_count <=
+              9'(h_total - h_active_size - H_COUNT_WIDTH'(21));
+        end else begin
+          // Compatibility placement used by the previous scheduler.
+          phase_start_x <= h_sync_start + H_COUNT_PHASE_START_OFFSET;
+          second_island_start_count <= 9'd56;
+          second_prepare_start_count <= 9'd43;
+          second_prepare_last_count <= 9'd54;
+          third_island_start_count <= 9'd511;
+          third_prepare_start_count <= 9'd510;
+          third_prepare_last_count <= 9'd511;
+          phase_last_count <= 9'd99;
+        end
       end
     end
   end
@@ -151,18 +202,81 @@ module hdmi_line_slot_scheduler #(
     end
   end
   assign line_prepare = line_prepare_q;
-  assign packet_prepare_second_window = phase_active &&
-      (phase_count >= SECOND_PREPARE_START) &&
-      (phase_count <= SECOND_PREPARE_LAST);
+  // Omit the middle slot on one line every 1000 lines. This leaves an
+  // Extended Control Period (>32 TPIXEL) at least every 31.8 ms in the
+  // slowest supported mode, within HDMI's 50 ms maximum.
+  always_ff @(posedge pixel_clk or negedge aresetn) begin
+    if (!aresetn || !SPREAD_PACKET_SLOTS ||
+        profile_geometry_changed || !hdmi_mode_active) begin
+      lines_since_ecp <= 10'd0;
+      skip_second_slot_line <= 1'b0;
+    end else if (line_prepare) begin
+      if (lines_since_ecp == 10'd999) begin
+        lines_since_ecp <= 10'd0;
+        skip_second_slot_line <= 1'b1;
+      end else begin
+        lines_since_ecp <= lines_since_ecp + 1'b1;
+        skip_second_slot_line <= 1'b0;
+      end
+    end
+  end
+
+  // Register the second/third packet preparation windows from their prior
+  // count boundaries. The output stays cycle-aligned with the original range
+  // decode but no longer feeds the packet data snapshot through a wide
+  // phase_count comparator in the same cycle.
+  always_ff @(posedge pixel_clk or negedge aresetn) begin
+    if (!aresetn) begin
+      packet_prepare_second_window <= 1'b0;
+    end else if (profile_geometry_changed || line_wrap || (h_total == '0) ||
+                 (hsync_active_rise && !phase_active) || !phase_active ||
+                 (phase_count == phase_last_count)) begin
+      packet_prepare_second_window <= 1'b0;
+    end else if ((!skip_second_slot_line &&
+                  (phase_count == second_prepare_start_count)) ||
+                 (phase_count == third_prepare_start_count)) begin
+      packet_prepare_second_window <= 1'b1;
+    end else if ((!skip_second_slot_line &&
+                  (phase_count == second_prepare_last_count)) ||
+                 (phase_count == third_prepare_last_count)) begin
+      packet_prepare_second_window <= 1'b0;
+    end
+  end
+
+  // Packet payload begins nine TPIXEL after each island start. Decode the
+  // preceding count into a local pulse so the packet assembler's start input
+  // does not traverse the wide phase and slot-commit selection cone.
+  always_ff @(posedge pixel_clk or negedge aresetn) begin
+    if (!aresetn) begin
+      packet_start_phase_q <= 1'b0;
+    end else if (profile_geometry_changed || line_wrap || (h_total == '0) ||
+                 (hsync_active_rise && !phase_active) || !phase_active ||
+                 (phase_count == phase_last_count)) begin
+      packet_start_phase_q <= 1'b0;
+    end else begin
+      packet_start_phase_q <= (phase_count == 9'd8) ||
+          (!skip_second_slot_line &&
+           (phase_count == second_island_start_count + 9'd8)) ||
+          ((third_island_start_count != 9'd511) &&
+           (phase_count == third_island_start_count + 9'd8));
+    end
+  end
+
   assign packet_island_committed = first_island_committed ||
       second_island_committed ||
-      (phase_active && ((phase_count == 7'd0) ||
-                        (phase_count == SECOND_ISLAND_START)) &&
+      third_island_committed ||
+      (phase_active && ((phase_count == 9'd0) ||
+                        (!skip_second_slot_line &&
+                         (phase_count == second_island_start_count)) ||
+                        (phase_count == third_island_start_count)) &&
        hdmi_mode_active && !packet_cancel && (packet_loaded || packet_offer));
   assign first_island_active = first_island_committed ||
-      (phase_active && (phase_count == 7'd0) && island_available);
+      (phase_active && (phase_count == 9'd0) && island_available);
   assign second_island_active = second_island_committed ||
-      (phase_active && (phase_count == SECOND_ISLAND_START) && island_available);
+      (phase_active && !skip_second_slot_line &&
+       (phase_count == second_island_start_count) && island_available);
+  assign third_island_active = third_island_committed ||
+      (phase_active && (phase_count == third_island_start_count) && island_available);
 
   // HSync每行同步一次计数器；同一行既能处理活动区，也能处理VBlank。
   always_ff @(posedge pixel_clk or negedge aresetn) begin
@@ -206,24 +320,24 @@ module hdmi_line_slot_scheduler #(
     end
   end
 
-  // The 44-cycle phase window runs from the line coordinate alone. Packet
+  // The phase window runs from the line coordinate alone. Packet
   // availability and cancellation gate symbol emission, never phase timing.
   always_ff @(posedge pixel_clk or negedge aresetn) begin
     if (!aresetn) begin
       phase_active <= 1'b0;
-      phase_count <= 7'd0;
-    end else if (profile_geometry_changed || line_wrap ||
-                 hsync_active_rise || (h_total == '0)) begin
+      phase_count <= 9'd0;
+    end else if (profile_geometry_changed || line_wrap || (h_total == '0) ||
+                 (hsync_active_rise && !phase_active)) begin
       phase_active <= 1'b0;
-      phase_count <= 7'd0;
+      phase_count <= 9'd0;
     end else if (!phase_active) begin
       if (timing_locked && (x_count == phase_start_x)) begin
         phase_active <= 1'b1;
-        phase_count <= 7'd0;
+        phase_count <= 9'd0;
       end
-    end else if (phase_count == PHASE_LAST) begin
+    end else if (phase_count == phase_last_count) begin
       phase_active <= 1'b0;
-      phase_count <= 7'd0;
+      phase_count <= 9'd0;
     end else begin
       phase_count <= phase_count + 1'b1;
     end
@@ -235,10 +349,12 @@ module hdmi_line_slot_scheduler #(
     if (!aresetn) begin
       first_island_committed <= 1'b0;
       second_island_committed <= 1'b0;
+      third_island_committed <= 1'b0;
     end else if (profile_geometry_changed || line_wrap ||
-                 hsync_active_rise || (h_total == '0)) begin
+                 (hsync_active_rise && !phase_active) || (h_total == '0)) begin
       first_island_committed <= 1'b0;
       second_island_committed <= 1'b0;
+      third_island_committed <= 1'b0;
     end else begin
       if (phase_active && (phase_count == 7'd0))
         first_island_committed <= hdmi_mode_active && !packet_cancel &&
@@ -246,17 +362,28 @@ module hdmi_line_slot_scheduler #(
       else if (phase_active && (phase_count == FIRST_ISLAND_LAST))
         first_island_committed <= 1'b0;
 
-      if (phase_active && (phase_count == SECOND_ISLAND_START))
+      if (phase_active && !skip_second_slot_line &&
+          (phase_count == second_island_start_count))
         second_island_committed <= hdmi_mode_active && !packet_cancel &&
                                    (packet_loaded || packet_offer);
-      else if (phase_active && (phase_count == PHASE_LAST))
+      else if (phase_active &&
+               (phase_count == second_island_start_count + 9'd43))
         second_island_committed <= 1'b0;
+
+      if (phase_active && (phase_count == third_island_start_count))
+        third_island_committed <= hdmi_mode_active && !packet_cancel &&
+                                  (packet_loaded || packet_offer);
+      else if (phase_active && (phase_count == phase_last_count))
+        third_island_committed <= 1'b0;
     end
   end
 
   always_comb begin
     symbol_mode = MODE_CONTROL;
-    packet_start = 1'b0;
+    packet_start = packet_start_phase_q && packet_loaded &&
+                   packet_island_committed && hdmi_mode_active &&
+                   timing_locked && phase_active && !video_de_delayed &&
+                   (video_preamble_count == 4'd0);
 
     if (!hdmi_mode_active) begin
       // DVI 1.0 compatibility: active video and control periods only.
@@ -282,23 +409,28 @@ module hdmi_line_slot_scheduler #(
           else
             symbol_mode = MODE_DATA_PAYLOAD;
 
-          if ((phase_count == 7'd9) && packet_loaded &&
-              (!packet_cancel || first_island_committed))
-            packet_start = 1'b1;
-        end else if ((phase_count >= SECOND_ISLAND_START) &&
+        end else if ((phase_count >= second_island_start_count) &&
                      second_island_active) begin
-          if (phase_count < SECOND_ISLAND_START + PREAMBLE_CYCLES)
+          if (phase_count < second_island_start_count + 9'(PREAMBLE_CYCLES))
             symbol_mode = MODE_DATA_PREAMBLE;
-          else if (phase_count < SECOND_ISLAND_START + PREAMBLE_CYCLES + GUARD_CYCLES ||
-                   phase_count >= SECOND_ISLAND_START + PREAMBLE_CYCLES +
-                                  GUARD_CYCLES + PACKET_CYCLES)
+          else if (phase_count < second_island_start_count + 9'(PREAMBLE_CYCLES + GUARD_CYCLES) ||
+                   phase_count >= second_island_start_count + 9'(PREAMBLE_CYCLES +
+                                  GUARD_CYCLES + PACKET_CYCLES))
             symbol_mode = MODE_DATA_GUARD;
           else
             symbol_mode = MODE_DATA_PAYLOAD;
 
-          if ((phase_count == SECOND_ISLAND_START + 7'd9) &&
-              packet_loaded && (!packet_cancel || second_island_committed))
-            packet_start = 1'b1;
+        end else if ((phase_count >= third_island_start_count) &&
+                     third_island_active) begin
+          if (phase_count < third_island_start_count + 9'(PREAMBLE_CYCLES))
+            symbol_mode = MODE_DATA_PREAMBLE;
+          else if (phase_count < third_island_start_count + 9'(PREAMBLE_CYCLES + GUARD_CYCLES) ||
+                   phase_count >= third_island_start_count + 9'(PREAMBLE_CYCLES +
+                                  GUARD_CYCLES + PACKET_CYCLES))
+            symbol_mode = MODE_DATA_GUARD;
+          else
+            symbol_mode = MODE_DATA_PAYLOAD;
+
         end
       end
     end

@@ -2,6 +2,7 @@
 // 7系列HDMI发射低层：SystemVerilog TMDS 编码/串行化，并由本模块生成音频包。
 module embedded_video_ip_7series_tx #(
   parameter bit ENABLE_HDMI_AUDIO = 1'b1,
+  parameter bit USE_PACKET_PHASE_CREDIT = 1'b1,
   parameter integer PIXEL_CLOCK_HZ = 25_178_571,
   parameter integer AUDIO_SAMPLE_RATE_HZ = 48_000,
   parameter integer USE_RUNTIME_VIDEO_PROFILE = 0,
@@ -13,6 +14,8 @@ module embedded_video_ip_7series_tx #(
   parameter integer H_SYNC_START = 656,
   parameter bit HSYNC_ACTIVE_LEVEL = 1'b1,
   parameter integer ACR_N =
+      (AUDIO_SAMPLE_RATE_HZ == 32_000) ? 4_096 :
+      (AUDIO_SAMPLE_RATE_HZ == 44_100) ? 6_272 :
       (AUDIO_SAMPLE_RATE_HZ == 96_000) ? 12_288 :
       (AUDIO_SAMPLE_RATE_HZ == 192_000) ? 24_576 : 6_144,
   parameter integer OUTPUT_COLOR_MODE = 0, // 0=RGB, 1=YCbCr 4:4:4
@@ -53,7 +56,6 @@ module embedded_video_ip_7series_tx #(
   logic pixel_aresetn, audio_pcm_aresetn;
   logic [2:0] tmds_release_pipe;
   logic tmds_serializer_aresetn;
-  logic [23:0] rgb_pipe [0:VIDEO_LOOKAHEAD_CYCLES];
   logic de_pipe [0:VIDEO_LOOKAHEAD_CYCLES];
   logic hsync_pipe [0:VIDEO_LOOKAHEAD_CYCLES];
   logic vsync_pipe [0:VIDEO_LOOKAHEAD_CYCLES];
@@ -64,18 +66,14 @@ module embedded_video_ip_7series_tx #(
   logic packet_prepare_second_window, packet_island_committed;
   logic packet_cancel_assembler, packet_cancel_link_assembler;
   logic packet_valid, packet_ready, packet_loaded, packet_active, packet_done;
+  logic packet_is_avi_offer;
   logic packet_loaded_avi;
   logic packet_cancel_link;
   logic packet_cancel_sched;
   logic [23:0] packet_header;
   logic [55:0] packet_sub0, packet_sub1, packet_sub2, packet_sub3;
-  logic [23:0] assembler_packet_header;
-  logic [55:0] assembler_packet_sub0, assembler_packet_sub1;
-  logic [55:0] assembler_packet_sub2, assembler_packet_sub3;
-  logic [23:0] color_avi_header;
-  logic [55:0] color_avi_subpacket [0:3];
   logic [31:0] active_pixel_clock_hz;
-  (* ASYNC_REG = "TRUE" *) logic [1:0] mode_profile_meta, mode_profile_sync;
+  logic [1:0] mode_profile_meta, mode_profile_sync;
   logic [31:0] active_h_total, active_h_active_size, active_h_sync_start;
   logic active_hsync_active_level;
   logic [7:0] active_video_vic;
@@ -83,7 +81,6 @@ module embedded_video_ip_7series_tx #(
   logic [8:0] packet_data;
   logic [9:0] video_lane0, video_lane1, video_lane2;
   logic [9:0] tmds_lane0, tmds_lane1, tmds_lane2;
-  logic [23:0] ycbcr_pixel_rbg;
   logic [23:0] encoder_pixel_rbg;
   logic underflow_pixel, overflow_audio;
   integer pipe_index;
@@ -189,17 +186,21 @@ module embedded_video_ip_7series_tx #(
       end
     end
   endgenerate
-  hdmi_rgb_to_ycbcr444 #(
-    .COLORIMETRY(COLORIMETRY), .YCC_RANGE(YCC_RANGE)
-  ) u_rgb_to_ycbcr444 (
-    .rgb_rbg(rgb_pipe[VIDEO_LOOKAHEAD_CYCLES]), .ycbcr_rbg(ycbcr_pixel_rbg)
-  );
-
   generate
     if ((OUTPUT_COLOR_DEPTH == 8) && (OUTPUT_COLOR_MODE == 0)) begin : g_rgb_8bit
-      assign encoder_pixel_rbg = rgb_pipe[VIDEO_LOOKAHEAD_CYCLES];
+      hdmi_rgb_quantization_pipeline #(.LATENCY(VIDEO_LOOKAHEAD_CYCLES)) u_color_pipeline (
+        .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
+        .video_vic(active_video_vic), .rgb_full_rbg(video_rgb),
+        .rgb_default_rbg(encoder_pixel_rbg)
+      );
     end else if ((OUTPUT_COLOR_DEPTH == 8) && (OUTPUT_COLOR_MODE == 1)) begin : g_ycbcr444_8bit
-      assign encoder_pixel_rbg = ycbcr_pixel_rbg;
+      hdmi_rgb_to_ycbcr444_pipeline #(
+        .COLORIMETRY(COLORIMETRY), .YCC_RANGE(YCC_RANGE),
+        .LATENCY(VIDEO_LOOKAHEAD_CYCLES)
+      ) u_color_pipeline (
+        .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
+        .rgb_rbg(video_rgb), .ycbcr_rbg(encoder_pixel_rbg)
+      );
     end else begin : g_unsupported_color_profile
       // Fail closed in hardware and stop simulation: 10-bit Deep Color needs
       // HDMI pixel-group packing and a 1.25x TMDS clock profile that this TX
@@ -209,46 +210,19 @@ module embedded_video_ip_7series_tx #(
     end
   endgenerate
 
-  hdmi_avi_infoframe #(
-    .COLOR_MODE(OUTPUT_COLOR_MODE), .COLORIMETRY(COLORIMETRY), .YCC_RANGE(YCC_RANGE)
-  ) u_color_avi_infoframe (
-    .video_vic(active_video_vic), .header(color_avi_header), .subpacket(color_avi_subpacket)
-  );
-
-  // Replace only the AVI payload from the packet source. Audio packets and
-  // their scheduling remain unchanged; the InfoFrame now matches the selected
-  // pixel encoding and quantization range.
-  always_comb begin
-    assembler_packet_header = packet_header;
-    assembler_packet_sub0 = packet_sub0;
-    assembler_packet_sub1 = packet_sub1;
-    assembler_packet_sub2 = packet_sub2;
-    assembler_packet_sub3 = packet_sub3;
-    if (packet_header[7:0] == 8'h82) begin
-      assembler_packet_header = color_avi_header;
-      assembler_packet_sub0 = color_avi_subpacket[0];
-      assembler_packet_sub1 = color_avi_subpacket[1];
-      assembler_packet_sub2 = color_avi_subpacket[2];
-      assembler_packet_sub3 = color_avi_subpacket[3];
-    end
-  end
-
   // 延迟视频输入10个像素时钟，为首个有效像素前插入8拍前导和2拍保护带。
   always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
     if (!pixel_aresetn) begin
       for (pipe_index = 0; pipe_index < VIDEO_PIPE_STAGES; pipe_index = pipe_index + 1) begin
-        rgb_pipe[pipe_index] <= 24'd0;
         de_pipe[pipe_index] <= 1'b0;
         hsync_pipe[pipe_index] <= 1'b0;
         vsync_pipe[pipe_index] <= 1'b0;
       end
     end else begin
-      rgb_pipe[0] <= video_rgb;
       de_pipe[0] <= video_de;
       hsync_pipe[0] <= hsync;
       vsync_pipe[0] <= vsync;
       for (pipe_index = 1; pipe_index < VIDEO_PIPE_STAGES; pipe_index = pipe_index + 1) begin
-        rgb_pipe[pipe_index] <= rgb_pipe[pipe_index-1];
         de_pipe[pipe_index] <= de_pipe[pipe_index-1];
         hsync_pipe[pipe_index] <= hsync_pipe[pipe_index-1];
         vsync_pipe[pipe_index] <= vsync_pipe[pipe_index-1];
@@ -259,10 +233,14 @@ module embedded_video_ip_7series_tx #(
   hdmi_pcm_packet_source #(
     .ENABLE_HDMI_AUDIO(ENABLE_HDMI_AUDIO),
     .AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ),
+    .USE_PACKET_PHASE_CREDIT(USE_PACKET_PHASE_CREDIT),
     .ACR_N(ACR_N),
     .USE_VIDEO_PROFILE_CLOCKS(USE_RUNTIME_VIDEO_PROFILE != 0),
     .VGA_PROFILE_CLOCK_HZ(VGA_PROFILE_CLOCK_HZ),
-    .HD_PROFILE_CLOCK_HZ(HD_PROFILE_CLOCK_HZ)
+    .HD_PROFILE_CLOCK_HZ(HD_PROFILE_CLOCK_HZ),
+    .AVI_COLOR_MODE(OUTPUT_COLOR_MODE),
+    .AVI_COLORIMETRY(COLORIMETRY),
+    .AVI_YCC_RANGE(YCC_RANGE)
   ) u_audio_packet_source (
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk),
     .pixel_clock_hz(active_pixel_clock_hz), .h_total(active_h_total), .video_vic(active_video_vic),
@@ -270,12 +248,14 @@ module embedded_video_ip_7series_tx #(
     .hdmi_mode_active(hdmi_mode_active), .vsync(vsync_pipe[VIDEO_LOOKAHEAD_CYCLES]),
     .line_prepare(line_prepare),
     .second_slot_window(packet_prepare_second_window),
+    .packet_island_committed(packet_island_committed),
     .packet_active(packet_active),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid),
     .audio_pcm_tready(audio_pcm_tready),
     .hdmi_audio_enable(hdmi_audio_enable),
     .audio_mute(audio_mute), .audio_gain_q15(audio_gain_q15),
-    .packet_ready(packet_ready), .packet_valid(packet_valid), .packet_cancel(packet_cancel),
+    .packet_ready(packet_ready), .packet_valid(packet_valid),
+    .packet_is_avi_offer(packet_is_avi_offer), .packet_cancel(packet_cancel),
     .packet_cancel_link(packet_cancel_link), .packet_header(packet_header), .packet_sub0(packet_sub0), .packet_sub1(packet_sub1),
     .packet_sub2(packet_sub2), .packet_sub3(packet_sub3),
     .audio_underflow_event(underflow_pixel), .audio_overflow_event(overflow_audio)
@@ -288,9 +268,9 @@ module embedded_video_ip_7series_tx #(
     .packet_cancel_link(packet_cancel_link_assembler),
     .packet_start(packet_start), .packet_loaded(packet_loaded),
     .packet_loaded_avi(packet_loaded_avi),
-    .packet_header(assembler_packet_header), .packet_sub0(assembler_packet_sub0),
-    .packet_sub1(assembler_packet_sub1), .packet_sub2(assembler_packet_sub2),
-    .packet_sub3(assembler_packet_sub3),
+    .packet_header(packet_header), .packet_sub0(packet_sub0),
+    .packet_sub1(packet_sub1), .packet_sub2(packet_sub2),
+    .packet_sub3(packet_sub3),
     .packet_active(packet_active), .packet_data(packet_data), .packet_done(packet_done)
   );
 
@@ -318,9 +298,7 @@ module embedded_video_ip_7series_tx #(
   // Audio disable may cancel a not-yet-started audio packet. Preserve an AVI
   // InfoFrame so its data island retains legal HDMI framing.
   assign packet_cancel_sched = packet_cancel_link |
-                               (packet_cancel &&
-                                !(packet_loaded_avi ||
-                                  (packet_valid && packet_header[7:0] == 8'h82)));
+                               (packet_cancel && !(packet_loaded_avi || packet_is_avi_offer));
   assign packet_cancel_assembler = packet_cancel && !packet_island_committed;
   assign packet_cancel_link_assembler = packet_cancel_link && !packet_island_committed;
 
@@ -344,18 +322,37 @@ module embedded_video_ip_7series_tx #(
   );
 
   logic [29:0] phy_symbols;
-  logic [15:0] phy_release_pipe;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic [15:0] phy_release_pipe;
+  wire [2:0] phy_reset_release_delay;
   always_ff @(posedge pixel_clk or negedge tmds_serializer_aresetn) begin
     if (!tmds_serializer_aresetn) begin
       phy_symbols <= {3{10'b1101010100}};
-      phy_release_pipe <= '1;
     end else begin
       phy_symbols <= {tmds_lane2,tmds_lane1,tmds_lane0};
-      phy_release_pipe <= {phy_release_pipe[14:0],1'b0};
     end
   end
+  // OSERDESE2 RST belongs to CLKDIV (serdes_pixel_clk): assert it
+  // asynchronously, then release it only after the shared clock-domain shift.
+  always_ff @(posedge serdes_pixel_clk or negedge tmds_serializer_aresetn) begin
+    if (!tmds_serializer_aresetn)
+      phy_release_pipe <= '1;
+    else
+      phy_release_pipe <= {phy_release_pipe[14:0],1'b0};
+  end
+  // Preserve guardband on the CLKDIV-to-OSERDES RST hold arc. The reset
+  // assertion remains asynchronous through this monotonic combinational path;
+  // release still originates only from the CLKDIV-synchronized pipe.
+  (* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_phy_reset_delay0 (
+    .I0(phy_release_pipe[15]), .O(phy_reset_release_delay[0])
+  );
+  (* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_phy_reset_delay1 (
+    .I0(phy_reset_release_delay[0]), .O(phy_reset_release_delay[1])
+  );
+  (* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) u_phy_reset_delay2 (
+    .I0(phy_reset_release_delay[1]), .O(phy_reset_release_delay[2])
+  );
   assign phy_errors = 2'b00;
-  wire phy_output_reset = phy_release_pipe[15];
+  wire phy_output_reset = phy_reset_release_delay[2];
   // 时钟通道发送固定TMDS时钟图样，三个数据通道使用7-series OSERDESE2/OBUFDS。
   hdmi_7series_output_serdes #(.PARALLEL_WIDTH(10)) u_clock_serdes (
     .pixel_clk(serdes_pixel_clk), .serial_clk(serial_clk), .serial_p(tmds_tx_clk_p),

@@ -13,7 +13,31 @@ module embedded_video_ip_video_out_wrapper (
 );
  wire active,field_id,hblank,hsync,vblank,vsync;
  reg [25:0] stream0, stream1;
+ wire [25:0] stream0_hold_stage0, stream0_hold_stage1;
+ wire [25:0] stream1_hold_stage0, stream1_hold_stage1;
  reg [1:0] stream_count;
+ genvar stream_hold_bit;
+ generate
+  for (stream_hold_bit=0; stream_hold_bit<26; stream_hold_bit=stream_hold_bit+1) begin: g_stream0_hold_delay
+   // Preserve a small min-delay guard on the AXI video FIFO write-data bus.
+   // This path was the routed WHS limiter: stream0_reg directly drove the
+   // XPM FIFO BRAM data pins with only a short net and no logic delay.
+   (* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) hold_delay_stage0 (
+    .I0(stream0[stream_hold_bit]), .O(stream0_hold_stage0[stream_hold_bit])
+   );
+   (* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) hold_delay_stage1 (
+    .I0(stream0_hold_stage0[stream_hold_bit]), .O(stream0_hold_stage1[stream_hold_bit])
+   );
+   // The two-entry skid queue has the same short same-clock path when stream1
+   // shifts into stream0. Keep equivalent hold margin on that whole bus too.
+   (* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) shift_delay_stage0 (
+    .I0(stream1[stream_hold_bit]), .O(stream1_hold_stage0[stream_hold_bit])
+   );
+   (* DONT_TOUCH = "TRUE" *) LUT1 #(.INIT(2'b10)) shift_delay_stage1 (
+    .I0(stream1_hold_stage0[stream_hold_bit]), .O(stream1_hold_stage1[stream_hold_bit])
+   );
+  end
+ endgenerate
  wire sink_ready;
  reg pixel_resetn_request;
  wire stream_push = s_axis_video_tvalid && s_axis_video_tready;
@@ -40,7 +64,7 @@ module embedded_video_ip_video_out_wrapper (
     2'b01: stream_count <= stream_count - 1'b1;
     default: begin end
    endcase
-   if (stream_pop) stream0 <= stream1;
+   if (stream_pop) stream0 <= stream1_hold_stage1;
    if (stream_push) begin
     if (stream_count == 0 || (stream_count == 1 && stream_pop))
      stream0 <= {s_axis_video_tuser,s_axis_video_tlast,s_axis_video_tdata};
@@ -70,8 +94,8 @@ module embedded_video_ip_video_out_wrapper (
  assign video_vsync_raw=vsync_status;
  embedded_video_ip_video_out_video_out_0 video_out (
   .aclk(aclk),.aclken(!pixel_reset_hold),.aresetn(aresetn),.fid(1'b0),
-  .s_axis_video_tdata(stream0[23:0]),.s_axis_video_tlast(stream0[24]),
-  .s_axis_video_tready(sink_ready),.s_axis_video_tuser(stream0[25]),
+  .s_axis_video_tdata(stream0_hold_stage1[23:0]),.s_axis_video_tlast(stream0_hold_stage1[24]),
+  .s_axis_video_tready(sink_ready),.s_axis_video_tuser(stream0_hold_stage1[25]),
   .s_axis_video_tvalid(stream_count != 0),.vid_active_video(video_de),
   .vid_data(video_rgb),.vid_hsync(video_hsync),.vid_vsync(video_vsync),
   .vid_io_out_ce(1'b1),.vid_io_out_clk(pixel_clk),.vid_io_out_reset(!pixel_aresetn),

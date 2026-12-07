@@ -176,6 +176,7 @@ module hdmi_four_mode_clocks (
  BUFG hd_feedback_buf (.I(mmfb_raw),.O(mmfb));
  BUFG hd_reference_buf (.I(hd_ref_raw),.O(hd_ref));
  reg [1:0] applied_mode;
+ reg [1:0] mode_request_q;
  wire reference_locked = (applied_mode==0) ? vga_locked : hd_locked;
  (* ASYNC_REG="TRUE" *) reg [1:0] lock_sync, ref_lock_sync;
  wire mmcm_locked, mmcm_feedback, logic_pixel_raw, monitor_raw;
@@ -205,7 +206,7 @@ module hdmi_four_mode_clocks (
   .I(raw_pixel), .CE(1'b1), .CLR(bufr_clear), .O(serdes_pixel_clk));
  BUFG logic_pixel_buffer (.I(logic_pixel_raw),.O(pixel_clk));
  BUFG serial_monitor_buffer (.I(monitor_raw),.O(serial_monitor_clk));
- assign locked=(state==0) && mode==applied_mode && lock_sync[1] && ref_lock_sync[1];
+ assign locked=(state==0) && (mode_request_q==applied_mode) && lock_sync[1] && ref_lock_sync[1];
  function automatic [6:0] reg_addr(input [2:0] i);
   case(i)
    0:reg_addr=7'h08; 1:reg_addr=7'h09;
@@ -227,12 +228,13 @@ module hdmi_four_mode_clocks (
  // Only output dividers change. Feedback multiplier and loop filter stay M=5.
  always @(posedge ctrl_clk or negedge resetn) begin
   if(!resetn) begin
-   applied_mode<=0;state<=1;settle<=0;index<=0;mmcm_reset<=1;
+   applied_mode<=0;mode_request_q<=0;state<=1;settle<=0;index<=0;mmcm_reset<=1;
    drp_en<=0;drp_we<=0;drp_addr<=0;drp_di<=0;drp_old<=0;
   end else begin
    drp_en<=0;drp_we<=0;
+   mode_request_q<=mode;
    case(state)
-    0:if(mode!=applied_mode)begin mmcm_reset<=1;settle<=0;state<=7;end
+    0:if(mode_request_q!=applied_mode)begin mmcm_reset<=1;settle<=0;state<=7;end
       else if(!ref_lock_sync[1])begin mmcm_reset<=1;settle<=0;index<=0;state<=1;end
     1:if(settle==31 && ref_lock_sync[1])begin index<=0;state<=2;end else if(settle!=31)settle<=settle+1'b1;
     2:begin drp_addr<=reg_addr(index);drp_en<=1;state<=3;end
@@ -255,7 +257,7 @@ module hdmi_four_mode_clocks (
       else if(lock_sync[1])begin
         if(settle==31)state<=0;else settle<=settle+1'b1;
       end else settle<=0;
-    7:begin applied_mode<=mode;settle<=0;state<=1;end
+    7:begin applied_mode<=mode_request_q;settle<=0;state<=1;end
     default:begin mmcm_reset<=1;state<=1;settle<=0;end
    endcase
   end

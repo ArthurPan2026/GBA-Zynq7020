@@ -1,6 +1,7 @@
 # EmbeddedVideoIP CDC policy.
-# Synchronizer inputs and async reset pins are excluded from synchronous timing.
-# Gray FIFO pointers remain timed by max-delay and bus-skew constraints.
+# Only first-stage asynchronous data synchronizers use D-pin false paths.
+# Same-domain sync stages, Gray stage-2, and reset-release D paths remain timed.
+# Async CLR/PRE pins are handled separately; Gray stage-1 uses max-delay/skew.
 # The serializer MMCM output dividers change only while video logic is reset.
 # Each legal mode has its own clock model; different modes never coexist.
 # Resolve the two active MMCM input clocks and the auto-derived clocks
@@ -61,18 +62,23 @@ set_clock_groups -name evip_runtime_modes -physically_exclusive \
   -group $evip_vga_auto_clocks
 # END EVIP_RUNTIME_PROFILE_GROUPS
 
+set evip_first_stage_d_pins [get_pins -quiet -of_objects [get_cells -quiet -hier -filter {ASYNC_REG == TRUE && NAME =~ *meta* && NAME !~ *gain_meta_reg* && NAME !~ *phy_errors_meta_reg*}] -filter {REF_PIN_NAME == D}]
+
 set_false_path -quiet \
   -from [get_clocks -quiet -of_objects [get_ports -quiet aclk]] \
-  -to [get_pins -quiet -of_objects [get_cells -quiet -hier -filter {ASYNC_REG == TRUE && NAME !~ *rd_gray_wsync1_reg* && NAME !~ *wr_gray_rsync1_reg*}] -filter {REF_PIN_NAME == D}]
+  -to $evip_first_stage_d_pins
 set_false_path -quiet \
   -from [get_clocks -quiet -of_objects [get_ports -quiet audio_pcm_clk]] \
-  -to [get_pins -quiet -of_objects [get_cells -quiet -hier -filter {ASYNC_REG == TRUE && NAME !~ *rd_gray_wsync1_reg* && NAME !~ *wr_gray_rsync1_reg*}] -filter {REF_PIN_NAME == D}]
+  -to $evip_first_stage_d_pins
 set_false_path -quiet \
   -from [get_clocks -quiet -include_generated_clocks -of_objects [get_ports -quiet hdmi_ref_clk]] \
-  -to [get_pins -quiet -of_objects [get_cells -quiet -hier -filter {ASYNC_REG == TRUE && NAME !~ *rd_gray_wsync1_reg* && NAME !~ *wr_gray_rsync1_reg*}] -filter {REF_PIN_NAME == D}]
+  -to $evip_first_stage_d_pins
 set_false_path -quiet \
   -from [get_clocks -quiet evip_*] \
-  -to [get_pins -quiet -of_objects [get_cells -quiet -hier -filter {ASYNC_REG == TRUE && NAME !~ *rd_gray_wsync1_reg* && NAME !~ *wr_gray_rsync1_reg*}] -filter {REF_PIN_NAME == D}]
+  -to $evip_first_stage_d_pins
+
+# MMCM LOCKED is asynchronous; exclude only the first stage of each lock synchronizer.
+set_false_path -quiet -to [get_pins -quiet -hier -filter {NAME =~ *lock_sync_reg?0?/D}]
 
 set_false_path -quiet \
   -from [get_clocks -quiet -of_objects [get_ports -quiet aclk]] \
@@ -97,7 +103,8 @@ set_false_path -quiet \
 
 # Bound both directions of the asynchronous FIFO Gray-pointer bus.
 set evip_audio_gray_bus_skew_ns 5.500
-set_max_delay -quiet -datapath_only 8.000 \
+# rd_gray is clocked by the pixel source; 1080p60 is the fastest mode (6.734 ns).
+set_max_delay -quiet -datapath_only 6.734 \
   -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_reg*}] \
   -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/rd_gray_wsync1_reg*}]
 set_bus_skew -quiet $evip_audio_gray_bus_skew_ns \
@@ -109,6 +116,16 @@ set_max_delay -quiet -datapath_only 8.000 \
 set_bus_skew -quiet $evip_audio_gray_bus_skew_ns \
   -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_reg*}] \
   -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_fifo/wr_gray_rsync1_reg*}]
+
+# Request synchronization takes two pixel edges; settle the held payload by
+# the following edge. Bound source-to-stage-one delay to 12ns (<2*Tpixel=13.468ns).
+set evip_audio_gain_bus_skew_ns 5.500
+set_max_delay -quiet -datapath_only 12.000 \
+  -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/src_gain_hold_reg*}] \
+  -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/gain_meta_reg*}]
+set_bus_skew -quiet $evip_audio_gain_bus_skew_ns \
+  -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/src_gain_hold_reg*}] \
+  -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/gain_meta_reg*}]
 
 # CLKINSEL selects the active MMCM reference only while the MMCM is reset.
 set_false_path -quiet -to [get_pins -quiet -hier -filter {NAME =~ *serializer_mmcm/CLKINSEL}]

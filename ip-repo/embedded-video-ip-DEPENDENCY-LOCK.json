@@ -1,24 +1,24 @@
 {
-  "canonical_source_sha256": "9d1bf08f06c7fa5f8ebdc6172a35c2bfa6507233d801d1c50d32ab0671325bed",
-  "core_revision": 31,
+  "canonical_source_sha256": "44093188d3ff2d297d7f68e5a0825145f93f1ded80f8ee07d07d72f0a78c0676",
+  "core_revision": 33,
   "dependency": "embedded_video_ip_hardware",
-  "imported_at_utc": "2026-12-04T13:39:17.324721Z",
+  "imported_at_utc": "2026-12-06T22:51:50.623039Z",
   "installed_trees": {
-    "ip-repo/embedded-video-ip": "1847e8eee4c5be4cd33f6261159cacdfc05f1debab5d8602ac07df00f528a9fd",
-    "src/ps/app/src/Video/Lib": "21bfde9676a7eabf59eee284128511a135a16c676ba6832269756d98318b144d"
+    "ip-repo/embedded-video-ip": "336e019ad9c250971806e92c5ad951cb1ce51339cf27df158f5ce491dcfe7d9c",
+    "src/ps/app/src/Video/Lib": "0f50b45951dc535b2a27f5240b893994d26f9f930b9a7cd52519b405969d6aef"
   },
   "ip_archive": {
-    "filename": "EmbeddedVideoIP-0.3.0-dev.31-vivado-2025.2.1.zip",
-    "sha256": "bff3b09fe37539f2c8878a6f530f2b5f6864a606f8e49545e8debc18c35f02a0"
+    "filename": "EmbeddedVideoIP-1.0.0-vivado-2025.2.1.zip",
+    "sha256": "49a571ac947bea3bc63d559874cc172832033ef83f459fdf13809c908bd62085"
   },
   "ps_archive": {
-    "filename": "EmbeddedVideoIP-PS-Zynq7000-0.3.0-dev.31.zip",
-    "sha256": "0abb20096f014e3a648f68a9e1865132521c32b2ec8a9ff0aca4c46d87bed9fc"
+    "filename": "EmbeddedVideoIP-PS-Zynq7000-1.0.0.zip",
+    "sha256": "eaebe149381544761d491bbf92f8e6180d8e66e8380ce5a037c3e5ef3d7b24b3"
   },
   "schema_version": 1,
-  "sha256sums_sha256": "ffbee3bc04667d5d3e4f75c2397b4bdc65f646928fd9b42f44354f07ebdcbcba",
-  "source_commit": "414eed9cd04d5418d087e18c50bbcd56891fc6e7",
-  "version": "0.3.0-dev.31",
+  "sha256sums_sha256": "89730a29fbfdfd12b737f59488bed623798a2184de0997485177bff45d6af9bb",
+  "source_commit": "3c6d73356059f5adf6411c9ba7f632849a5f5e74",
+  "version": "1.0.0",
   "vivado_version": "2025.2.1",
   "vlnv": "panfpga.org:video:embedded_video_ip:1.0"
 }

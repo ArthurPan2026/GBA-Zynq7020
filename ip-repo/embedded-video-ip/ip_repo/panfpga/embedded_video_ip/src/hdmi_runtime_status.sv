@@ -19,8 +19,8 @@ module hdmi_runtime_status #(
   logic serial_activity_aresetn, pixel_activity_aresetn;
   logic serial_activity_toggle, pixel_activity_toggle;
   (* ASYNC_REG = "TRUE" *) logic pixel_resetn_meta, pixel_resetn_sync;
-  (* ASYNC_REG = "TRUE" *) logic mmcm_lock_meta, mmcm_lock_sync;
-  (* ASYNC_REG = "TRUE" *) logic pixel_reset_ext_meta, pixel_reset_ext_sync;
+  logic mmcm_lock_meta, mmcm_lock_sync;
+  logic pixel_reset_ext_meta, pixel_reset_ext_sync;
   (* ASYNC_REG = "TRUE" *) logic serial_toggle_meta, serial_toggle_sync;
   (* ASYNC_REG = "TRUE" *) logic pixel_toggle_meta, pixel_toggle_sync;
   logic vsync_level;

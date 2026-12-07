@@ -26,8 +26,8 @@ source_node = "canonical_release"
 target_project = "gba"
 release_stage = "release"
 expected_vlnv = "panfpga.org:video:embedded_video_ip:1.0"
-expected_version = "0.3.0-dev.31"
-expected_core_revision = 31
+expected_version = "1.0.0"
+expected_core_revision = 33
 ip_asset = "EmbeddedVideoIP-{package_version}-vivado-2025.2.1.zip"
 ps_asset = "EmbeddedVideoIP-PS-Zynq7000-{package_version}.zip"
 ip_prefix = "embedded-video-ip"
@@ -217,13 +217,13 @@ resources = ["board", "uart"]
 side_effects = true
 
 [[nodes]]
-name = "deploy_qspi"
+name = "deploy_qspi_release"
 kind = "flow"
 optional = true
 project = "gba"
 action = "deploy"
 target = "zybo_z7_20"
-stage = "deploy_qspi"
+stage = "deploy_qspi_release"
 needs = ["gba_boot"]
 resources = ["jtag", "board"]
 side_effects = true

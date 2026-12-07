@@ -35,7 +35,6 @@ module hdmi_packet_assembler #(
   assign packet_ready = !packet_loaded;
   // AVI InfoFrames remain legal while HDMI audio is disabled; callers may
   // defer an audio-only cancellation while one is already loaded.
-  assign packet_loaded_avi = packet_loaded && (active_header[7:0] == 8'h82);
 
   hdmi_bch_ecc #(.DATA_WIDTH(24)) u_header_bch (.data_in(active_header), .ecc_out(header_ecc));
   hdmi_bch_ecc #(.DATA_WIDTH(56)) u_sub0_bch (.data_in(active_sub[0]), .ecc_out(sub_ecc[0]));
@@ -62,6 +61,7 @@ module hdmi_packet_assembler #(
     assign active_sub[1] = packet_sub1;
     assign active_sub[2] = packet_sub2;
     assign active_sub[3] = packet_sub3;
+    assign packet_loaded_avi = packet_loaded;
 
     always_ff @(posedge pixel_clk or negedge resetn) begin
       if (!resetn) begin
@@ -95,12 +95,18 @@ module hdmi_packet_assembler #(
   end else begin : g_dynamic_packets
     logic [23:0] header_q;
     logic [55:0] sub_q [0:3];
+    logic packet_is_avi_q;
     assign active_header = header_q;
     assign active_sub[0] = sub_q[0];
     assign active_sub[1] = sub_q[1];
     assign active_sub[2] = sub_q[2];
     assign active_sub[3] = sub_q[3];
+    assign packet_loaded_avi = packet_loaded && packet_is_avi_q;
 
+    // Snapshot payload data independently from cancel/commit state. A late
+    // island-commit decision must not fan out through the enable network of
+    // all 248 payload bits; an offered packet cancelled on this edge remains
+    // unobservable because packet_loaded is controlled by the state machine.
     always_ff @(posedge pixel_clk or negedge resetn) begin
       if (!resetn) begin
         header_q <= '0;
@@ -108,27 +114,37 @@ module hdmi_packet_assembler #(
         sub_q[1] <= '0;
         sub_q[2] <= '0;
         sub_q[3] <= '0;
+      end else if (packet_valid && packet_ready) begin
+        header_q <= packet_header;
+        sub_q[0] <= packet_sub0;
+        sub_q[1] <= packet_sub1;
+        sub_q[2] <= packet_sub2;
+        sub_q[3] <= packet_sub3;
+      end
+    end
+
+    always_ff @(posedge pixel_clk or negedge resetn) begin
+      if (!resetn) begin
         pixel_index <= '0;
         packet_active <= 1'b0;
         packet_loaded <= 1'b0;
+        packet_is_avi_q <= 1'b0;
         packet_done <= 1'b0;
       end else begin
         packet_done <= 1'b0;
         if (packet_cancel_link && !packet_active) begin
           packet_loaded <= 1'b0;
+          packet_is_avi_q <= 1'b0;
           pixel_index <= 5'd0;
-        end else if (packet_cancel && !packet_active && header_q[7:0] != 8'h82 &&
+        end else if (packet_cancel && !packet_active && !packet_is_avi_q &&
                      !(packet_valid && packet_header[7:0] == 8'h82)) begin
           packet_loaded <= 1'b0;
+          packet_is_avi_q <= 1'b0;
           pixel_index <= 5'd0;
         end else if (packet_valid && packet_ready) begin
-          header_q <= packet_header;
-          sub_q[0] <= packet_sub0;
-          sub_q[1] <= packet_sub1;
-          sub_q[2] <= packet_sub2;
-          sub_q[3] <= packet_sub3;
           pixel_index <= 5'd0;
           packet_loaded <= 1'b1;
+          packet_is_avi_q <= (packet_header[7:0] == 8'h82);
         end else if (packet_start && packet_loaded && !packet_active) begin
           pixel_index <= 5'd0;
           packet_active <= 1'b1;
@@ -136,6 +152,7 @@ module hdmi_packet_assembler #(
           if (pixel_index == 5'd31) begin
             packet_active <= 1'b0;
             packet_loaded <= 1'b0;
+            packet_is_avi_q <= 1'b0;
             packet_done <= 1'b1;
             pixel_index <= 5'd0;
           end else begin

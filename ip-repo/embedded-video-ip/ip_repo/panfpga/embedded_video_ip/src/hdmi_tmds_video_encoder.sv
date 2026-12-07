@@ -205,6 +205,124 @@ module hdmi_rgb_to_ycbcr444 #(
   end
 endmodule
 
+// The same fixed-point BT.601/BT.709 transform split across registered stages.
+// Products, pair sums, final sums, and clamp/pack each occupy their own stage;
+// the remaining registers preserve the TX's ten-pixel lookahead latency.
+module hdmi_rgb_to_ycbcr444_pipeline #(
+  parameter integer COLORIMETRY = 0,
+  parameter integer YCC_RANGE = 0,
+  parameter integer LATENCY = 10
+) (
+  input  logic        pixel_clk,
+  input  logic        resetn,
+  input  logic [23:0] rgb_rbg,
+  output logic [23:0] ycbcr_rbg
+);
+  localparam integer Y_R  = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? 66  : 77)  : ((YCC_RANGE == 0) ? 47  : 54);
+  localparam integer Y_G  = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? 129 : 150) : ((YCC_RANGE == 0) ? 157 : 183);
+  localparam integer Y_B  = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? 25  : 29)  : ((YCC_RANGE == 0) ? 16  : 19);
+  localparam integer CB_R = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? -38 : -43) : ((YCC_RANGE == 0) ? -26 : -29);
+  localparam integer CB_G = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? -74 : -85) : ((YCC_RANGE == 0) ? -86 : -99);
+  localparam integer CB_B = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? 112 : 128) : ((YCC_RANGE == 0) ? 112 : 128);
+  localparam integer CR_R = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? 112 : 128) : ((YCC_RANGE == 0) ? 112 : 128);
+  localparam integer CR_G = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? -94 : -107) : ((YCC_RANGE == 0) ? -102 : -116);
+  localparam integer CR_B = (COLORIMETRY == 0) ? ((YCC_RANGE == 0) ? -18 : -21) : ((YCC_RANGE == 0) ? -10 : -12);
+
+  logic [23:0] rgb_stage0;
+  logic signed [17:0] y_r_product, y_g_product, y_b_product;
+  logic signed [17:0] cb_r_product, cb_g_product, cb_b_product;
+  logic signed [17:0] cr_r_product, cr_g_product, cr_b_product;
+  logic signed [17:0] y_rg_stage2, y_b_stage2;
+  logic signed [17:0] cb_rg_stage2, cb_b_stage2;
+  logic signed [17:0] cr_rg_stage2, cr_b_stage2;
+  logic signed [17:0] y_sum_stage3, cb_sum_stage3, cr_sum_stage3;
+  logic signed [17:0] y_shift_comb, cb_shift_comb, cr_shift_comb;
+  integer y_value_comb, cb_value_comb, cr_value_comb;
+  logic [23:0] converted_stage4;
+  logic [23:0] result_pipe [4:LATENCY];
+  integer pipeline_index;
+
+  always_comb begin
+    y_shift_comb = (y_sum_stage3 + 18'sd128) >>> 8;
+    cb_shift_comb = (cb_sum_stage3 + 18'sd128) >>> 8;
+    cr_shift_comb = (cr_sum_stage3 + 18'sd128) >>> 8;
+    y_value_comb = $signed(y_shift_comb) + ((YCC_RANGE == 0) ? 16 : 0);
+    cb_value_comb = $signed(cb_shift_comb) + 128;
+    cr_value_comb = $signed(cr_shift_comb) + 128;
+
+    if (YCC_RANGE == 0) begin
+      if (y_value_comb < 16) y_value_comb = 16;
+      if (y_value_comb > 235) y_value_comb = 235;
+      if (cb_value_comb < 16) cb_value_comb = 16;
+      if (cb_value_comb > 240) cb_value_comb = 240;
+      if (cr_value_comb < 16) cr_value_comb = 16;
+      if (cr_value_comb > 240) cr_value_comb = 240;
+    end else begin
+      if (y_value_comb < 0) y_value_comb = 0;
+      if (y_value_comb > 255) y_value_comb = 255;
+      if (cb_value_comb < 0) cb_value_comb = 0;
+      if (cb_value_comb > 255) cb_value_comb = 255;
+      if (cr_value_comb < 0) cr_value_comb = 0;
+      if (cr_value_comb > 255) cr_value_comb = 255;
+    end
+
+    converted_stage4 = {cr_value_comb[7:0], cb_value_comb[7:0], y_value_comb[7:0]};
+  end
+
+  always_ff @(posedge pixel_clk or negedge resetn) begin
+    if (!resetn) begin
+      rgb_stage0 <= 24'd0;
+      y_r_product <= '0; y_g_product <= '0; y_b_product <= '0;
+      cb_r_product <= '0; cb_g_product <= '0; cb_b_product <= '0;
+      cr_r_product <= '0; cr_g_product <= '0; cr_b_product <= '0;
+      y_rg_stage2 <= '0; y_b_stage2 <= '0;
+      cb_rg_stage2 <= '0; cb_b_stage2 <= '0;
+      cr_rg_stage2 <= '0; cr_b_stage2 <= '0;
+      y_sum_stage3 <= '0; cb_sum_stage3 <= '0; cr_sum_stage3 <= '0;
+      for (pipeline_index = 4; pipeline_index <= LATENCY; pipeline_index = pipeline_index + 1)
+        result_pipe[pipeline_index] <= 24'd0;
+    end else begin
+      rgb_stage0 <= rgb_rbg;
+
+      y_r_product <= $signed({10'd0, rgb_stage0[23:16]}) * 18'(Y_R);
+      y_g_product <= $signed({10'd0, rgb_stage0[7:0]}) * 18'(Y_G);
+      y_b_product <= $signed({10'd0, rgb_stage0[15:8]}) * 18'(Y_B);
+      cb_r_product <= $signed({10'd0, rgb_stage0[23:16]}) * 18'(CB_R);
+      cb_g_product <= $signed({10'd0, rgb_stage0[7:0]}) * 18'(CB_G);
+      cb_b_product <= $signed({10'd0, rgb_stage0[15:8]}) * 18'(CB_B);
+      cr_r_product <= $signed({10'd0, rgb_stage0[23:16]}) * 18'(CR_R);
+      cr_g_product <= $signed({10'd0, rgb_stage0[7:0]}) * 18'(CR_G);
+      cr_b_product <= $signed({10'd0, rgb_stage0[15:8]}) * 18'(CR_B);
+
+      y_rg_stage2 <= y_r_product + y_g_product;
+      y_b_stage2 <= y_b_product;
+      cb_rg_stage2 <= cb_r_product + cb_g_product;
+      cb_b_stage2 <= cb_b_product;
+      cr_rg_stage2 <= cr_r_product + cr_g_product;
+      cr_b_stage2 <= cr_b_product;
+
+      y_sum_stage3 <= y_rg_stage2 + y_b_stage2;
+      cb_sum_stage3 <= cb_rg_stage2 + cb_b_stage2;
+      cr_sum_stage3 <= cr_rg_stage2 + cr_b_stage2;
+
+      result_pipe[4] <= converted_stage4;
+      for (pipeline_index = 5; pipeline_index <= LATENCY; pipeline_index = pipeline_index + 1)
+        result_pipe[pipeline_index] <= result_pipe[pipeline_index-1];
+    end
+  end
+
+  always_comb ycbcr_rbg = result_pipe[LATENCY];
+
+  initial begin
+    if ((COLORIMETRY != 0) && (COLORIMETRY != 1))
+      $fatal(1, "COLORIMETRY must be 0 (BT.601) or 1 (BT.709)");
+    if ((YCC_RANGE != 0) && (YCC_RANGE != 1))
+      $fatal(1, "YCC_RANGE must be 0 (limited) or 1 (full)");
+    if (LATENCY < 4)
+      $fatal(1, "YCbCr pipeline LATENCY must be at least 4");
+  end
+endmodule
+
 // 7-series OSERDESE2/OBUFDS wrapper for the 10-bit TMDS symbol. The simulation
 // branch models D1-first, LSB-first output over both SerialClk edges; it does
 // not claim to model placement, clock skew, or electrical timing.

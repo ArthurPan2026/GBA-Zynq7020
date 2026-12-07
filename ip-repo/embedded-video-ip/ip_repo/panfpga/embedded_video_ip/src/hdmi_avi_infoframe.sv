@@ -28,7 +28,7 @@ module hdmi_avi_infoframe #(
     if (COLOR_MODE == 0) begin
       colorimetry_code = 2'b00;
       payload[1] = 8'h10; // RGB, A0=1, no bar/scan flags.
-      payload[3] = 8'h08; // Full-range RGB.
+      payload[3] = 8'h00; // Use the VIC default: full for VGA, limited for CEA.
     end else begin
       colorimetry_code = (COLORIMETRY == 0) ? 2'b01 : 2'b10;
       payload[1] = 8'h50; // YCbCr 4:4:4, A0=1, no bar/scan flags.

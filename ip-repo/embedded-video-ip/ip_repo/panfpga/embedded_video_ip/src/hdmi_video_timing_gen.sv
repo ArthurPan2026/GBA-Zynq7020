@@ -68,8 +68,8 @@ module hdmi_video_timing_gen #(
   localparam int unsigned HD1080_V_BACK =
       HD1080_V_TOTAL - HD1080_V_ACTIVE - HD1080_V_FRONT - HD1080_V_SYNC;
 
-  (* ASYNC_REG = "TRUE" *) logic [1:0] profile_meta;
-  (* ASYNC_REG = "TRUE" *) logic [1:0] profile_sync;
+  logic [1:0] profile_meta;
+  logic [1:0] profile_sync;
   logic [1:0] profile_active;
   logic [11:0] h_count;
   logic [11:0] v_count;

@@ -31,19 +31,27 @@ module hdmi_audio_sample_packet #(
         8'd21: channel_status_bit = channel_number[1];
         8'd22: channel_status_bit = channel_number[2];
         8'd23: channel_status_bit = channel_number[3];
-        // IEC 60958 consumer Fs: 48 kHz=0100, 96 kHz=0101, 192 kHz=0111.
-        8'd25: channel_status_bit = 1'b1;
+        // IEC 60958 consumer Fs C[27:24], bits transmitted LSB first:
+        // 44.1 kHz=0000, 48 kHz=0100, 32 kHz=1100,
+        // 96 kHz=0101, 192 kHz=0111.
+        8'd24: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ == 32_000);
+        8'd25: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ == 32_000) ||
+                                    (AUDIO_SAMPLE_RATE_HZ >= 48_000);
         8'd26: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ == 192_000);
         8'd27: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ >= 96_000);
         // 24-bit maximum word length and actual word length: channel-status bits 35:32=1011.
         8'd32: channel_status_bit = 1'b1;
         8'd33: channel_status_bit = 1'b1;
         8'd35: channel_status_bit = 1'b1;
-        // Original Fs code, transmitted LSB first (48=1101, 96=0101, 192=0001).
-        8'd36: channel_status_bit = 1'b1;
-        8'd37: channel_status_bit = 1'b0;
+        // IEC 60958 original Fs C[39:36], bits transmitted LSB first:
+        // 32 kHz=0011, 44.1 kHz=1111, 48 kHz=1101,
+        // 96 kHz=0101, 192 kHz=0001.
+        8'd36: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ != 32_000);
+        8'd37: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ == 44_100);
         8'd38: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ != 192_000);
-        8'd39: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ == 48_000);
+        8'd39: channel_status_bit = (AUDIO_SAMPLE_RATE_HZ == 32_000) ||
+                                    (AUDIO_SAMPLE_RATE_HZ == 44_100) ||
+                                    (AUDIO_SAMPLE_RATE_HZ == 48_000);
         default: channel_status_bit = 1'b0;
       endcase
     end
@@ -75,9 +83,11 @@ module hdmi_audio_sample_packet #(
   end
 
   initial begin
-    if (AUDIO_SAMPLE_RATE_HZ != 48_000 &&
+    if (AUDIO_SAMPLE_RATE_HZ != 32_000 &&
+        AUDIO_SAMPLE_RATE_HZ != 44_100 &&
+        AUDIO_SAMPLE_RATE_HZ != 48_000 &&
         AUDIO_SAMPLE_RATE_HZ != 96_000 &&
         AUDIO_SAMPLE_RATE_HZ != 192_000)
-      $error("HDMI 1.4b 24-bit LPCM profile supports 48, 96, or 192 kHz");
+      $error("HDMI 1.4b LPCM profile supports 32, 44.1, 48, 96, or 192 kHz");
   end
 endmodule

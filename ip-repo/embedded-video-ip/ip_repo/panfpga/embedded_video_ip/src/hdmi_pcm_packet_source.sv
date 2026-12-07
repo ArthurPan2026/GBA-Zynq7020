@@ -4,12 +4,21 @@ module hdmi_pcm_packet_source #(
   parameter bit ENABLE_HDMI_AUDIO = 1'b1,
   parameter integer AUDIO_SAMPLE_RATE_HZ = 48_000,
   parameter integer FIFO_ADDR_WIDTH = 4,
+  parameter integer MAX_AUDIO_SAMPLES_PER_PACKET =
+      (AUDIO_SAMPLE_RATE_HZ >= 96_000) ? 2 : 4,
+  parameter integer EXTRA_SAMPLE_CREDIT_INCREMENT = 3_839,
+  parameter bit USE_PACKET_PHASE_CREDIT = 1'b0,
   parameter integer ACR_N =
+      (AUDIO_SAMPLE_RATE_HZ == 32_000) ? 4_096 :
+      (AUDIO_SAMPLE_RATE_HZ == 44_100) ? 6_272 :
       (AUDIO_SAMPLE_RATE_HZ == 96_000) ? 12_288 :
       (AUDIO_SAMPLE_RATE_HZ == 192_000) ? 24_576 : 6_144,
   parameter bit USE_VIDEO_PROFILE_CLOCKS = 1'b0,
   parameter integer VGA_PROFILE_CLOCK_HZ = 25_178_571,
-  parameter integer HD_PROFILE_CLOCK_HZ = 74_250_000
+  parameter integer HD_PROFILE_CLOCK_HZ = 74_250_000,
+  parameter integer AVI_COLOR_MODE = 0,
+  parameter integer AVI_COLORIMETRY = 0,
+  parameter integer AVI_YCC_RANGE = 0
 ) (
   input  logic        pixel_clk,
   input  logic        audio_pcm_clk,
@@ -23,6 +32,7 @@ module hdmi_pcm_packet_source #(
   input  logic        line_prepare,
   input  logic        second_slot_window,
   input  logic        packet_active,
+  input  logic        packet_island_committed,
   input  logic [47:0] audio_pcm_tdata,
   input  logic        audio_pcm_tvalid,
   output logic        audio_pcm_tready,
@@ -31,6 +41,7 @@ module hdmi_pcm_packet_source #(
   input  logic [16:0] audio_gain_q15,
   input  logic        packet_ready,
   output logic        packet_valid,
+  output logic        packet_is_avi_offer,
   output logic        packet_cancel,
   output logic        packet_cancel_link,
   output logic [23:0] packet_header,
@@ -50,6 +61,240 @@ module hdmi_pcm_packet_source #(
     endcase
   endfunction
 
+  function automatic logic [35:0] phase_credit_next_threshold(
+    input logic [7:0] vic,
+    input logic [3:0] total_pixel_clocks,
+    input logic [31:0] runtime_pixel_clock_hz
+  );
+    logic [35:0] runtime_clock_extended;
+    begin
+      if (USE_VIDEO_PROFILE_CLOCKS != 0) begin
+        case (vic)
+          8'd1: begin
+            case (total_pixel_clocks)
+              4'd2: phase_credit_next_threshold = 36'(VGA_PROFILE_CLOCK_HZ * 2 - AUDIO_SAMPLE_RATE_HZ);
+              4'd3: phase_credit_next_threshold = 36'(VGA_PROFILE_CLOCK_HZ * 3 - AUDIO_SAMPLE_RATE_HZ);
+              4'd4: phase_credit_next_threshold = 36'(VGA_PROFILE_CLOCK_HZ * 4 - AUDIO_SAMPLE_RATE_HZ);
+              4'd5: phase_credit_next_threshold = 36'(VGA_PROFILE_CLOCK_HZ * 5 - AUDIO_SAMPLE_RATE_HZ);
+              4'd6: phase_credit_next_threshold = 36'(VGA_PROFILE_CLOCK_HZ * 6 - AUDIO_SAMPLE_RATE_HZ);
+              4'd7: phase_credit_next_threshold = 36'(VGA_PROFILE_CLOCK_HZ * 7 - AUDIO_SAMPLE_RATE_HZ);
+              4'd8: phase_credit_next_threshold = 36'(VGA_PROFILE_CLOCK_HZ * 8 - AUDIO_SAMPLE_RATE_HZ);
+              default: phase_credit_next_threshold = 36'd0;
+            endcase
+          end
+          8'd4, 8'd34: begin
+            case (total_pixel_clocks)
+              4'd2: phase_credit_next_threshold = 36'(HD_PROFILE_CLOCK_HZ * 2 - AUDIO_SAMPLE_RATE_HZ);
+              4'd3: phase_credit_next_threshold = 36'(HD_PROFILE_CLOCK_HZ * 3 - AUDIO_SAMPLE_RATE_HZ);
+              4'd4: phase_credit_next_threshold = 36'(HD_PROFILE_CLOCK_HZ * 4 - AUDIO_SAMPLE_RATE_HZ);
+              4'd5: phase_credit_next_threshold = 36'(HD_PROFILE_CLOCK_HZ * 5 - AUDIO_SAMPLE_RATE_HZ);
+              4'd6: phase_credit_next_threshold = 36'(HD_PROFILE_CLOCK_HZ * 6 - AUDIO_SAMPLE_RATE_HZ);
+              4'd7: phase_credit_next_threshold = 36'(HD_PROFILE_CLOCK_HZ * 7 - AUDIO_SAMPLE_RATE_HZ);
+              4'd8: phase_credit_next_threshold = 36'(HD_PROFILE_CLOCK_HZ * 8 - AUDIO_SAMPLE_RATE_HZ);
+              default: phase_credit_next_threshold = 36'd0;
+            endcase
+          end
+          8'd16: begin
+            case (total_pixel_clocks)
+              4'd2: phase_credit_next_threshold = 36'd297000000 - 36'(AUDIO_SAMPLE_RATE_HZ);
+              4'd3: phase_credit_next_threshold = 36'd445500000 - 36'(AUDIO_SAMPLE_RATE_HZ);
+              4'd4: phase_credit_next_threshold = 36'd594000000 - 36'(AUDIO_SAMPLE_RATE_HZ);
+              4'd5: phase_credit_next_threshold = 36'd742500000 - 36'(AUDIO_SAMPLE_RATE_HZ);
+              4'd6: phase_credit_next_threshold = 36'd891000000 - 36'(AUDIO_SAMPLE_RATE_HZ);
+              4'd7: phase_credit_next_threshold = 36'd1039500000 - 36'(AUDIO_SAMPLE_RATE_HZ);
+              4'd8: phase_credit_next_threshold = 36'd1188000000 - 36'(AUDIO_SAMPLE_RATE_HZ);
+              default: phase_credit_next_threshold = 36'd0;
+            endcase
+          end
+          default: phase_credit_next_threshold = 36'd0;
+        endcase
+      end else begin
+        runtime_clock_extended = {4'b0000, runtime_pixel_clock_hz};
+        case (total_pixel_clocks)
+          4'd2: phase_credit_next_threshold = (runtime_clock_extended << 1) - 36'(AUDIO_SAMPLE_RATE_HZ);
+          4'd3: phase_credit_next_threshold = (runtime_clock_extended << 1) + runtime_clock_extended - 36'(AUDIO_SAMPLE_RATE_HZ);
+          4'd4: phase_credit_next_threshold = (runtime_clock_extended << 2) - 36'(AUDIO_SAMPLE_RATE_HZ);
+          4'd5: phase_credit_next_threshold = (runtime_clock_extended << 2) + runtime_clock_extended - 36'(AUDIO_SAMPLE_RATE_HZ);
+          4'd6: phase_credit_next_threshold = ((runtime_clock_extended << 2) + (runtime_clock_extended << 1)) - 36'(AUDIO_SAMPLE_RATE_HZ);
+          4'd7: phase_credit_next_threshold = ((runtime_clock_extended << 2) + (runtime_clock_extended << 1) + runtime_clock_extended) - 36'(AUDIO_SAMPLE_RATE_HZ);
+          4'd8: phase_credit_next_threshold = (runtime_clock_extended << 3) - 36'(AUDIO_SAMPLE_RATE_HZ);
+          default: phase_credit_next_threshold = 36'd0;
+        endcase
+      end
+    end
+  endfunction
+
+  function automatic logic phase_error_positive_overflow(
+    input logic signed [63:0] phase_error,
+    input logic signed [34:0] phase_delta
+  );
+    begin
+      phase_error_positive_overflow =
+          !phase_delta[34] && !phase_error[63] &&
+          (phase_delta[34:32] == 3'b000) &&
+          (phase_error[63:32] == 32'h7fffffff) &&
+          (phase_error[31:0] > (32'hffffffff - phase_delta[31:0]));
+    end
+  endfunction
+
+  function automatic logic phase_error_negative_underflow(
+    input logic signed [63:0] phase_error,
+    input logic phase_delta_negative,
+    input logic [34:0] delta_magnitude
+  );
+    logic [31:0] underflow_high;
+    begin
+      underflow_high = 32'h80000000;
+      phase_error_negative_underflow = 1'b0;
+      if (phase_delta_negative && phase_error[63]) begin
+        underflow_high = 32'h80000000 + {29'd0, delta_magnitude[34:32]};
+        if ((phase_error[63:32] < underflow_high) ||
+            ((phase_error[63:32] == underflow_high) &&
+             (phase_error[31:0] < delta_magnitude[31:0])))
+          phase_error_negative_underflow = 1'b1;
+      end
+    end
+  endfunction
+
+  function automatic logic phase_error_ge_positive_threshold(
+    input logic signed [63:0] phase_error,
+    input logic [35:0] threshold
+  );
+    begin
+      if (phase_error[63])
+        phase_error_ge_positive_threshold = 1'b0;
+      else if (|phase_error[62:36])
+        phase_error_ge_positive_threshold = 1'b1;
+      else
+        phase_error_ge_positive_threshold = phase_error[35:0] >= threshold;
+    end
+  endfunction
+
+  function automatic logic signed [34:0] phase_delta_for_count(
+    input logic [2:0] sample_count,
+    input logic [31:0] selected_pixel_clock_hz
+  );
+    logic [33:0] pixel_clock_extended;
+    logic [33:0] sample_credit;
+    logic signed [34:0] sample_rate_extended;
+    logic signed [34:0] sample_credit_extended;
+    begin
+      pixel_clock_extended = {2'b00, selected_pixel_clock_hz};
+      case (sample_count)
+        3'd1: sample_credit = pixel_clock_extended;
+        3'd2: sample_credit = pixel_clock_extended << 1;
+        3'd3: sample_credit = (pixel_clock_extended << 1) + pixel_clock_extended;
+        3'd4: sample_credit = pixel_clock_extended << 2;
+        default: sample_credit = 34'd0;
+      endcase
+      sample_rate_extended = $signed({3'b000, 32'(AUDIO_SAMPLE_RATE_HZ)});
+      sample_credit_extended = $signed({1'b0, sample_credit});
+      phase_delta_for_count = sample_rate_extended - sample_credit_extended;
+    end
+  endfunction
+
+  function automatic logic [34:0] phase_delta_magnitude(
+    input logic signed [34:0] phase_delta
+  );
+    begin
+      phase_delta_magnitude = phase_delta[34] ? ((~phase_delta) + 35'd1) : 35'(phase_delta);
+    end
+  endfunction
+
+  // Select one elaboration-time profile table, then store the signed credit
+  // delta with the packet snapshot. This avoids a dynamic 64-bit multiply and
+  // subtraction on the per-pixel accumulator feedback path.
+  function automatic logic signed [34:0] sample_phase_delta_for_packet(
+    input logic [7:0] vic,
+    input logic [2:0] sample_count,
+    input logic [31:0] runtime_pixel_clock_hz
+  );
+    begin
+      if (USE_VIDEO_PROFILE_CLOCKS != 0) begin
+        case (vic)
+          8'd1: begin
+            case (sample_count)
+              3'd1: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ);
+              3'd2: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ * 2);
+              3'd3: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ * 3);
+              3'd4: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ * 4);
+              default: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ);
+            endcase
+          end
+          8'd4, 8'd34: begin
+            case (sample_count)
+              3'd1: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ);
+              3'd2: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ * 2);
+              3'd3: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ * 3);
+              3'd4: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ * 4);
+              default: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ);
+            endcase
+          end
+          8'd16: begin
+            case (sample_count)
+              3'd1: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - 148500000);
+              3'd2: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - 297000000);
+              3'd3: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - 445500000);
+              3'd4: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ - 594000000);
+              default: sample_phase_delta_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ);
+            endcase
+          end
+          default: sample_phase_delta_for_packet = 35'sd0;
+        endcase
+      end else begin
+        sample_phase_delta_for_packet = phase_delta_for_count(sample_count, runtime_pixel_clock_hz);
+      end
+    end
+  endfunction
+
+  // Store the absolute value beside the signed phase delta. Profile entries
+  // are compile-time constants, so the negate is folded into the VIC/count
+  // lookup instead of sitting on the 1080p60 compare path.
+  function automatic logic [34:0] sample_phase_delta_magnitude_for_packet(
+    input logic [7:0] vic,
+    input logic [2:0] sample_count,
+    input logic [31:0] runtime_pixel_clock_hz
+  );
+    logic signed [34:0] runtime_delta;
+    begin
+      if (USE_VIDEO_PROFILE_CLOCKS != 0) begin
+        case (vic)
+          8'd1: begin
+            case (sample_count)
+              3'd1: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ));
+              3'd2: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ * 2));
+              3'd3: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ * 3));
+              3'd4: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - VGA_PROFILE_CLOCK_HZ * 4));
+              default: sample_phase_delta_magnitude_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ);
+            endcase
+          end
+          8'd4, 8'd34: begin
+            case (sample_count)
+              3'd1: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ));
+              3'd2: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ * 2));
+              3'd3: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ * 3));
+              3'd4: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - HD_PROFILE_CLOCK_HZ * 4));
+              default: sample_phase_delta_magnitude_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ);
+            endcase
+          end
+          8'd16: begin
+            case (sample_count)
+              3'd1: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - 148500000));
+              3'd2: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - 297000000));
+              3'd3: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - 445500000));
+              3'd4: sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(35'(AUDIO_SAMPLE_RATE_HZ - 594000000));
+              default: sample_phase_delta_magnitude_for_packet = 35'(AUDIO_SAMPLE_RATE_HZ);
+            endcase
+          end
+          default: sample_phase_delta_magnitude_for_packet = 35'd0;
+        endcase
+      end else begin
+        runtime_delta = phase_delta_for_count(sample_count, runtime_pixel_clock_hz);
+        sample_phase_delta_magnitude_for_packet = phase_delta_magnitude(runtime_delta);
+      end
+    end
+  endfunction
+
   function automatic logic [31:0] profile_h_total_from_vic(input logic [7:0] vic);
     case (vic)
       8'd1: profile_h_total_from_vic = 32'd800;
@@ -64,9 +309,22 @@ module hdmi_pcm_packet_source #(
                             (vic == 8'd34) || (vic == 8'd16);
   endfunction
 
+  function automatic logic [7:0] advance_frame_index(
+      input logic [7:0] frame_index,
+      input logic [2:0] count
+  );
+    logic [8:0] sum;
+    begin
+      sum = {1'b0,frame_index} + {6'd0,count};
+      if (sum >= 9'd192)
+        sum = sum - 9'd192;
+      advance_frame_index = 8'(sum);
+    end
+  endfunction
+
   generate if (ENABLE_HDMI_AUDIO) begin : g_hdmi_audio_enabled
     localparam integer SAMPLE_PHASE_WIDTH = USE_VIDEO_PROFILE_CLOCKS ? 28 : 32;
-    localparam integer ACR_PHASE_WIDTH = 32;
+    localparam integer ACR_PHASE_WIDTH = USE_VIDEO_PROFILE_CLOCKS ? 28 : 32;
     localparam integer ACR_PACKET_RATE_HZ = (128 * AUDIO_SAMPLE_RATE_HZ) / ACR_N;
 
     (* ASYNC_REG = "TRUE" *) logic audio_enable_meta, audio_enable_sync;
@@ -96,6 +354,8 @@ module hdmi_pcm_packet_source #(
     logic [ACR_PHASE_WIDTH-1:0] acr_line_phase;
     logic [63:0] acr_line_phase_increment;
     logic [63:0] acr_line_phase_increment_comb;
+    logic [ACR_PHASE_WIDTH-1:0] acr_line_phase_threshold;
+    logic [ACR_PHASE_WIDTH-1:0] acr_line_phase_threshold_comb;
     logic [63:0] acr_line_phase_sum;
     logic acr_line_tick, acr_line_tick_next;
     logic [31:0] pixel_clock_hz_prev, h_total_prev;
@@ -111,6 +371,31 @@ module hdmi_pcm_packet_source #(
     logic [47:0] sample_buffer [0:3];
     logic [7:0] next_frame_index;
     logic [7:0] first_buffer_frame_index;
+    logic [2:0] packet_sample_count_to_send;
+    logic [31:0] phase_credit_pixel_clock_hz;
+    logic [2:0] phase_credit_commit_adjustment;
+    logic [6:0] phase_credit_threshold_ge;
+    logic phase_credit_positive_overflow_no_commit;
+    logic phase_credit_positive_overflow_packet;
+    logic phase_credit_negative_underflow_packet;
+    logic phase_credit_positive_overflow_selected;
+    logic phase_credit_negative_underflow_selected;
+    logic phase_ge_2x_threshold_selected;
+    logic phase_ge_3x_threshold_selected;
+    logic phase_ge_4x_threshold_selected;
+    logic phase_ge_2x_q, phase_ge_3x_q, phase_ge_4x_q;
+    logic phase_ge_2x_next, phase_ge_3x_next, phase_ge_4x_next;
+    logic [2:0] packet_sample_count_q;
+    logic [2:0] packet_samples_remaining;
+    logic [31:0] extra_sample_credit;
+    logic [32:0] extra_sample_credit_sum;
+    logic extra_sample_credit_mode;
+    logic signed [63:0] packet_sample_phase_error;
+    logic signed [34:0] packet_sample_phase_delta_q;
+    logic [34:0] packet_sample_phase_delta_magnitude_q;
+    logic phase_error_reset_pending_q;
+    logic packet_active_q, packet_island_committed_q, pending_sample_commit;
+    logic sample_packet_commit_now, sample_packet_buffer_commit;
     wire signed [23:0] gained_left, gained_right;
     logic signed [23:0] gain_sample_left, gain_sample_right;
     logic signed [17:0] gain_coefficient;
@@ -120,7 +405,7 @@ module hdmi_pcm_packet_source #(
     logic acr_request, avi_request, infoframe_request, sample_request;
     logic select_acr, select_avi, select_infoframe, select_sample;
     logic select_acr_q, select_avi_q, select_infoframe_q, select_sample_q;
-    logic packet_launch, packet_offer_q, packet_handshake;
+    logic packet_launch, packet_offer_q, packet_payload_ready_q, packet_handshake;
     logic second_slot_used;
     logic packet_prepare_window;
     logic packet_sample_fire;
@@ -207,8 +492,11 @@ module hdmi_pcm_packet_source #(
     assign audio_overflow_event = 1'b0;
     // A pending packet may be discarded only after the link has safely selected DVI.
     // Audio disable stops future audio packets; a loaded packet completes at its boundary.
-    assign packet_cancel = !pixel_audio_enable && !packet_active;
-    assign packet_cancel_link = !hdmi_mode_active && !packet_active;
+    // Cancellation blocks only packets that have not reached a committed
+    // island. The assembler and scheduler already protect committed packets;
+    // do not feed packet_active back through the shared buffer control cone.
+    assign packet_cancel = !pixel_audio_enable;
+    assign packet_cancel_link = !hdmi_mode_active;
 
     audio_pcm_async_fifo #(
       .DATA_WIDTH(48), .ADDR_WIDTH(FIFO_ADDR_WIDTH)
@@ -265,6 +553,7 @@ module hdmi_pcm_packet_source #(
                              phase_low_difference[PHASE_LOW_WIDTH-1:0]};
       else
         sample_phase_next = sample_phase + SAMPLE_PHASE_WIDTH'(AUDIO_SAMPLE_RATE_HZ);
+
       if (USE_VIDEO_PROFILE_CLOCKS) begin
         case (video_vic)
           8'd1: acr_line_phase_increment_comb = 64'(ACR_PACKET_RATE_HZ) * 64'd800;
@@ -275,19 +564,52 @@ module hdmi_pcm_packet_source #(
       end else begin
         acr_line_phase_increment_comb = 64'(ACR_PACKET_RATE_HZ) * 64'(h_total);
       end
+
+      // For supported profiles, acr_line_phase is in [0, P) and the
+      // per-line credit D is less than P. Therefore
+      //   E + D >= P  iff  E >= P - D.
+      // Register P-D with D so the per-pixel ACR due path is one 28-bit
+      // compare, rather than a 64-bit phase add followed by another compare.
+      acr_line_phase_threshold_comb = '0;
+      if (USE_VIDEO_PROFILE_CLOCKS) begin
+        case (video_vic)
+          8'd1: acr_line_phase_threshold_comb =
+              ACR_PHASE_WIDTH'(VGA_PROFILE_CLOCK_HZ - (ACR_PACKET_RATE_HZ * 800));
+          8'd4: acr_line_phase_threshold_comb =
+              ACR_PHASE_WIDTH'(HD_PROFILE_CLOCK_HZ - (ACR_PACKET_RATE_HZ * 1650));
+          8'd34: acr_line_phase_threshold_comb =
+              ACR_PHASE_WIDTH'(HD_PROFILE_CLOCK_HZ - (ACR_PACKET_RATE_HZ * 2200));
+          8'd16: acr_line_phase_threshold_comb =
+              ACR_PHASE_WIDTH'(148_500_000 - (ACR_PACKET_RATE_HZ * 2200));
+          default: acr_line_phase_threshold_comb = '0;
+        endcase
+      end else if ((scheduler_pixel_clock_hz != 32'd0) &&
+                   (acr_line_phase_increment_comb < 64'(scheduler_pixel_clock_hz))) begin
+        acr_line_phase_threshold_comb = ACR_PHASE_WIDTH'(
+            scheduler_pixel_clock_hz - acr_line_phase_increment_comb);
+      end
+
       acr_line_phase_sum = 64'(acr_line_phase) + acr_line_phase_increment;
-      acr_line_tick_next = (scheduler_pixel_clock_hz != 32'd0) &&
-                      (scheduler_h_total != 32'd0) &&
-                      (acr_line_phase_sum >= 64'(scheduler_pixel_clock_hz));
+      if ((scheduler_pixel_clock_hz == 32'd0) || (scheduler_h_total == 32'd0) ||
+          profile_params_changed)
+        acr_line_tick_next = 1'b0;
+      else if (USE_VIDEO_PROFILE_CLOCKS ||
+               (acr_line_phase_increment < 64'(scheduler_pixel_clock_hz)))
+        acr_line_tick_next = acr_line_phase >= acr_line_phase_threshold;
+      else
+        acr_line_tick_next = acr_line_phase_sum >= 64'(scheduler_pixel_clock_hz);
     end
 
-    // Register the mode-constant multiply before phase arithmetic.
+    // Register mode-constant phase increment and P-D threshold before the
+    // pixel-by-pixel compare. Both correspond to the same active profile.
     always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
       if (!pixel_aresetn) begin
         acr_line_phase_increment <= 0;
+        acr_line_phase_threshold <= 32'd0;
         acr_line_tick <= 1'b0;
       end else begin
         acr_line_phase_increment <= acr_line_phase_increment_comb;
+        acr_line_phase_threshold <= acr_line_phase_threshold_comb;
         // Phase changes only at line_prepare; settle this decision before the next line.
         acr_line_tick <= acr_line_tick_next;
       end
@@ -376,25 +698,31 @@ module hdmi_pcm_packet_source #(
       end else begin
         if (rd_clear) begin
           buffered_sample_count <= 3'd0;
-        end else begin
-          case ({gain_output_valid, packet_sample_fire})
-            2'b00: begin end
-            2'b01: buffered_sample_count <= 3'd0;
-            2'b10: begin
-              if (buffered_sample_count == 3'd0)
-                first_buffer_frame_index <= next_frame_index;
-              if (buffered_sample_count < 3'd4) begin
-                sample_buffer[buffered_sample_count] <= {gained_right, gained_left};
-                buffered_sample_count <= buffered_sample_count + 1'b1;
-              end
-            end
-            2'b11: begin
-              // 包装入旧四帧时，恰好同时到达的新帧成为下一包的首帧。
-              sample_buffer[0] <= {gained_right, gained_left};
-              buffered_sample_count <= 3'd1;
+        end else if (sample_packet_buffer_commit) begin
+          // Consume only the snapshotted packet count. Keep the remaining
+          // samples ordered and append a same-cycle gained sample afterward.
+          for (sample_index = 0; sample_index < 4; sample_index = sample_index + 1)
+            if (sample_index < packet_samples_remaining)
+              sample_buffer[sample_index] <=
+                  sample_buffer[sample_index + packet_sample_count_q];
+          if (gain_output_valid && packet_samples_remaining < 3'd4)
+            sample_buffer[packet_samples_remaining] <= {gained_right, gained_left};
+          buffered_sample_count <= packet_samples_remaining +
+                                   (gain_output_valid ? 3'd1 : 3'd0);
+          if (packet_samples_remaining == 3'd0) begin
+            if (gain_output_valid)
               first_buffer_frame_index <= next_frame_index;
-            end
-          endcase
+          end else begin
+            first_buffer_frame_index <=
+                advance_frame_index(first_buffer_frame_index, packet_sample_count_q);
+          end
+        end else if (gain_output_valid) begin
+          if (buffered_sample_count == 3'd0)
+            first_buffer_frame_index <= next_frame_index;
+          if (buffered_sample_count < 3'd4) begin
+            sample_buffer[buffered_sample_count] <= {gained_right, gained_left};
+            buffered_sample_count <= buffered_sample_count + 1'b1;
+          end
         end
 
         if (gain_output_valid) begin
@@ -407,7 +735,8 @@ module hdmi_pcm_packet_source #(
     end
 
     hdmi_audio_sample_packet #(.AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ)) u_sample_packet (
-      .stereo_sample(sample_buffer), .sample_count(buffered_sample_count), .sample_flat(4'b0000),
+      .stereo_sample(sample_buffer), .sample_count(packet_sample_count_q),
+      .sample_flat(4'b0000),
       .first_frame_index(first_buffer_frame_index), .header(sample_header),
       .subpacket(sample_sub)
     );
@@ -420,7 +749,9 @@ module hdmi_pcm_packet_source #(
                     .header(acr_header), .subpacket(acr_sub));
     hdmi_audio_infoframe #(.AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ), .AUDIO_SAMPLE_SIZE_BITS(24))
       u_audio_infoframe (.header(info_header), .subpacket(info_sub));
-    hdmi_avi_infoframe u_avi_infoframe (
+    hdmi_avi_infoframe #(
+      .COLOR_MODE(AVI_COLOR_MODE), .COLORIMETRY(AVI_COLORIMETRY), .YCC_RANGE(AVI_YCC_RANGE)
+    ) u_avi_infoframe (
       .video_vic(video_vic), .header(avi_header), .subpacket(avi_sub)
     );
 
@@ -430,38 +761,165 @@ module hdmi_pcm_packet_source #(
     assign avi_request = hdmi_mode_active && avi_due;
     assign infoframe_request = audio_packets_enabled && infoframe_due;
     assign sample_request = audio_packets_enabled && (buffered_sample_count != 3'd0);
+    assign extra_sample_credit_mode = (MAX_AUDIO_SAMPLES_PER_PACKET == 2) &&
+        (EXTRA_SAMPLE_CREDIT_INCREMENT > 0) &&
+        (AUDIO_SAMPLE_RATE_HZ == 192_000) && USE_VIDEO_PROFILE_CLOCKS &&
+        (video_vic == 8'd1);
+    assign extra_sample_credit_sum =
+        {1'b0,extra_sample_credit} + 33'(EXTRA_SAMPLE_CREDIT_INCREMENT);
+
+    always_comb begin
+      phase_credit_pixel_clock_hz = USE_VIDEO_PROFILE_CLOCKS ?
+                                    profile_clock_from_vic(video_vic) : pixel_clock_hz;
+      phase_credit_commit_adjustment = sample_packet_buffer_commit ?
+                                       packet_sample_count_q : 3'd0;
+      // E_next >= k*P is equivalent to E >= (k+n)*P - Fs when n
+      // samples commit. Precompute the seven unique thresholds (k+n=2..8),
+      // then select the three required comparisons after they are complete.
+      // The 64-bit wrap checks are shared once per candidate delta, instead
+      // of being replicated in all fifteen threshold/count combinations.
+      phase_credit_threshold_ge[0] = phase_error_ge_positive_threshold(
+          packet_sample_phase_error,
+          phase_credit_next_threshold(video_vic, 4'd2, pixel_clock_hz));
+      phase_credit_threshold_ge[1] = phase_error_ge_positive_threshold(
+          packet_sample_phase_error,
+          phase_credit_next_threshold(video_vic, 4'd3, pixel_clock_hz));
+      phase_credit_threshold_ge[2] = phase_error_ge_positive_threshold(
+          packet_sample_phase_error,
+          phase_credit_next_threshold(video_vic, 4'd4, pixel_clock_hz));
+      phase_credit_threshold_ge[3] = phase_error_ge_positive_threshold(
+          packet_sample_phase_error,
+          phase_credit_next_threshold(video_vic, 4'd5, pixel_clock_hz));
+      phase_credit_threshold_ge[4] = phase_error_ge_positive_threshold(
+          packet_sample_phase_error,
+          phase_credit_next_threshold(video_vic, 4'd6, pixel_clock_hz));
+      phase_credit_threshold_ge[5] = phase_error_ge_positive_threshold(
+          packet_sample_phase_error,
+          phase_credit_next_threshold(video_vic, 4'd7, pixel_clock_hz));
+      phase_credit_threshold_ge[6] = phase_error_ge_positive_threshold(
+          packet_sample_phase_error,
+          phase_credit_next_threshold(video_vic, 4'd8, pixel_clock_hz));
+
+      phase_credit_positive_overflow_no_commit = phase_error_positive_overflow(
+          packet_sample_phase_error, 35'(AUDIO_SAMPLE_RATE_HZ));
+      phase_credit_positive_overflow_packet = phase_error_positive_overflow(
+          packet_sample_phase_error, packet_sample_phase_delta_q);
+      phase_credit_negative_underflow_packet = phase_error_negative_underflow(
+          packet_sample_phase_error, packet_sample_phase_delta_q[34],
+          packet_sample_phase_delta_magnitude_q);
+      phase_credit_positive_overflow_selected = sample_packet_buffer_commit ?
+          phase_credit_positive_overflow_packet : phase_credit_positive_overflow_no_commit;
+      phase_credit_negative_underflow_selected = sample_packet_buffer_commit &&
+          phase_credit_negative_underflow_packet;
+
+      phase_ge_2x_threshold_selected = 1'b0;
+      phase_ge_3x_threshold_selected = 1'b0;
+      phase_ge_4x_threshold_selected = 1'b0;
+      case (phase_credit_commit_adjustment)
+        3'd0: begin
+          phase_ge_2x_threshold_selected = phase_credit_threshold_ge[0];
+          phase_ge_3x_threshold_selected = phase_credit_threshold_ge[1];
+          phase_ge_4x_threshold_selected = phase_credit_threshold_ge[2];
+        end
+        3'd1: begin
+          phase_ge_2x_threshold_selected = phase_credit_threshold_ge[1];
+          phase_ge_3x_threshold_selected = phase_credit_threshold_ge[2];
+          phase_ge_4x_threshold_selected = phase_credit_threshold_ge[3];
+        end
+        3'd2: begin
+          phase_ge_2x_threshold_selected = phase_credit_threshold_ge[2];
+          phase_ge_3x_threshold_selected = phase_credit_threshold_ge[3];
+          phase_ge_4x_threshold_selected = phase_credit_threshold_ge[4];
+        end
+        3'd3: begin
+          phase_ge_2x_threshold_selected = phase_credit_threshold_ge[3];
+          phase_ge_3x_threshold_selected = phase_credit_threshold_ge[4];
+          phase_ge_4x_threshold_selected = phase_credit_threshold_ge[5];
+        end
+        3'd4: begin
+          phase_ge_2x_threshold_selected = phase_credit_threshold_ge[4];
+          phase_ge_3x_threshold_selected = phase_credit_threshold_ge[5];
+          phase_ge_4x_threshold_selected = phase_credit_threshold_ge[6];
+        end
+        default: begin end
+      endcase
+
+      if (phase_credit_positive_overflow_selected) begin
+        phase_ge_2x_next = 1'b0;
+        phase_ge_3x_next = 1'b0;
+        phase_ge_4x_next = 1'b0;
+      end else if (phase_credit_negative_underflow_selected) begin
+        phase_ge_2x_next = 1'b1;
+        phase_ge_3x_next = 1'b1;
+        phase_ge_4x_next = 1'b1;
+      end else begin
+        phase_ge_2x_next = phase_ge_2x_threshold_selected;
+        phase_ge_3x_next = phase_ge_3x_threshold_selected;
+        phase_ge_4x_next = phase_ge_4x_threshold_selected;
+      end
+      packet_sample_count_to_send = buffered_sample_count;
+      if (USE_PACKET_PHASE_CREDIT) begin
+        if (buffered_sample_count != 3'd0) begin
+          if (phase_credit_pixel_clock_hz == 32'd0)
+            packet_sample_count_to_send = 3'd1;
+          else if (phase_ge_4x_q)
+            packet_sample_count_to_send = 3'd4;
+          else if (phase_ge_3x_q)
+            packet_sample_count_to_send = 3'd3;
+          else if (phase_ge_2x_q)
+            packet_sample_count_to_send = 3'd2;
+          else
+            packet_sample_count_to_send = 3'd1;
+          if (packet_sample_count_to_send > buffered_sample_count)
+            packet_sample_count_to_send = buffered_sample_count;
+        end else begin
+          packet_sample_count_to_send = 3'd0;
+        end
+      end else begin
+        if (buffered_sample_count > 3'(MAX_AUDIO_SAMPLES_PER_PACKET))
+          packet_sample_count_to_send = 3'(MAX_AUDIO_SAMPLES_PER_PACKET);
+        if (extra_sample_credit_mode &&
+            (extra_sample_credit_sum >= 33'd65_536) &&
+            (buffered_sample_count >= 3'd3))
+          packet_sample_count_to_send = 3'd3;
+      end
+    end
 
     // Select one packet when the line token arrives, then hold a complete
     // snapshot for the assembler. This breaks the horizontal-coordinate and
     // ACR priority cone away from the assembler's 248 payload-register enables.
-    // CTS 1.4b §7.8.2 gives buffered audio samples priority over auxiliary packets.
-    assign select_sample = sample_request;
-    // ACR uses the secondary island after the line token latches acr_due.
-    assign select_acr = second_slot_window && !sample_request && acr_request;
-    assign select_avi = !sample_request && !select_acr && avi_request;
-    assign select_infoframe = !sample_request && !select_acr && !avi_request &&
-                              infoframe_request;
+    // CTS 1.4b §7.8.2 gives Audio Sample Packets priority, while ACR values
+    // must still meet their exact average update rate. Keep samples in the
+    // primary line slot; use a due secondary slot for ACR and per-frame AVI/
+    // Audio InfoFrame deadlines before spending that slot on another sample.
+    assign select_acr = acr_request && (second_slot_window || !sample_request);
+    assign select_avi = avi_request && !select_acr &&
+                        (second_slot_window || !sample_request);
+    assign select_infoframe = infoframe_request && !select_acr && !select_avi &&
+                              (second_slot_window || !sample_request);
+    assign select_sample = sample_request && !select_acr && !select_avi &&
+                           !select_infoframe;
 
-    assign candidate_packet_header = ({24{select_sample}} & sample_header) |
-                                     ({24{select_acr}} & acr_header) |
-                                     ({24{select_infoframe}} & info_header) |
-                                     ({24{select_avi}} & avi_header);
-    assign candidate_packet_sub0 = ({56{select_sample}} & sample_sub[0]) |
-                                   ({56{select_acr}} & acr_sub[0]) |
-                                   ({56{select_infoframe}} & info_sub[0]) |
-                                   ({56{select_avi}} & avi_sub[0]);
-    assign candidate_packet_sub1 = ({56{select_sample}} & sample_sub[1]) |
-                                   ({56{select_acr}} & acr_sub[1]) |
-                                   ({56{select_infoframe}} & info_sub[1]) |
-                                   ({56{select_avi}} & avi_sub[1]);
-    assign candidate_packet_sub2 = ({56{select_sample}} & sample_sub[2]) |
-                                   ({56{select_acr}} & acr_sub[2]) |
-                                   ({56{select_infoframe}} & info_sub[2]) |
-                                   ({56{select_avi}} & avi_sub[2]);
-    assign candidate_packet_sub3 = ({56{select_sample}} & sample_sub[3]) |
-                                   ({56{select_acr}} & acr_sub[3]) |
-                                   ({56{select_infoframe}} & info_sub[3]) |
-                                   ({56{select_avi}} & avi_sub[3]);
+    assign candidate_packet_header = ({24{select_sample_q}} & sample_header) |
+                                     ({24{select_acr_q}} & acr_header) |
+                                     ({24{select_infoframe_q}} & info_header) |
+                                     ({24{select_avi_q}} & avi_header);
+    assign candidate_packet_sub0 = ({56{select_sample_q}} & sample_sub[0]) |
+                                   ({56{select_acr_q}} & acr_sub[0]) |
+                                   ({56{select_infoframe_q}} & info_sub[0]) |
+                                   ({56{select_avi_q}} & avi_sub[0]);
+    assign candidate_packet_sub1 = ({56{select_sample_q}} & sample_sub[1]) |
+                                   ({56{select_acr_q}} & acr_sub[1]) |
+                                   ({56{select_infoframe_q}} & info_sub[1]) |
+                                   ({56{select_avi_q}} & avi_sub[1]);
+    assign candidate_packet_sub2 = ({56{select_sample_q}} & sample_sub[2]) |
+                                   ({56{select_acr_q}} & acr_sub[2]) |
+                                   ({56{select_infoframe_q}} & info_sub[2]) |
+                                   ({56{select_avi_q}} & avi_sub[2]);
+    assign candidate_packet_sub3 = ({56{select_sample_q}} & sample_sub[3]) |
+                                   ({56{select_acr_q}} & acr_sub[3]) |
+                                   ({56{select_infoframe_q}} & info_sub[3]) |
+                                   ({56{select_avi_q}} & avi_sub[3]);
 
     assign packet_prepare_window = line_prepare ||
                                    (second_slot_window && !second_slot_used);
@@ -470,56 +928,185 @@ module hdmi_pcm_packet_source #(
                            (select_acr || select_avi || select_infoframe || select_sample) &&
                            !packet_cancel_link &&
                            !(select_sample && gain_output_valid) &&
-                           (!packet_cancel || (candidate_packet_header[7:0] == 8'h82));
-    assign packet_valid = packet_offer_q && !packet_cancel_link &&
-                          (!packet_cancel || (packet_header_q[7:0] == 8'h82));
+                           (!packet_cancel || select_avi);
+    assign packet_valid = packet_offer_q && packet_payload_ready_q && !packet_cancel_link &&
+                          (!packet_cancel || select_avi_q);
+    assign packet_is_avi_offer = packet_offer_q && select_avi_q;
     assign packet_header = packet_header_q;
     assign packet_sub0 = packet_sub0_q;
     assign packet_sub1 = packet_sub1_q;
     assign packet_sub2 = packet_sub2_q;
     assign packet_sub3 = packet_sub3_q;
     assign packet_handshake = packet_valid && packet_ready;
-    assign packet_sample_fire = packet_handshake && select_sample_q;
+    assign sample_packet_commit_now = packet_island_committed && !packet_island_committed_q &&
+                                      pending_sample_commit;
+    assign packet_sample_fire = sample_packet_commit_now;
+    assign packet_samples_remaining = buffered_sample_count -
+        (sample_packet_buffer_commit ? packet_sample_count_q : 3'd0);
+
+    // Freeze the sample count while the assembler owns a packet. It is a
+    // compact control register, so capture the exact phase-selected count at
+    // launch without putting that late launch pulse on the wide payload bus.
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+      if (!pixel_aresetn) begin
+        packet_sample_count_q <= 3'd0;
+      end else if (!packet_offer_q && packet_ready) begin
+        packet_sample_count_q <= packet_sample_count_to_send;
+      end
+    end
+
+    // Selection is registered at launch. Capture the selected payload on the
+    // following pixel so scheduler-window/priority decode only drives a few
+    // selection flops, never the 248-bit payload register enable or data mux.
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+      if (!pixel_aresetn) begin
+        packet_header_q <= '0;
+        packet_sub0_q <= '0;
+        packet_sub1_q <= '0;
+        packet_sub2_q <= '0;
+        packet_sub3_q <= '0;
+      end else if (packet_offer_q && !packet_payload_ready_q) begin
+        packet_header_q <= candidate_packet_header;
+        packet_sub0_q <= candidate_packet_sub0;
+        packet_sub1_q <= candidate_packet_sub1;
+        packet_sub2_q <= candidate_packet_sub2;
+        packet_sub3_q <= candidate_packet_sub3;
+      end
+    end
+
+    // Track the registered packet-count snapshot continuously. Packet launch
+    // and the eventual island commit are separated by the serializer's line
+    // preparation window, so the delta is ready before either commit pulse.
+    // Removing packet_launch from this register's enable path also keeps the
+    // scheduler's wide phase counter out of the phase-credit arithmetic cone.
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+      if (!pixel_aresetn) begin
+        packet_sample_phase_delta_q <= 35'sd0;
+        packet_sample_phase_delta_magnitude_q <= 35'd0;
+      end else if (!USE_PACKET_PHASE_CREDIT || !pixel_audio_enable ||
+                   profile_params_changed || (pixel_clock_hz == 32'd0)) begin
+        packet_sample_phase_delta_q <= 35'sd0;
+        packet_sample_phase_delta_magnitude_q <= 35'd0;
+      end else begin
+        packet_sample_phase_delta_q <= sample_phase_delta_for_packet(
+            video_vic, packet_sample_count_q, pixel_clock_hz);
+        packet_sample_phase_delta_magnitude_q <= sample_phase_delta_magnitude_for_packet(
+            video_vic, packet_sample_count_q, pixel_clock_hz);
+      end
+    end
 
     always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
       if (!pixel_aresetn) begin
         second_slot_used <= 1'b0;
-      end else if (rd_clear || profile_params_changed || line_prepare) begin
+      end else if (rd_clear || profile_params_changed || line_prepare ||
+                   !second_slot_window) begin
         second_slot_used <= 1'b0;
       end else if (packet_launch && second_slot_window) begin
         second_slot_used <= 1'b1;
       end
     end
 
+    // Reserve sample frames when a packet is offered. Dequeue them only when
+    // the assembler actually starts the packet; a cancelled unstarted packet
+    // leaves the samples in the FIFO-side buffer.
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+      if (!pixel_aresetn) begin
+        packet_active_q <= 1'b0;
+        packet_island_committed_q <= 1'b0;
+        pending_sample_commit <= 1'b0;
+        extra_sample_credit <= 32'd0;
+        packet_sample_phase_error <= 64'sd0;
+        phase_error_reset_pending_q <= 1'b0;
+        sample_packet_buffer_commit <= 1'b0;
+        phase_ge_2x_q <= 1'b0;
+        phase_ge_3x_q <= 1'b0;
+        phase_ge_4x_q <= 1'b0;
+      end else begin
+        packet_active_q <= packet_active;
+        packet_island_committed_q <= packet_island_committed;
+        // Register the commit pulse before it fans out to the sample-buffer
+        // shift/enable network. The reserved packet is already snapshotted in
+        // the assembler, so the buffer may retire its frames one pixel later.
+        sample_packet_buffer_commit <= !rd_clear && sample_packet_commit_now;
+        phase_error_reset_pending_q <= profile_params_changed;
+        if (rd_clear || !pixel_audio_enable || phase_error_reset_pending_q ||
+            !USE_PACKET_PHASE_CREDIT || (pixel_clock_hz == 32'd0))
+          packet_sample_phase_error <= 64'sd0;
+        else if (sample_packet_buffer_commit)
+          packet_sample_phase_error <= packet_sample_phase_error +
+              $signed({{29{packet_sample_phase_delta_q[34]}}, packet_sample_phase_delta_q});
+        else
+          packet_sample_phase_error <= packet_sample_phase_error +
+                                       $signed(64'(AUDIO_SAMPLE_RATE_HZ));
+
+        if (rd_clear || !pixel_audio_enable || profile_params_changed ||
+            phase_error_reset_pending_q || !USE_PACKET_PHASE_CREDIT ||
+            (pixel_clock_hz == 32'd0)) begin
+          phase_ge_2x_q <= 1'b0;
+          phase_ge_3x_q <= 1'b0;
+          phase_ge_4x_q <= 1'b0;
+        end else begin
+          phase_ge_2x_q <= phase_ge_2x_next;
+          phase_ge_3x_q <= phase_ge_3x_next;
+          phase_ge_4x_q <= phase_ge_4x_next;
+        end
+        if (rd_clear || !pixel_audio_enable || profile_params_changed) begin
+          pending_sample_commit <= 1'b0;
+          extra_sample_credit <= 32'd0;
+        end else if (sample_packet_commit_now) begin
+          pending_sample_commit <= 1'b0;
+          if (extra_sample_credit_mode) begin
+            if (packet_sample_count_q == 3'd3 &&
+                extra_sample_credit_sum >= 33'd65_536)
+              extra_sample_credit <= 32'(extra_sample_credit_sum - 33'd65_536);
+            else if (extra_sample_credit_sum > 33'd131_071)
+              extra_sample_credit <= 32'd131_071;
+            else
+              extra_sample_credit <= 32'(extra_sample_credit_sum);
+          end else begin
+            extra_sample_credit <= 32'd0;
+          end
+        end else if (pending_sample_commit && !packet_active &&
+                     (packet_cancel_link ||
+                      (packet_cancel && !packet_island_committed))) begin
+          pending_sample_commit <= 1'b0;
+        end else if (packet_launch && select_sample) begin
+          pending_sample_commit <= 1'b1;
+        end
+      end
+    end
+
     always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
       if (!pixel_aresetn) begin
         packet_offer_q <= 1'b0;
-        packet_header_q <= '0;
-        packet_sub0_q <= '0;
-        packet_sub1_q <= '0;
-        packet_sub2_q <= '0;
-        packet_sub3_q <= '0;
+        packet_payload_ready_q <= 1'b0;
         select_acr_q <= 1'b0;
         select_avi_q <= 1'b0;
         select_infoframe_q <= 1'b0;
         select_sample_q <= 1'b0;
-      end else if (packet_handshake) begin
-        packet_offer_q <= 1'b0;
-      end else if (packet_offer_q &&
-                   (packet_cancel_link ||
-                    (packet_cancel && (packet_header_q[7:0] != 8'h82)))) begin
-        packet_offer_q <= 1'b0;
-      end else if (packet_launch) begin
-        packet_offer_q <= 1'b1;
-        packet_header_q <= candidate_packet_header;
-        packet_sub0_q <= candidate_packet_sub0;
-        packet_sub1_q <= candidate_packet_sub1;
-        packet_sub2_q <= candidate_packet_sub2;
-        packet_sub3_q <= candidate_packet_sub3;
-        select_acr_q <= select_acr;
-        select_avi_q <= select_avi;
-        select_infoframe_q <= select_infoframe;
-        select_sample_q <= select_sample;
+      end else begin
+        // Keep the selector metadata current while idle. At launch it is
+        // already one small registered vector, so the scheduler/audio-enable
+        // controls do not fan out to the payload snapshot registers.
+        if (!packet_offer_q && packet_ready) begin
+          select_acr_q <= select_acr;
+          select_avi_q <= select_avi;
+          select_infoframe_q <= select_infoframe;
+          select_sample_q <= select_sample;
+        end
+        if (packet_handshake) begin
+          packet_offer_q <= 1'b0;
+          packet_payload_ready_q <= 1'b0;
+        end else if (packet_offer_q &&
+                     (packet_cancel_link || (packet_cancel && !select_avi_q))) begin
+          packet_offer_q <= 1'b0;
+          packet_payload_ready_q <= 1'b0;
+        end else if (packet_launch) begin
+          packet_offer_q <= 1'b1;
+          packet_payload_ready_q <= 1'b0;
+        end else if (packet_offer_q && !packet_payload_ready_q) begin
+          packet_payload_ready_q <= 1'b1;
+        end
       end
     end
 
@@ -559,10 +1146,17 @@ module hdmi_pcm_packet_source #(
           infoframe_due <= 1'b1;
         end else begin
           if (line_prepare) begin
-            if (acr_line_tick)
+            if (USE_VIDEO_PROFILE_CLOCKS ||
+                (acr_line_phase_increment < 64'(scheduler_pixel_clock_hz))) begin
+              if (acr_line_tick)
+                acr_line_phase <= acr_line_phase - acr_line_phase_threshold;
+              else
+                acr_line_phase <= acr_line_phase + ACR_PHASE_WIDTH'(acr_line_phase_increment);
+            end else if (acr_line_tick) begin
               acr_line_phase <= 32'(acr_line_phase_sum - 64'(scheduler_pixel_clock_hz));
-            else
+            end else begin
               acr_line_phase <= acr_line_phase_sum[ACR_PHASE_WIDTH-1:0];
+            end
           end
 
           case ({line_prepare && acr_line_tick,
@@ -590,6 +1184,10 @@ module hdmi_pcm_packet_source #(
     initial begin
       if (ACR_N <= 0 || ACR_PACKET_RATE_HZ <= 0)
         $error("ACR_N must produce a positive HDMI 1.4b CTS update rate");
+      if (MAX_AUDIO_SAMPLES_PER_PACKET < 1 || MAX_AUDIO_SAMPLES_PER_PACKET > 4)
+        $error("MAX_AUDIO_SAMPLES_PER_PACKET must be in the range 1..4");
+      if (EXTRA_SAMPLE_CREDIT_INCREMENT < 1 || EXTRA_SAMPLE_CREDIT_INCREMENT > 65_535)
+        $error("EXTRA_SAMPLE_CREDIT_INCREMENT must be in the range 1..65535");
     end
   end else begin : g_hdmi_audio_disabled
     logic vsync_q;
@@ -597,7 +1195,9 @@ module hdmi_pcm_packet_source #(
     logic avi_due;
     logic [23:0] avi_header;
     logic [55:0] avi_sub [0:3];
-    hdmi_avi_infoframe u_avi_infoframe (
+    hdmi_avi_infoframe #(
+      .COLOR_MODE(AVI_COLOR_MODE), .COLORIMETRY(AVI_COLORIMETRY), .YCC_RANGE(AVI_YCC_RANGE)
+    ) u_avi_infoframe (
       .video_vic(video_vic), .header(avi_header), .subpacket(avi_sub)
     );
     assign vsync_rise = vsync && !vsync_q;

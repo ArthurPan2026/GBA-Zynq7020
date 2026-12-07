@@ -4,6 +4,8 @@
 module hdmi_acr_packet #(
   parameter integer AUDIO_SAMPLE_RATE_HZ = 48_000,
   parameter integer ACR_N =
+      (AUDIO_SAMPLE_RATE_HZ == 32_000) ? 4_096 :
+      (AUDIO_SAMPLE_RATE_HZ == 44_100) ? 6_272 :
       (AUDIO_SAMPLE_RATE_HZ == 96_000) ? 12_288 :
       (AUDIO_SAMPLE_RATE_HZ == 192_000) ? 24_576 : 6_144,
   parameter bit USE_VIDEO_PROFILE_CLOCKS = 1'b0,
@@ -67,10 +69,12 @@ module hdmi_acr_packet #(
   end
 
   initial begin
-    if (AUDIO_SAMPLE_RATE_HZ != 48_000 &&
+    if (AUDIO_SAMPLE_RATE_HZ != 32_000 &&
+        AUDIO_SAMPLE_RATE_HZ != 44_100 &&
+        AUDIO_SAMPLE_RATE_HZ != 48_000 &&
         AUDIO_SAMPLE_RATE_HZ != 96_000 &&
         AUDIO_SAMPLE_RATE_HZ != 192_000)
-      $error("HDMI 1.4b 24-bit LPCM profile supports 48, 96, or 192 kHz");
+      $error("HDMI 1.4b LPCM profile supports 32, 44.1, 48, 96, or 192 kHz");
     if (ACR_N <= 0 || ACR_N > 20'hFFFFF)
       $error("HDMI ACR requires a positive 20-bit N value");
   end
