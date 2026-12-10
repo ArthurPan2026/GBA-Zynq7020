@@ -2,7 +2,7 @@
 
 ## FPGAFlow 构建
 
-安装 FPGAFlow 0.3.1 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
+安装 FPGAFlow 1.1.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
 
 ```sh
 fpga-flow --project fpga-project.toml doctor --stage hardware
@@ -63,7 +63,10 @@ Flash 型号为 `w25q128jv-qspi-x4-single`，容量 16 MiB，offset 为 0，blan
 
 ```sh
 fpga-flow --project fpga-project.toml validate --suite host-regression
-fpga-flow --project fpga-project.toml validate --suite rtl --target zybo_z7_20
+fpga-flow --project fpga-project.toml validate --suite rtl-project --target zybo_z7_20
+fpga-flow --project fpga-project.toml validate --suite rtl-cpu --target zybo_z7_20
+python3 tests/formal/rtl/run_rtl_formal.py
+python3 tests/formal/gba_core/run_gba_core_formal.py
 fpga-flow --project fpga-project.toml validate --suite board-smoke --target zybo_z7_20 --allow-side-effects
 fpga-flow --project fpga-project.toml validate --suite board-runtime --target zybo_z7_20 --allow-side-effects
 ```

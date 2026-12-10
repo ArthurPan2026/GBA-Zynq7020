@@ -2,7 +2,7 @@
 
 ## 准备环境
 
-安装 Vivado/Vitis 2025.2.1、Zynq-7000 支持和 Zybo Z7-20 板卡文件。安装 Python 3.15 与 FPGAFlow 0.3.1。
+安装 Vivado/Vitis 2025.2.1、Zynq-7000 支持和 Zybo Z7-20 板卡文件。安装 Python 3.15 与 FPGAFlow 1.1.0。
 
 ```sh
 git clone https://github.com/ArthurPan2026/FPGAFlow.git
@@ -40,4 +40,4 @@ Vivado GUI 打开 `vivado/gba-zynq7020.xpr`。Vitis 使用 `src/ps/app/src/app.y
 
 ## 文档入口
 
-[系统架构](architecture.md) · [维护说明](fpga-flow-maintainer.md) · [验证矩阵](verification.md) · [当前交付记录](validation-2026-11-24-delivery.md)
+[系统架构](architecture.md) · [维护说明](fpga-flow-maintainer.md) · [验证矩阵](verification.md) · [2026-12-10 排查与验证](investigation-2026-12-10-bios-and-cputurbo-fixes.md)

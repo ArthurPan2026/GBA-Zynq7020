@@ -6,7 +6,7 @@
 
 图 1 Zynq-7000 PS 运行 FreeRTOS 应用，PL 运行 GBA 核心、帧采集、PCM 和显示接口。PS 将 SD ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布与 VDMA 帧缓冲。PL Capture BRAM 保存 240×160 RGB565 游戏帧快照。
 
-PS 应用管理 SD ROM、存档、USB 手柄和中文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 EmbeddedVideoIP，PL 最近邻 scaler 按 fit 区域输出。
+PS 应用管理 SD ROM、存档、USB 手柄和中文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.0 输出 HDMI 视频流。
 
 PL 的 GBA 核心产生游戏像素与 PCM。音频封装将 16-bit PCM 放入 24-bit 槽位，低位补 8 个零，送入 HDMI 双声道 AXI 流。音频路由支持 HDMI 与 I²S。
 
@@ -20,7 +20,7 @@ PS/PL 契约由 `config/ps-pl-contract.json` 描述，生成 C 与 RTL 定义。
 
 菜单从受控入口调用 LVGL 绘制并提交画布。LVGL 刷新定时器保留对象、清除自动回调，使任务调度与手动绘制共用一个提交入口。
 
-ROM 加载成功后，菜单保留最后一张完整加载画面。视频任务把稳定的 240×160 游戏源帧转换并提交到 VDMA 目标帧，持续请求首帧直至 VDMA 当前扫描索引匹配且通道运行。EmbeddedVideoIP 在 PL 内扩展游戏源帧并生成活动窗口外的边框。确认后记录 generation 并继续游戏换帧，UI 读取确认状态更新模式。
+ROM 加载成功后，菜单保留最后一张完整加载画面。视频任务把稳定的 240×160 游戏源帧转换并提交到 VDMA 目标帧，持续请求首帧直至 VDMA 当前扫描索引匹配且通道运行。PL 视频路由与 `gba_axis_nn_canvas` 扩展游戏源帧并生成活动窗口外的边框，再送入 EmbeddedVideoIP 输出。确认后记录 generation 并继续游戏换帧，UI 读取确认状态更新模式。
 
 ## 模式与恢复
 
@@ -32,4 +32,4 @@ EmbeddedVideoIP 使用 MMCM、BUFIO、BUFR 和 OSERDESE2 输出 TMDS。GBA 保�
 
 Vivado 入口为 `vivado/gba-zynq7020.xpr`。FPGAFlow 使用项目清单构建 hardware、platform、app 和 boot，输入未变时按哈希复用。IP 更新使用相邻 canonical 仓库和 `fpga-workspace.toml`。运行档案保存于 `build/fpga-flow/runs/`。
 
-当前 EmbeddedVideoIP 版本为 `0.3.0-dev.28 / coreRevision 29`。时序、资源、四模式采集和 Flash 记录见[2026-12-03 dev28 验证记录](validation-2026-12-03-dev28.md)。
+当前 EmbeddedVideoIP 版本为 `1.1.0 / coreRevision 4`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），GBA 核心运行于 16.78 MHz 并内置 MIT 协议 Cult-of-GBA Open BIOS。历史四模式采集见[2026-12-03 dev28 验证记录](validation-2026-12-03-dev28.md)，近期核心与 BIOS 验证见[2026-12-10 BIOS 与时序排查](investigation-2026-12-10-bios-and-cputurbo-fixes.md)。
