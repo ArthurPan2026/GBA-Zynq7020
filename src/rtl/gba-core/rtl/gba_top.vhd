@@ -315,8 +315,9 @@ architecture arch of gba_top is
    signal gba_step : std_logic := '0';
    signal cpu_done : std_logic;
    signal cpu_stepsleft : unsigned(7 downto 0) := (others => '0');
-   signal cpu_IRP  : std_logic := '0';
-   signal new_halt : std_logic := '0';
+   signal cpu_IRP       : std_logic := '0';
+   signal cpu_halt_wake : std_logic := '0';
+   signal new_halt      : std_logic := '0';
    
    signal PC_in_BIOS      : std_logic;
    signal lastread        : std_logic_vector(31 downto 0);
@@ -1109,6 +1110,7 @@ begin
       IRP_in           => IRPFLags,
       cpu_IRP          => cpu_IRP,
       new_halt         => new_halt,
+      halt_wake        => cpu_halt_wake,
       
       DISPSTAT_debug   => DISPSTAT_debug,
       debug_fifocount  => debug_fifocount,
@@ -1285,9 +1287,13 @@ begin
 
             IRPFLags <= irp_next;
             
-            cpu_IRP <= '0';
-            if ((irp_next and REG_IRP_IE) /= x"0000" and REG_IME(0) = '1') then
-               cpu_IRP <= '1';
+            cpu_IRP       <= '0';
+            cpu_halt_wake <= '0';
+            if ((irp_next and REG_IRP_IE) /= x"0000") then
+               cpu_halt_wake <= '1';
+               if (REG_IME(0) = '1') then
+                  cpu_IRP <= '1';
+               end if;
             end if;
             
             new_halt <= '0';
@@ -1346,7 +1352,8 @@ begin
    
    ------------- cycling
    process (clk100)
-      variable new_cycles_ahead : integer range 0 to 1023;
+      -- 与 cycles_ahead 保持一致的范围，避免高预计算/突发周期下 10 位截断回绕
+      variable new_cycles_ahead : integer range 0 to 131071;
    begin
       if rising_edge(clk100) then
          
@@ -1564,3 +1571,337 @@ end architecture;
 
 
 
+
+
+-- Zynq Verilog 顶层混编适配包装层：保留原 gba_top integer 接口不变，仅将跨语言端口转为等效位宽 std_logic_vector 以便 XSim/Vivado 严格模式联合仿真
+library IEEE;
+use IEEE.std_logic_1164.all;
+use IEEE.numeric_std.all;
+
+entity gba_top_zynq is
+   generic
+   (
+      Softmap_GBA_Gamerom_ADDR : integer;
+      Softmap_GBA_WRam_ADDR    : integer;
+      Softmap_GBA_FLASH_ADDR   : integer;
+      Softmap_GBA_EEPROM_ADDR  : integer;
+      Softmap_SaveState_ADDR   : integer;
+      Softmap_Rewind_ADDR      : integer;
+      is_simu                  : integer := 0;
+      turbosound               : integer := 0
+   );
+   port
+   (
+      clk100                : in     std_logic;
+      GBA_on                : in     std_logic;
+      GBA_lockspeed         : in     std_logic;
+      GBA_cputurbo          : in     std_logic;
+      GBA_flash_1m          : in     std_logic;
+      CyclePrecalc          : in     std_logic_vector(15 downto 0);
+      Underclock            : in     std_logic_vector(1 downto 0);
+      MaxPakAddr            : in     std_logic_vector(24 downto 0);
+      CyclesMissing         : out    std_logic_vector(31 downto 0);
+      CyclesVsyncSpeed      : out    std_logic_vector(31 downto 0);
+      SramFlashEnable       : in     std_logic;
+      Sram32KMirrorTest     : in     std_logic;
+      memory_remap          : in     std_logic;
+      increaseSSHeaderCount : in     std_logic;
+      save_state            : in     std_logic;
+      load_state            : in     std_logic;
+      interframe_blend      : in     std_logic_vector(1 downto 0);
+      maxpixels             : in     std_logic;
+      shade_mode            : in     std_logic_vector(2 downto 0);
+      hdmode2x_bg           : in     std_logic;
+      hdmode2x_obj          : in     std_logic;
+      specialmodule         : in     std_logic;
+      solar_in              : in     std_logic_vector(2 downto 0);
+      tilt                  : in     std_logic;
+      rewind_on             : in     std_logic;
+      rewind_active         : in     std_logic;
+      savestate_number      : in     std_logic_vector(31 downto 0);
+      RTC_timestampNew      : in     std_logic;
+      RTC_timestampIn       : in     std_logic_vector(31 downto 0);
+      RTC_timestampSaved    : in     std_logic_vector(31 downto 0);
+      RTC_savedtimeIn       : in     std_logic_vector(41 downto 0);
+      RTC_saveLoaded        : in     std_logic;
+      RTC_timestampOut      : out    std_logic_vector(31 downto 0);
+      RTC_savedtimeOut      : out    std_logic_vector(41 downto 0);
+      RTC_inuse             : out    std_logic;
+      cheat_clear           : in     std_logic;
+      cheats_enabled        : in     std_logic;
+      cheat_on              : in     std_logic;
+      cheat_in              : in     std_logic_vector(127 downto 0);
+      cheats_active         : out    std_logic;
+      sdram_read_ena        : out    std_logic;
+      sdram_read_done       : in     std_logic;
+      sdram_read_addr       : out    std_logic_vector(24 downto 0);
+      sdram_read_data       : in     std_logic_vector(31 downto 0);
+      sdram_second_dword    : in     std_logic_vector(31 downto 0);
+      bus_out_Din           : out    std_logic_vector(31 downto 0);
+      bus_out_Dout          : in     std_logic_vector(31 downto 0);
+      bus_out_Adr           : out    std_logic_vector(25 downto 0);
+      bus_out_rnw           : out    std_logic;
+      bus_out_ena           : out    std_logic;
+      bus_out_done          : in     std_logic;
+      SAVE_out_Din          : out    std_logic_vector(63 downto 0);
+      SAVE_out_Dout         : in     std_logic_vector(63 downto 0);
+      SAVE_out_Adr          : out    std_logic_vector(25 downto 0);
+      SAVE_out_rnw          : out    std_logic;
+      SAVE_out_ena          : out    std_logic;
+      SAVE_out_active       : out    std_logic;
+      SAVE_out_be           : out    std_logic_vector(7 downto 0);
+      SAVE_out_done         : in     std_logic;
+      bios_wraddr           : in     std_logic_vector(11 downto 0);
+      bios_wrdata           : in     std_logic_vector(31 downto 0);
+      bios_wr               : in     std_logic;
+      save_eeprom           : out    std_logic;
+      save_sram             : out    std_logic;
+      save_flash            : out    std_logic;
+      load_done             : out    std_logic;
+      KeyA                  : in     std_logic;
+      KeyB                  : in     std_logic;
+      KeySelect             : in     std_logic;
+      KeyStart              : in     std_logic;
+      KeyRight              : in     std_logic;
+      KeyLeft               : in     std_logic;
+      KeyUp                 : in     std_logic;
+      KeyDown               : in     std_logic;
+      KeyR                  : in     std_logic;
+      KeyL                  : in     std_logic;
+      AnalogTiltX           : in     signed(7 downto 0);
+      AnalogTiltY           : in     signed(7 downto 0);
+      Rumble                : out    std_logic;
+      GBA_BusAddr           : in     std_logic_vector(27 downto 0);
+      GBA_BusRnW            : in     std_logic;
+      GBA_BusACC            : in     std_logic_vector(1 downto 0);
+      GBA_BusWriteData      : in     std_logic_vector(31 downto 0);
+      GBA_BusReadData       : out    std_logic_vector(31 downto 0);
+      GBA_Bus_written       : in     std_logic;
+      pixel_out_x           : out    std_logic_vector(7 downto 0);
+      pixel_out_y           : out    std_logic_vector(7 downto 0);
+      pixel_out_addr        : out    std_logic_vector(15 downto 0);
+      pixel_out_data        : out    std_logic_vector(17 downto 0);
+      pixel_out_we          : out    std_logic;
+      largeimg_out_base     : out    std_logic_vector(31 downto 0);
+      largeimg_out_addr     : out    std_logic_vector(25 downto 0);
+      largeimg_out_data     : out    std_logic_vector(63 downto 0);
+      largeimg_out_req      : out    std_logic;
+      largeimg_out_done     : in     std_logic;
+      largeimg_newframe     : in     std_logic;
+      largeimg_singlebuf    : in     std_logic;
+      sound_out_left        : out    std_logic_vector(15 downto 0);
+      sound_out_right       : out    std_logic_vector(15 downto 0);
+      debug_cpu_pc          : out    std_logic_vector(31 downto 0);
+      debug_cpu_mixed       : out    std_logic_vector(31 downto 0);
+      debug_cpu_r0          : out    std_logic_vector(31 downto 0);
+      debug_cpu_r1          : out    std_logic_vector(31 downto 0);
+      debug_cpu_r2          : out    std_logic_vector(31 downto 0);
+      debug_cpu_r4          : out    std_logic_vector(31 downto 0);
+      debug_cpu_cpuset      : out    std_logic_vector(31 downto 0);
+      debug_irq             : out    std_logic_vector(31 downto 0);
+      debug_irq_ext         : out    std_logic_vector(31 downto 0);
+      debug_dma             : out    std_logic_vector(31 downto 0);
+      debug_mem             : out    std_logic_vector(31 downto 0);
+      debug_vram_regs0      : out    std_logic_vector(31 downto 0);
+      debug_vram_regs1      : out    std_logic_vector(31 downto 0);
+      debug_vram_regs2      : out    std_logic_vector(31 downto 0);
+      debug_vram_regs3      : out    std_logic_vector(31 downto 0);
+      debug_vram_regs4      : out    std_logic_vector(31 downto 0);
+      debug_vram_hits       : out    std_logic_vector(31 downto 0);
+      debug_vram_ring0      : out    std_logic_vector(31 downto 0);
+      debug_vram_ring1      : out    std_logic_vector(31 downto 0);
+      debug_vram_ring2      : out    std_logic_vector(31 downto 0);
+      debug_vram_ring3      : out    std_logic_vector(31 downto 0);
+      debug_vram_dist0      : out    std_logic_vector(31 downto 0);
+      debug_vram_dist1      : out    std_logic_vector(31 downto 0);
+      debug_dma_tr0         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr1         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr2         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr3         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr4         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr5         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr6         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr7         : out    std_logic_vector(31 downto 0);
+      debug_dma_tr8         : out    std_logic_vector(31 downto 0);
+      debug_wait0           : out    std_logic_vector(31 downto 0);
+      debug_wait1           : out    std_logic_vector(31 downto 0);
+      debug_wait2           : out    std_logic_vector(31 downto 0);
+      debug_wait3           : out    std_logic_vector(31 downto 0);
+      debug_internal        : out    std_logic_vector(31 downto 0)
+   );
+end entity;
+
+architecture arch of gba_top_zynq is
+   function int_to_sl(v : integer) return std_logic is
+   begin
+      if (v /= 0) then
+         return '1';
+      else
+         return '0';
+      end if;
+   end function;
+
+   signal pixel_out_x_int      : integer range 0 to 239;
+   signal pixel_out_y_int      : integer range 0 to 159;
+   signal pixel_out_addr_int   : integer range 0 to 38399;
+   signal savestate_num_int    : integer;
+   signal cycles_missing_int   : std_logic_vector(31 downto 0);
+   signal largeimg_out_addr_i  : std_logic_vector(25 downto 0);
+begin
+   savestate_num_int <= to_integer(unsigned(savestate_number(2 downto 0)));
+   pixel_out_x       <= std_logic_vector(to_unsigned(pixel_out_x_int, 8));
+   pixel_out_y       <= std_logic_vector(to_unsigned(pixel_out_y_int, 8));
+   pixel_out_addr    <= std_logic_vector(to_unsigned(pixel_out_addr_int, 16));
+   CyclesMissing     <= cycles_missing_int;
+   largeimg_out_addr <= largeimg_out_addr_i;
+
+   u_gba_top : entity work.gba_top
+      generic map (
+         Softmap_GBA_Gamerom_ADDR => Softmap_GBA_Gamerom_ADDR,
+         Softmap_GBA_WRam_ADDR    => Softmap_GBA_WRam_ADDR,
+         Softmap_GBA_FLASH_ADDR   => Softmap_GBA_FLASH_ADDR,
+         Softmap_GBA_EEPROM_ADDR  => Softmap_GBA_EEPROM_ADDR,
+         Softmap_SaveState_ADDR   => Softmap_SaveState_ADDR,
+         Softmap_Rewind_ADDR      => Softmap_Rewind_ADDR,
+         is_simu                  => int_to_sl(is_simu),
+         turbosound               => int_to_sl(turbosound)
+      )
+      port map (
+         clk100                => clk100,
+         GBA_on                => GBA_on,
+         GBA_lockspeed         => GBA_lockspeed,
+         GBA_cputurbo          => GBA_cputurbo,
+         GBA_flash_1m          => GBA_flash_1m,
+         CyclePrecalc          => CyclePrecalc,
+         Underclock            => Underclock,
+         MaxPakAddr            => MaxPakAddr,
+         CyclesMissing         => cycles_missing_int,
+         CyclesVsyncSpeed      => CyclesVsyncSpeed,
+         SramFlashEnable       => SramFlashEnable,
+         Sram32KMirrorTest     => Sram32KMirrorTest,
+         memory_remap          => memory_remap,
+         increaseSSHeaderCount => increaseSSHeaderCount,
+         save_state            => save_state,
+         load_state            => load_state,
+         interframe_blend      => interframe_blend,
+         maxpixels             => maxpixels,
+         shade_mode            => shade_mode,
+         hdmode2x_bg           => hdmode2x_bg,
+         hdmode2x_obj          => hdmode2x_obj,
+         specialmodule         => specialmodule,
+         solar_in              => solar_in,
+         tilt                  => tilt,
+         rewind_on             => rewind_on,
+         rewind_active         => rewind_active,
+         savestate_number      => savestate_num_int,
+         RTC_timestampNew      => RTC_timestampNew,
+         RTC_timestampIn       => RTC_timestampIn,
+         RTC_timestampSaved    => RTC_timestampSaved,
+         RTC_savedtimeIn       => RTC_savedtimeIn,
+         RTC_saveLoaded        => RTC_saveLoaded,
+         RTC_timestampOut      => RTC_timestampOut,
+         RTC_savedtimeOut      => RTC_savedtimeOut,
+         RTC_inuse             => RTC_inuse,
+         cheat_clear           => cheat_clear,
+         cheats_enabled        => cheats_enabled,
+         cheat_on              => cheat_on,
+         cheat_in              => cheat_in,
+         cheats_active         => cheats_active,
+         sdram_read_ena        => sdram_read_ena,
+         sdram_read_done       => sdram_read_done,
+         sdram_read_addr       => sdram_read_addr,
+         sdram_read_data       => sdram_read_data,
+         sdram_second_dword    => sdram_second_dword,
+         bus_out_Din           => bus_out_Din,
+         bus_out_Dout          => bus_out_Dout,
+         bus_out_Adr           => bus_out_Adr,
+         bus_out_rnw           => bus_out_rnw,
+         bus_out_ena           => bus_out_ena,
+         bus_out_done          => bus_out_done,
+         SAVE_out_Din          => SAVE_out_Din,
+         SAVE_out_Dout         => SAVE_out_Dout,
+         SAVE_out_Adr          => SAVE_out_Adr,
+         SAVE_out_rnw          => SAVE_out_rnw,
+         SAVE_out_ena          => SAVE_out_ena,
+         SAVE_out_active       => SAVE_out_active,
+         SAVE_out_be           => SAVE_out_be,
+         SAVE_out_done         => SAVE_out_done,
+         bios_wraddr           => bios_wraddr,
+         bios_wrdata           => bios_wrdata,
+         bios_wr               => bios_wr,
+         save_eeprom           => save_eeprom,
+         save_sram             => save_sram,
+         save_flash            => save_flash,
+         load_done             => load_done,
+         KeyA                  => KeyA,
+         KeyB                  => KeyB,
+         KeySelect             => KeySelect,
+         KeyStart              => KeyStart,
+         KeyRight              => KeyRight,
+         KeyLeft               => KeyLeft,
+         KeyUp                 => KeyUp,
+         KeyDown               => KeyDown,
+         KeyR                  => KeyR,
+         KeyL                  => KeyL,
+         AnalogTiltX           => AnalogTiltX,
+         AnalogTiltY           => AnalogTiltY,
+         Rumble                => Rumble,
+         GBA_BusAddr           => GBA_BusAddr,
+         GBA_BusRnW            => GBA_BusRnW,
+         GBA_BusACC            => GBA_BusACC,
+         GBA_BusWriteData      => GBA_BusWriteData,
+         GBA_BusReadData       => GBA_BusReadData,
+         GBA_Bus_written       => GBA_Bus_written,
+         pixel_out_x           => pixel_out_x_int,
+         pixel_out_y           => pixel_out_y_int,
+         pixel_out_addr        => pixel_out_addr_int,
+         pixel_out_data        => pixel_out_data,
+         pixel_out_we          => pixel_out_we,
+         largeimg_out_base     => largeimg_out_base,
+         largeimg_out_addr     => largeimg_out_addr_i,
+         largeimg_out_data     => largeimg_out_data,
+         largeimg_out_req      => largeimg_out_req,
+         largeimg_out_done     => largeimg_out_done,
+         largeimg_newframe     => largeimg_newframe,
+         largeimg_singlebuf    => largeimg_singlebuf,
+         sound_out_left        => sound_out_left,
+         sound_out_right       => sound_out_right,
+         debug_cpu_pc          => debug_cpu_pc,
+         debug_cpu_mixed       => debug_cpu_mixed,
+         debug_cpu_r0          => debug_cpu_r0,
+         debug_cpu_r1          => debug_cpu_r1,
+         debug_cpu_r2          => debug_cpu_r2,
+         debug_cpu_r4          => debug_cpu_r4,
+         debug_cpu_cpuset      => debug_cpu_cpuset,
+         debug_irq             => debug_irq,
+         debug_irq_ext         => debug_irq_ext,
+         debug_dma             => debug_dma,
+         debug_mem             => debug_mem,
+         debug_vram_regs0      => debug_vram_regs0,
+         debug_vram_regs1      => debug_vram_regs1,
+         debug_vram_regs2      => debug_vram_regs2,
+         debug_vram_regs3      => debug_vram_regs3,
+         debug_vram_regs4      => debug_vram_regs4,
+         debug_vram_hits       => debug_vram_hits,
+         debug_vram_ring0      => debug_vram_ring0,
+         debug_vram_ring1      => debug_vram_ring1,
+         debug_vram_ring2      => debug_vram_ring2,
+         debug_vram_ring3      => debug_vram_ring3,
+         debug_vram_dist0      => debug_vram_dist0,
+         debug_vram_dist1      => debug_vram_dist1,
+         debug_dma_tr0         => debug_dma_tr0,
+         debug_dma_tr1         => debug_dma_tr1,
+         debug_dma_tr2         => debug_dma_tr2,
+         debug_dma_tr3         => debug_dma_tr3,
+         debug_dma_tr4         => debug_dma_tr4,
+         debug_dma_tr5         => debug_dma_tr5,
+         debug_dma_tr6         => debug_dma_tr6,
+         debug_dma_tr7         => debug_dma_tr7,
+         debug_dma_tr8         => debug_dma_tr8,
+         debug_wait0           => debug_wait0,
+         debug_wait1           => debug_wait1,
+         debug_wait2           => debug_wait2,
+         debug_wait3           => debug_wait3,
+         debug_internal        => debug_internal
+      );
+end architecture;

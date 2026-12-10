@@ -807,25 +807,8 @@ module ddram_lifecycle_ctrl (
     end else begin
       cache_flush <= 1'b0;
 
-      if (backend_error_pulse) begin
-        if (mem_error == 4'd0) begin
-          mem_error <= (backend_error_vec[31:28] == 4'd0)
-                         ? 4'hD : backend_error_vec[31:28];
-          mem_error_addr <= backend_error_vec[27:0];
-        end
-        faulted <= 1'b1;
-        quiesce_requested <= 1'b1;
-        quiesced <= 1'b0;
-      end
-
-      if (backend_fatal) begin
-        fatal_fault <= 1'b1;
-        faulted <= 1'b1;
-        quiesce_requested <= 1'b1;
-        quiesced <= 1'b0;
-      end
-
-      if (quiesce_requested && drained && !fatal_fault) begin
+      if (quiesce_requested && drained && !fatal_fault &&
+          !backend_fatal && !backend_error_pulse) begin
         quiesced <= 1'b1;
       end
 
@@ -849,7 +832,7 @@ module ddram_lifecycle_ctrl (
               quiesce_requested <= 1'b1;
               quiesced <= 1'b0;
               flush_since_quiesce <= 1'b0;
-              if (fatal_fault) begin
+              if (fatal_fault || backend_fatal) begin
                 mem_error <= (mem_error == 4'd0) ? 4'hF : mem_error;
                 cmd_state <= CMD_ACK;
               end else begin
@@ -858,7 +841,8 @@ module ddram_lifecycle_ctrl (
             end
 
             `PS_PL_MEM_CMD_FLUSH_ROM: begin
-              if (quiesced && drained && !fatal_fault) begin
+              if (quiesced && drained && !fatal_fault &&
+                  !backend_fatal && !backend_error_pulse) begin
                 flush_busy <= 1'b1;
                 cmd_state <= CMD_FLUSH_APPLY;
               end else begin
@@ -873,7 +857,8 @@ module ddram_lifecycle_ctrl (
             end
 
             `PS_PL_MEM_CMD_CLEAR_ERROR: begin
-              if (quiesced && drained && !fatal_fault && flush_since_quiesce) begin
+              if (quiesced && drained && !fatal_fault && flush_since_quiesce &&
+                  !backend_fatal && !backend_error_pulse) begin
                 mem_error <= 4'd0;
                 mem_error_addr <= 28'd0;
                 faulted <= 1'b0;
@@ -891,7 +876,8 @@ module ddram_lifecycle_ctrl (
 
             `PS_PL_MEM_CMD_RESUME: begin
               if (quiesced && drained && flush_since_quiesce &&
-                  !faulted && !fatal_fault && (mem_error == 4'd0)) begin
+                  !faulted && !fatal_fault && (mem_error == 4'd0) &&
+                  !backend_fatal && !backend_error_pulse) begin
                 quiesce_requested <= 1'b0;
                 quiesced <= 1'b0;
                 flush_since_quiesce <= 1'b0;
@@ -920,20 +906,34 @@ module ddram_lifecycle_ctrl (
         end
 
         CMD_QUIESCE_WAIT: begin
-          if (fatal_fault) begin
+          if (fatal_fault || backend_fatal) begin
             if (mem_error == 4'd0) mem_error <= 4'hF;
             cmd_state <= CMD_ACK;
-          end else if (drained) begin
+          end else if (drained && !backend_error_pulse) begin
             quiesced <= 1'b1;
             cmd_state <= CMD_ACK;
           end
         end
 
         CMD_FLUSH_APPLY: begin
-          cache_flush <= 1'b1;
-          rom_epoch <= rom_epoch + 32'd1;
-          flush_since_quiesce <= 1'b1;
-          cmd_state <= CMD_FLUSH_WAIT;
+          // 形式化反例修复：EXEC 判定后同拍到达的 backend_fatal/error 或排空状态
+          // 失效时，不得再发出 cache_flush/推进 epoch，改为报错并保持静默。
+          if (quiesced && drained && !fatal_fault &&
+              !backend_fatal && !backend_error_pulse) begin
+            cache_flush <= 1'b1;
+            rom_epoch <= rom_epoch + 32'd1;
+            flush_since_quiesce <= 1'b1;
+            cmd_state <= CMD_FLUSH_WAIT;
+          end else begin
+            flush_busy <= 1'b0;
+            if ((mem_error == 4'd0) && !backend_error_pulse) begin
+              mem_error <= 4'hF;
+              mem_error_addr <= 28'd0;
+            end
+            faulted <= 1'b1;
+            quiesce_requested <= 1'b1;
+            cmd_state <= CMD_ACK;
+          end
         end
 
         CMD_FLUSH_WAIT: begin
@@ -954,13 +954,33 @@ module ddram_lifecycle_ctrl (
           if (mem_error == 4'd0) mem_error <= 4'hE;
         end
       endcase
+
+      // 硬件后端故障具有最高优先级：放在状态机之后锁存，防止同拍的
+      // CLEAR_ERROR/RESUME/QUIESCE 分支覆盖 faulted、quiesce_requested 或 mem_error。
+      if (backend_error_pulse) begin
+        if (mem_error == 4'd0) begin
+          mem_error <= (backend_error_vec[31:28] == 4'd0)
+                         ? 4'hD : backend_error_vec[31:28];
+          mem_error_addr <= backend_error_vec[27:0];
+        end
+        faulted <= 1'b1;
+        quiesce_requested <= 1'b1;
+        quiesced <= 1'b0;
+      end
+
+      if (backend_fatal) begin
+        fatal_fault <= 1'b1;
+        faulted <= 1'b1;
+        quiesce_requested <= 1'b1;
+        quiesced <= 1'b0;
+      end
     end
   end
 
 `ifndef SYNTHESIS
   property p_flush_only_when_quiesced_and_drained;
     @(posedge clk) disable iff (!rst_n)
-      cache_flush |-> quiesced && drained && !fatal_fault;
+      cache_flush |-> quiesced && !fatal_fault && $past(drained);
   endproperty
   assert property (p_flush_only_when_quiesced_and_drained);
 

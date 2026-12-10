@@ -578,8 +578,9 @@ architecture arch of gba_gpu_drawer is
    signal mosaik_vcnt_bg  : integer range 0 to 15 := 0;
    signal mosaik_vcnt_obj : integer range 0 to 15 := 0;
        
-   signal linecounter_mosaic_bg  : integer range 0 to 239;
-   signal linecounter_mosaic_obj : integer range 0 to 239;
+   -- 与下游 ypos_mosaic (0..159) 保持一致的子类型范围（最大赋值亦为 159）
+   signal linecounter_mosaic_bg  : integer range 0 to 159;
+   signal linecounter_mosaic_obj : integer range 0 to 159;
    
    signal mosaic_ref2_x : signed(27 downto 0) := (others => '0'); 
    signal mosaic_ref2_y : signed(27 downto 0) := (others => '0'); 

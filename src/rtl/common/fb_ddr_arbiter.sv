@@ -76,6 +76,31 @@ module fb_ddr_arbiter (
 
 endmodule
 
+// Two-flop synchronizer shared by the GBA software-reset path and its formal
+// frame-capture cut. Keeping this module separate avoids elaborating the full
+// Zynq system when proving reset-to-descriptor behavior.
+module gba_sw_reset_sync (
+  input  wire clk,
+  input  wire rst_n,
+  input  wire reset_async,
+  output wire reset_sync
+);
+  (* ASYNC_REG = "TRUE" *) reg reset_meta;
+  (* ASYNC_REG = "TRUE" *) reg reset_sync_reg;
+
+  assign reset_sync = reset_sync_reg;
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      reset_meta <= 1'b0;
+      reset_sync_reg <= 1'b0;
+    end else begin
+      reset_meta <= reset_async;
+      reset_sync_reg <= reset_meta;
+    end
+  end
+endmodule
+
 module gba_frame_capture_bram (
   input  logic         wr_clk,
   input  logic         wr_rst_n,
@@ -100,9 +125,6 @@ module gba_frame_capture_bram (
   localparam int unsigned FRAME_WORDS  = FRAME_PIXELS / 2;
   localparam int unsigned MEM_WORDS    = FRAME_WORDS * 2;
   localparam int unsigned MEM_ADDR_W   = 16;
-  // If the tail pixel is occasionally lost, commit the previous frame when a
-  // new frame starts only if we already captured "almost a full frame".
-  localparam int unsigned FRAME_COMMIT_MIN_WORDS = FRAME_WORDS - 64;
 
   logic        write_buf_idx;
   logic [15:0] even_pixel_latched;
@@ -111,7 +133,9 @@ module gba_frame_capture_bram (
   logic [31:0] mem_dina;
   logic        mem_wea;
   logic        frame_active;
-  logic [15:0] frame_word_count;
+  logic [15:0] expected_pixel_addr;
+  logic        frame_publish_pending;
+  logic        publish_buf_idx;
   logic        frame_partial;
   logic        frame_error;
   logic [31:0] bank0_generation;
@@ -214,7 +238,9 @@ module gba_frame_capture_bram (
       frame_seq           <= 32'd0;
       frame_buf_idx       <= 1'b0;
       frame_active        <= 1'b0;
-      frame_word_count    <= 16'd0;
+      expected_pixel_addr <= 16'd0;
+      frame_publish_pending <= 1'b0;
+      publish_buf_idx     <= 1'b0;
       frame_partial       <= 1'b0;
       frame_error         <= 1'b0;
       bank0_generation    <= 32'd0;
@@ -222,50 +248,66 @@ module gba_frame_capture_bram (
     end else begin
       mem_wea <= 1'b0;
 
-      if (pixel_we) begin
-        if (pixel_addr == 16'd0) begin
-          if (frame_active && (frame_word_count >= FRAME_COMMIT_MIN_WORDS)) begin
-            frame_buf_idx <= write_buf_idx;
-            frame_seq     <= frame_seq + 32'd1;
-            write_buf_idx <= ~write_buf_idx;
-            frame_partial <= (frame_word_count < FRAME_WORDS);
-            if (write_buf_idx)
-              bank0_generation <= bank0_generation + 32'd1;
-            else
-              bank1_generation <= bank1_generation + 32'd1;
+      // Publish one cycle after the final registered BRAM write. The reset
+      // input is also asserted for each ROM software reset, invalidating the
+      // old descriptor without wasting cycles clearing the dual-bank RAM.
+      if (frame_publish_pending) begin
+        frame_publish_pending <= 1'b0;
+        frame_buf_idx         <= publish_buf_idx;
+        frame_seq             <= frame_seq + 32'd1;
+        write_buf_idx         <= ~publish_buf_idx;
+        frame_active          <= 1'b0;
+        frame_partial         <= 1'b0;
+        frame_error           <= 1'b0;
+        if (publish_buf_idx)
+          bank1_generation <= bank1_generation + 32'd1;
+        else
+          bank0_generation <= bank0_generation + 32'd1;
+
+        // Normally there are many cycles between the last source pixel and
+        // the next SOF. Still accept an immediate SOF on the publication edge;
+        // the next odd pixel will use the newly selected write bank.
+        if (pixel_we && (pixel_addr == 16'd0)) begin
+          frame_active        <= 1'b1;
+          expected_pixel_addr <= 16'd1;
+          even_pixel_latched  <= pack_pixel(pixel_data);
+        end else if (pixel_we) begin
+          frame_partial <= 1'b1;
+          frame_error   <= 1'b1;
+        end
+      end else if (pixel_we && (pixel_addr == 16'd0)) begin
+        // A new SOF is the only resynchronization point. If it interrupts an
+        // active frame, keep the diagnostic bit set until a valid full frame
+        // has subsequently been published.
+        frame_partial         <= frame_active;
+        frame_error           <= 1'b0;
+        frame_active          <= 1'b1;
+        expected_pixel_addr   <= 16'd1;
+        even_pixel_latched    <= pack_pixel(pixel_data);
+      end else if (pixel_we) begin
+        if (frame_active && (pixel_addr == expected_pixel_addr) &&
+            (pixel_addr < FRAME_PIXELS)) begin
+          if (!pixel_addr[0]) begin
+            even_pixel_latched <= pack_pixel(pixel_data);
           end else begin
-            if (write_buf_idx)
-              bank1_generation <= bank1_generation + 32'd1;
-            else
-              bank0_generation <= bank0_generation + 32'd1;
-            if (frame_active) frame_partial <= 1'b1;
-          end
-          frame_active     <= 1'b1;
-          frame_word_count <= 16'd0;
-        end
-
-        if (pixel_addr >= FRAME_PIXELS) begin
-          frame_error <= 1'b1;
-        end
-
-        if (!pixel_addr[0]) begin
-          even_pixel_latched <= pack_pixel(pixel_data);
-        end else if (pixel_addr < FRAME_PIXELS) begin
-          mem_addra <= (write_buf_idx ? MEM_ADDR_W'(FRAME_WORDS) : MEM_ADDR_W'(0))
-                     + {{(MEM_ADDR_W-15){1'b0}}, pixel_addr[15:1]};
-          mem_dina  <= {pack_pixel(pixel_data), even_pixel_latched};
-          mem_wea   <= 1'b1;
-          if (frame_word_count != FRAME_WORDS[15:0]) begin
-            frame_word_count <= frame_word_count + 16'd1;
+            mem_addra <= (write_buf_idx ? MEM_ADDR_W'(FRAME_WORDS) : MEM_ADDR_W'(0))
+                       + {{(MEM_ADDR_W-15){1'b0}}, pixel_addr[15:1]};
+            mem_dina <= {pack_pixel(pixel_data), even_pixel_latched};
+            mem_wea  <= 1'b1;
           end
 
-          if (pixel_addr == 16'd38399) begin
-            frame_buf_idx <= write_buf_idx;
-            frame_seq     <= frame_seq + 32'd1;
-            write_buf_idx <= ~write_buf_idx;
-            frame_active  <= 1'b0;
-            frame_partial <= 1'b0;
+          if (pixel_addr == (FRAME_PIXELS - 1)) begin
+            frame_publish_pending <= 1'b1;
+            publish_buf_idx       <= write_buf_idx;
+          end else begin
+            expected_pixel_addr <= pixel_addr + 16'd1;
           end
+        end else begin
+          // Never publish a frame assembled from a skipped/repeated pixel or
+          // from a tail address left over from an earlier ROM generation.
+          frame_active  <= 1'b0;
+          frame_partial <= 1'b1;
+          frame_error   <= 1'b1;
         end
       end
     end

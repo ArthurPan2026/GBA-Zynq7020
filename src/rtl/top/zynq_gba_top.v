@@ -325,6 +325,12 @@ module zynq_gba_top #(
   wire [9:0] debug_snapshot_physical_keys;
   wire [31:0] debug_snapshot_save_status;
   wire [31:0] debug_snapshot_audio_pcm_status_axi;
+  wire        ch4_write_done;
+  wire        ddram_accept_new;
+  wire        unused_save_eeprom;
+  wire        unused_save_sram;
+  wire        unused_save_flash;
+  wire        save_out_rnw, save_out_ena;
   wire [31:0] save_snap_status_live =
       (save_sram_dirty_core ? `PS_PL_SAVE_STATUS_DIRTY_SRAM : 32'd0) |
       (save_flash_dirty_core ? `PS_PL_SAVE_STATUS_DIRTY_FLASH : 32'd0) |
@@ -354,8 +360,6 @@ module zynq_gba_top #(
   wire        ddram_we;
   wire        ddram_done;
   wire        ddram_fatal_fault;
-  wire        ch4_write_done;
-  wire        ddram_accept_new;
 
   wire [27:1] ch1_addr, ch2_addr, ch4_addr;
   wire [25:1] ch3_addr;
@@ -378,7 +382,7 @@ module zynq_gba_top #(
 
   wire [63:0] save_out_din, save_out_dout;
   wire [25:0] save_out_adr;
-  wire        save_out_rnw, save_out_ena, save_out_active, save_out_done;
+  wire        save_out_active, save_out_done;
   wire [7:0]  save_out_be;
 
   // 5. 视频与帧缓冲信号
@@ -483,7 +487,6 @@ module zynq_gba_top #(
   wire [31:0] feature_rtc_out_savedtime_lo_axi;
   wire [31:0] feature_rtc_out_savedtime_hi_axi;
 
-  (* ASYNC_REG = "TRUE" *) reg        w_core_cfg_sw_reset_meta, w_core_cfg_sw_reset_sync;
   reg [31:0]                          fbcap_frame_seq_axi_sync;
   reg                                 fbcap_frame_buf_idx_axi_sync;
   reg [31:0]                          fbcap_shadow_seq_core;
@@ -558,9 +561,6 @@ module zynq_gba_top #(
   wire [41:0] core_rtc_savedtime_out;
   wire        core_rtc_inuse;
   wire        core_cheats_active;
-  wire        unused_save_eeprom;
-  wire        unused_save_sram;
-  wire        unused_save_flash;
   wire        core_load_done;
   wire        core_rumble;
   wire [31:0] unused_debug_cpu_pc;
@@ -784,7 +784,13 @@ module zynq_gba_top #(
   assign dbg_done_last_addr_axi = debug_snapshot_dst_payload[2624 +: 32];
   assign dbg_done_last_meta_axi = debug_snapshot_dst_payload[2656 +: 32];
 
-  assign w_core_cfg_sw_reset = w_core_cfg_sw_reset_sync;
+  gba_sw_reset_sync u_sw_reset_sync (
+    .clk         (clk_100),
+    .rst_n       (rst_n),
+    .reset_async (w_axi_cfg_sw_reset),
+    .reset_sync  (w_core_cfg_sw_reset)
+  );
+
   assign w_core_rom_ddr_safe = w_core_cfg_ctrl[14];
   assign display_frame_idx_core = w_core_display_frame_idx;
   assign irq_vsync_pulse_axi = fb_frame_pulse_toggle_axi_sync[2] ^ fb_frame_pulse_toggle_axi_sync[1];
@@ -814,8 +820,6 @@ module zynq_gba_top #(
   // @process-result: 结果是 core 域的软件复位、帧序号和错误脉冲被整理成跨域同步状态，供 AXI 状态寄存器稳定读取。
   always @(posedge clk_100) begin
     if (!rst_n) begin
-      w_core_cfg_sw_reset_meta <= 1'b0;
-      w_core_cfg_sw_reset_sync <= 1'b0;
       fb_frame_pulse_toggle    <= 1'b0;
       sys_err_pulse_toggle     <= 1'b0;
       dbg_chain_flags_core     <= 32'd0;
@@ -857,9 +861,6 @@ module zynq_gba_top #(
       save_eeprom_count_core  <= 8'd0;
       feature_load_done_toggle_core <= 1'b0;
     end else begin
-      w_core_cfg_sw_reset_meta <= w_axi_cfg_sw_reset;
-      w_core_cfg_sw_reset_sync <= w_core_cfg_sw_reset_meta;
-
       if (fb_frame_pulse) begin
         fb_frame_pulse_toggle <= ~fb_frame_pulse_toggle;
       end
@@ -1502,14 +1503,14 @@ module zynq_gba_top #(
   // ==========================================================================
   // 责任：运行 GBA 核心逻辑并管理其复杂的 DDR 访问路径
   
-  gba_top #(
+  gba_top_zynq #(
     .Softmap_GBA_FLASH_ADDR   (0),
     .Softmap_GBA_EEPROM_ADDR  (32768),
     .Softmap_GBA_WRam_ADDR    (131072),
     .Softmap_GBA_Gamerom_ADDR (196608),
     .Softmap_SaveState_ADDR   (67108864),
     .Softmap_Rewind_ADDR      (33554432),
-    .turbosound               (1'b0)
+    .turbosound               (0)
   ) u_core (
     .clk100                (clk_100),
     .GBA_on                (w_core_cfg_ctrl[0] & ~w_core_cfg_sw_reset), // 核心使能受软复位控制
@@ -1665,7 +1666,10 @@ module zynq_gba_top #(
   // @instance-role: u_frame_capture_bram 提供 PS 可读的帧抓取缓冲，把 core 像素写入与 AXI/显示读取隔离。
   gba_frame_capture_bram u_fb_capture (
     .wr_clk            (clk_100),
-    .wr_rst_n          (rst_n),
+    // A ROM software reset starts a new video-content generation. Reset the
+    // capture descriptor as well so an old published BRAM bank cannot be
+    // mistaken for the first frame of the newly loaded game.
+    .wr_rst_n          (rst_n && !w_core_cfg_sw_reset),
     .pixel_addr        (core_pixel_addr),
     .pixel_data        (core_pixel_data),
     .pixel_we          (core_pixel_we),

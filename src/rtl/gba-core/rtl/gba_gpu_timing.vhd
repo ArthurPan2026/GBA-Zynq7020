@@ -157,6 +157,12 @@ begin
             gpustate    <= tGPUState'VAL(to_integer(unsigned(SAVESTATE_GPU(21 downto 20))));
             cycles      <= unsigned(SAVESTATE_GPU(11 downto 0));
             linecounter <= unsigned(SAVESTATE_GPU(19 downto 12));
+            -- 复位进入 VISIBLE 首行时置位 drawsoon，避免首帧漏画第 0 行并导致第 2 帧 lineUpToDate 错位
+            if (tGPUState'VAL(to_integer(unsigned(SAVESTATE_GPU(21 downto 20)))) = VISIBLE) then
+               drawsoon <= '1';
+            else
+               drawsoon <= '0';
+            end if;
             
             REG_DISPSTAT_V_Counter_flag <= SAVESTATE_GPU(22 downto 22);
             REG_DISPSTAT_H_Blank_flag   <= SAVESTATE_GPU(23 downto 23);

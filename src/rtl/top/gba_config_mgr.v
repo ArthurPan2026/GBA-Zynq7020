@@ -108,9 +108,9 @@ module gba_config_mgr (
     reg                        cfg_commit_pending_axi;
     wire                       cfg_commit_event_axi =
         cfg_commit_toggle_axi != cfg_commit_seen_axi;
+    wire                       cfg_mailbox_src_ready;
     wire                       cfg_mailbox_src_valid =
         cfg_commit_pending_axi && cfg_mailbox_src_ready;
-    wire                       cfg_mailbox_src_ready;
     wire                       cfg_mailbox_src_busy;
     wire                       cfg_mailbox_req_toggle;
     wire                       cfg_mailbox_ack_toggle;

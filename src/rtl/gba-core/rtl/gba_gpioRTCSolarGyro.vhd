@@ -234,10 +234,12 @@ begin
                            GPIO_Din(2) <= gyrosensor(to_integer(clockslow(3 downto 0)));
                         end if;
                         
-                        -- solar
+                        -- solar：selected=7 时显式驱动 bit3，避免 RTC retval(3) 残留串扰光照读数
                         if (selected = x"7") then
                            if (clockslow >= solarsensor) then
                               GPIO_Din(3) <= '1';
+                           else
+                              GPIO_Din(3) <= '0';
                            end if;
                         end if;
                         
@@ -267,8 +269,9 @@ begin
                         rumble   <= GPIO_Dout(3);
                      end if;
                      
-                     -- solar
-                     if (selected = x"7") then
+                     -- solar：仅在 RTC 片选 CS(GPIO_Dout(2)) 拉低时响应光照计数器时钟/复位，
+                     -- 防止与 RTC 通信（同为 selected=7 但 CS=1）互相串扰
+                     if (selected = x"7" and GPIO_Dout(2) = '0') then
                         if (GPIO_Dout(1) = '1') then
                            clockslow <= (others => '0');
                         elsif (GPIO_Dout(0) = '1') then
@@ -276,7 +279,9 @@ begin
                         end if;
                      end if;
                      
-                     -- gyro
+                     -- gyro / RTC：陀螺仪模式(selected=0xB)与 RTC 分支互斥，
+                     -- RTC 遵循 S-3511A 协议在 CS(GPIO_Dout(2)) 拉低时复位串行状态机，
+                     -- 防止太阳传感器高频轮询误驱动 RTC 状态机
                      if (selected = x"B") then
                         if (GPIO_Dout(1) = '1') then
                            -- clock goes high in preperation for reading a bit
@@ -289,20 +294,19 @@ begin
                         end if;
       
                         retval <= GPIO_Dout and selected;
-                     end if;
-                     
-                     -- RTC
-                     --if (selected(2) = '1') then -- don't check for clock as Sennen Kazoku doesn't handle it "correct"
-                     
-                        if (state = IDLE and retval = x"1" and GPIO_Dout = x"5") then
-                        
-                           state   <= COMMANDSTATE;
-                           bits    <= (others => '0');
-                           command <= (others => '0');
-                           
-                           RTC_inuse <= '1';
-                              
-                        elsif (retval(0) = '0' and GPIO_Dout(0) = '1') then -- bit transfer
+                     elsif (GPIO_Dout(2) = '0') then
+                        state   <= IDLE;
+                        bits    <= (others => '0');
+                        saveRTC <= '0';
+                        saveCTL <= '0';
+                        retval  <= GPIO_Dout;
+                     elsif (state = IDLE and retval = x"1" and GPIO_Dout = x"5") then
+                        state     <= COMMANDSTATE;
+                        bits      <= (others => '0');
+                        command   <= (others => '0');
+                        retval    <= GPIO_Dout;
+                        RTC_inuse <= '1';
+                     elsif (retval(0) = '0' and GPIO_Dout(0) = '1') then -- bit transfer
 
                            retval <= GPIO_Dout;
       
@@ -399,12 +403,9 @@ begin
                                  
                            end case;
                         
-                        else
-                        
-                           retval <= GPIO_Dout;
-                              
-                        end if;
-                     --end if;
+                     else
+                        retval <= GPIO_Dout;
+                     end if;
                   
                   when others => null;
                end case;

@@ -111,13 +111,14 @@ architecture arch of cache is
 
 begin
 
-   -- Way 0 data RAM (block for synthesis)
+   -- Way 0 data RAM（显式使用 read_first 消除 READCACHE_SECOND 写回同拍的 7 系列 BRAM 读写冲突）
    iRamMem0: entity mem.SyncRamDual
    generic map
    (
       DATA_WIDTH       => BITWIDTH*2,
       ADDR_WIDTH       => SIZEBITS,
-      MEMORY_PRIMITIVE => "block"
+      MEMORY_PRIMITIVE => "block",
+      WRITE_MODE       => "read_first"
    )
    port map
    (
@@ -134,13 +135,14 @@ begin
       re_b       => '0'
    );
 
-   -- Way 1 data RAM
+   -- Way 1 data RAM（同 Way 0，采用 read_first 保证同址双口读写确定性）
    iRamMem1: entity mem.SyncRamDual
    generic map
    (
       DATA_WIDTH       => BITWIDTH*2,
       ADDR_WIDTH       => SIZEBITS,
-      MEMORY_PRIMITIVE => "block"
+      MEMORY_PRIMITIVE => "block",
+      WRITE_MODE       => "read_first"
    )
    port map
    (

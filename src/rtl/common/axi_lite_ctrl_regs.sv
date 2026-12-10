@@ -469,7 +469,7 @@ module axi_lite_ctrl_regs #(
     logic [31:0] merged32;
 
     if (!rst_n) begin
-      shadow_ctrl                <= 32'h0000_1616;
+      shadow_ctrl                <= 32'h0000_1612;
       shadow_keys                <= '0;
       shadow_max_pak_addr        <= '0;
       shadow_cycle_precalc       <= 16'd100;
@@ -488,7 +488,7 @@ module axi_lite_ctrl_regs #(
       shadow_rtc_in_savedtime_lo <= 32'd0;
       shadow_rtc_in_savedtime_hi <= 32'd0;
 
-      cfg_ctrl                   <= 32'h0000_1616;
+      cfg_ctrl                   <= 32'h0000_1612;
       cfg_keys                   <= '0;
       cfg_max_pak_addr           <= '0;
       cfg_cycle_precalc          <= 16'd100;

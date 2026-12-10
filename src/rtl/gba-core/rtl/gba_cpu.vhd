@@ -67,6 +67,7 @@ entity gba_cpu is
       IRP_in           : in    std_logic_vector(15 downto 0);
       cpu_IRP          : in    std_logic;
       new_halt         : in    std_logic;
+      halt_wake        : in    std_logic := '0';
       
       DISPSTAT_debug   : in    std_logic_vector(31 downto 0);
       debug_fifocount  : in    integer;
@@ -1124,11 +1125,16 @@ begin
 
             end if;
             
-            if (cpu_IRP = '1' and IRQ_disable = '0' and irq_delay = 0 and irq_calc = '0' and irq_triggerhold = '0') then
+            -- 中断源被屏蔽或清除后（cpu_IRP='0'）立即撤回挂起的延迟与锁存，
+            -- 防止嵌套中断/临界区重新开中断时误触发过期的虚假 IRQ。
+            if (cpu_IRP = '0') then
+               irq_delay       <= 0;
+               irq_triggerhold <= '0';
+            elsif (IRQ_disable = '0' and irq_delay = 0 and irq_calc = '0' and irq_triggerhold = '0') then
                irq_delay <= 4;
             end if;
             
-            if (irq_delay > 0 and new_cycles_valid = '1') then
+            if (cpu_IRP = '1' and irq_delay > 0 and new_cycles_valid = '1') then
                if ((irq_delay - to_integer(new_cycles_out)) > 0) then
                   irq_delay <= irq_delay - to_integer(new_cycles_out);
                else
@@ -1142,7 +1148,7 @@ begin
             case state_execute is
                
                when FETCH_OP =>
-                  if (irq_triggerhold = '1' and IRQ_disable = '0' and dma_on = '0' and settle = '0') then
+                  if (irq_triggerhold = '1' and cpu_IRP = '1' and IRQ_disable = '0' and dma_on = '0' and settle = '0') then
 
                      if (state_decode /= WAITFETCH) then -- dont do irp when decode_PC has not been updated
                         halt            <= '0';
@@ -1161,7 +1167,12 @@ begin
                      
                   elsif (halt = '1' and dma_on = '0' and settle = '0') then
                      
-                     if (do_step = '1') then 
+                     -- 按 GBA 实机 HALTCNT 语义：只要 (IE & IF) /= 0 (halt_wake='1') 即应唤醒 HALT；
+                     -- 若此时 IME=1 且 CPSR.I=0，则保持 halt='1' 直至上方 irq_triggerhold 抢占进 IRQ，
+                     -- 避免先执行 HALT 后一条指令；若 IME=0 或 CPSR.I=1，则直接唤醒继续顺序执行。
+                     if (halt_wake = '1' and (cpu_IRP = '0' or IRQ_disable = '1')) then
+                        halt <= '0';
+                     elsif (do_step = '1') then 
                         if (halt_cnt < 5) then
                            halt_cnt <= halt_cnt + 1;
                         else
