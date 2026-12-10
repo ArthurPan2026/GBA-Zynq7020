@@ -45,6 +45,9 @@ module tb_frame_capture_descriptor;
   begin
     @(negedge clk);
     pixel_we = 1'b0;
+    // 完整帧末像素写入 BRAM 后，描述符在下一时钟上升沿发布
+    @(posedge clk);
+    #1;
   end
   endtask
 
@@ -71,35 +74,41 @@ module tb_frame_capture_descriptor;
         (frame_status & `PS_PL_FRAME_STATUS_PARTIAL))
       $fatal(1, "TEST_FAIL: first frame status bits mismatch");
 
-    // Bank 1 becomes writer at the next frame start. An interrupted partial
-    // update stays unpublished and does not require strict full-frame capture.
+    // A partial update of bank 1 must remain unpublished. A new SOF restarts
+    // capture, but does not advance the bank generation by itself.
     push_pixel(16'd0);
-    if (!(frame_status & `PS_PL_FRAME_STATUS_BANK1_WRITING) || bank1_gen != 32'd1)
+    if (!(frame_status & `PS_PL_FRAME_STATUS_BANK1_WRITING) || bank1_gen != 32'd0)
       $fatal(1, "TEST_FAIL: bank 1 writer descriptor did not advance on entry");
     for (int p = 1; p <= 200; p++) push_pixel(16'(p));
     push_pixel(16'd0);
     if (frame_seq != 32'd1 || frame_buf_idx != 1'b0 ||
-        bank1_gen != 32'd2 || !(frame_status & `PS_PL_FRAME_STATUS_PARTIAL))
-      $fatal(1, "TEST_FAIL: partial update changed publication or lost its diagnostic");
+        bank1_gen != 32'd0 || !(frame_status & `PS_PL_FRAME_STATUS_PARTIAL) ||
+        !(frame_status & `PS_PL_FRAME_STATUS_BANK1_WRITING))
+      $fatal(1, "TEST_FAIL: partial update changed publication or bank generation");
 
-    // Accumulate the near-full threshold, then start another frame. Existing
-    // near-full publication remains active and the next writer generation moves
-    // to bank 0 at the same boundary.
-    for (int p = 1; p <= 38271; p++) push_pixel(16'(p));
-    push_pixel(16'd0);
+    // Only an exact 0..38399 frame can publish bank 1.
+    for (int p = 1; p < 38400; p++) push_pixel(16'(p));
     stop_pixels();
-    if (frame_seq != 32'd2 || frame_buf_idx != 1'b1 || bank0_gen != 32'd2 ||
+    if (frame_seq != 32'd2 || frame_buf_idx != 1'b1 || bank0_gen != 32'd1 ||
+        bank1_gen != 32'd1 ||
         !(frame_status & `PS_PL_FRAME_STATUS_PUBLISHED_BANK1) ||
-        !(frame_status & `PS_PL_FRAME_STATUS_PARTIAL) ||
-        !(frame_status & `PS_PL_FRAME_STATUS_BANK0_WRITING))
-      $fatal(1, "TEST_FAIL: near-full publication or writer generation semantics changed");
+        (frame_status & `PS_PL_FRAME_STATUS_PARTIAL) ||
+        (frame_status & `PS_PL_FRAME_STATUS_ERROR) ||
+        (frame_status & `PS_PL_FRAME_STATUS_BANK0_WRITING))
+      $fatal(1, "TEST_FAIL: complete frame did not publish cleanly to bank 1");
 
-    // Out-of-range writes are diagnosed without suppressing existing partial
-    // capture behavior or clearing the published descriptor.
+    // An out-of-order write and an out-of-range write cannot publish a frame
+    // or change either bank generation.
+    push_pixel(16'd0);
+    push_pixel(16'd2);
     push_pixel(16'd40000);
     stop_pixels();
-    if (!(frame_status & `PS_PL_FRAME_STATUS_ERROR))
-      $fatal(1, "TEST_FAIL: out-of-range pixel write was not diagnosed");
+    if (frame_seq != 32'd2 || frame_buf_idx != 1'b1 ||
+        bank0_gen != 32'd1 || bank1_gen != 32'd1 ||
+        !(frame_status & `PS_PL_FRAME_STATUS_VALID) ||
+        !(frame_status & `PS_PL_FRAME_STATUS_PUBLISHED_BANK1) ||
+        !(frame_status & `PS_PL_FRAME_STATUS_ERROR))
+      $fatal(1, "TEST_FAIL: malformed frame changed the published descriptor");
 
     test_done = 1'b1;
     $display("TEST_PASS: tb_frame_capture_descriptor");

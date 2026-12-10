@@ -22,7 +22,7 @@ HOST_TESTS = [
     ("audio-route-logic", "tests/host/ps/test_audio_route_logic.c", ("src/ps/app/src/Common/Src/ps_app_audio_route_logic.c",)),
     ("hdmi-hpd-logic", "tests/host/ps/test_hdmi_hpd_logic.c", ("src/ps/app/src/Hdmi/Src/ps_app_hdmi_hpd_logic.c", "src/ps/app/src/Video/Lib/Src/video_edid.c")),
     ("hdmi-ddc-adapter", "tests/host/ps/test_hdmi_ddc_adapter.c", ("src/ps/app/src/Hdmi/Src/ps_app_edid.c",)),
-    ("video-mode-logic", "tests/host/ps/test_video_mode_logic.c", ("src/ps/app/src/Video/Src/ps_app_video_mode_logic.c", "src/ps/app/src/Video/Lib/Src/video_edid.c")),
+    ("video-mode-logic", "tests/host/ps/test_video_mode_logic.c", ("src/ps/app/src/Video/Src/ps_app_video_mode_logic.c", "src/ps/app/src/Video/Lib/Src/video_out.c", "src/ps/app/src/Video/Lib/Src/video_edid.c")),
 ]
 LVGL_SOURCES = tuple(
     path.relative_to(ROOT).as_posix()
