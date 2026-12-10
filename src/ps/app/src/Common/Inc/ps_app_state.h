@@ -200,6 +200,7 @@ typedef struct {
     u32 sink_generation;
     PsAppHdmiEdidInfo edid;
     PsAppHdmiEdidInfo edid_candidate;
+    VideoEdidSelection video_selection;
     u8 link_mode_requested;
     u8 link_mode_request_written;
     u8 edid_audio_48k_24bit_supported;

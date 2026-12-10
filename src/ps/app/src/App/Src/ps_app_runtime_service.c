@@ -419,6 +419,10 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
     dbg_pc = PsGbaRegs_Read(ctx->regs, GBA_REG_DEBUG_CPU_PC);
     dbg_dma = PsGbaRegs_Read(ctx->regs, GBA_REG_DEBUG_DMA);
     dbg_mem = PsGbaRegs_Read(ctx->regs, GBA_REG_DEBUG_MEM);
+    /* HDMI EDID/mode recovery must continue even when a UI frame temporarily
+     * owns the VDMA lock. In particular, mode commit may be what restarts the
+     * frame stream needed to release that owner. */
+    PsAppHdmiLink_Service(ctx->hdmi_ctx);
     if (PsAppVideo_GetVdmaStatus(ctx->video_ctx,
                                  NULL,
                                  &vdma_status,
@@ -458,7 +462,6 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
         ctx->ps_btn_last_mask = ps_btn_mask;
     }
 
-    PsAppHdmiLink_Service(ctx->hdmi_ctx);
     if ((ctx->hdmi != NULL) && (ctx->hdmi->blank_frame_pending != 0U)) {
         (void)PsAppVideo_FillAllFrames(ctx->video_ctx, 0x00000000U);
         (void)PsAppVideo_RequestFrame(ctx->video_ctx, 0U);

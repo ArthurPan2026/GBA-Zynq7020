@@ -48,10 +48,16 @@ static void PsAppConsole_PrintXinputDiag(PsAppRuntimeContext *app) {
         xil_printf("[XDIAG] usb status unavailable\r\n");
     }
     PsAppInput_PrintStatus(app->input_ctx);
-    if ((usb_state != NULL) && (usb_state->vendor_id == 0x057EU) && (usb_state->product_id == 0x2009U)) {
-        xil_printf("[XDIAG] tip: detected switch-hid profile(057E:2009); this firmware has fallback parser now\r\n");
+    if ((usb_state == NULL) || (usb_state->device_present == 0U)) {
+        xil_printf("[XDIAG] status: USB device is not enumerated yet; inspect port state and root-hub scan\r\n");
+    } else if (usb_state->xbox_interface_active == 0U) {
+        xil_printf("[XDIAG] status: device enumerated, but controller interface is not active; inspect class binding\r\n");
+    } else if ((input_state == NULL) || (input_state->active == 0U)) {
+        xil_printf("[XDIAG] status: controller interface active, but input adapter is not ready; inspect profile and attach queue\r\n");
+    } else if (input_state->report_valid == 0U) {
+        xil_printf("[XDIAG] status: input adapter ready, but no valid input report received yet; inspect interrupt-IN and first-report logs\r\n");
     } else {
-        xil_printf("[XDIAG] tip: G30S TE please switch to XInput(View+Menu), replug receiver, rerun xdiag\r\n");
+        xil_printf("[XDIAG] status: a valid input report has been received\r\n");
     }
     xil_printf("[XDIAG] ===== END =====\r\n");
 }

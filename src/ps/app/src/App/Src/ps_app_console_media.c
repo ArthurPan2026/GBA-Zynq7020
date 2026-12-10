@@ -269,33 +269,51 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                 u32 fclk0 = Xil_In32((UINTPTR)0xF8000170U);
                 u32 ctrl = io.read_reg(io.context, 0x00U);
                 u32 size = io.read_reg(io.context, 0x04U);
-                u32 status = io.read_reg(io.context, 0x10U);
-                u32 frame_count = io.read_reg(io.context, 0x14U);
-                u32 errors = io.read_reg(io.context, 0x18U);
-                u32 active_cfg = io.read_reg(io.context, 0x1CU);
-                u32 active_size = io.read_reg(io.context, 0x30U);
-                u32 audio_ctrl = io.read_reg(io.context, 0x34U);
-                u32 audio_status = io.read_reg(io.context, 0x3CU);
+                u32 status = io.read_reg(io.context, 0x08U);
+                u32 frame_count = io.read_reg(io.context, 0x0CU);
+                u32 frame_errors = io.read_reg(io.context, 0x10U);
+                u32 audio_gain = io.read_reg(io.context, 0x14U);
+                u32 audio_status = io.read_reg(io.context, 0x18U);
+                u32 active_mode = (status >> 3) & 3U;
+                u32 output_size = (active_mode == 0U) ? ((480U << 16) | 640U) :
+                                  (active_mode == 1U) ? ((720U << 16) | 1280U) :
+                                                        ((1080U << 16) | 1920U);
+                u32 tx_diag = (status >> 13) & 0x3fU;
                 xil_printf("[HDMI-DIAG] base=0x%08x fclk0=0x%08x ctrl=0x%08x status=0x%08x\r\n",
                            (unsigned int)core_base, (unsigned int)fclk0,
                            (unsigned int)ctrl, (unsigned int)status);
-                xil_printf("[HDMI-PHY] underflow=%u overflow=%u fclk2=0x%08x\r\n",
-                           (unsigned int)((audio_status >> 3) & 1U),
-                           (unsigned int)((audio_status >> 4) & 1U),
-                           (unsigned int)Xil_In32((UINTPTR)0xF8000180U));
-                xil_printf("[HDMI-DIAG] size=0x%08x active_cfg=0x%08x active_size=0x%08x frames=%u errors=0x%08x\r\n",
-                           (unsigned int)size, (unsigned int)active_cfg,
-                           (unsigned int)active_size, (unsigned int)frame_count,
-                           (unsigned int)errors);
-                xil_printf("[HDMI-DIAG] pixel_reset_released=%u serial_seen=%u vsync_seen=%u mmcm_locked=%u pixel_clk_seen=%u pixel_ext_reset=%u\r\n",
-                           (unsigned int)((status >> 8) & 1U),
-                           (unsigned int)((status >> 9) & 1U),
+                xil_printf("[HDMI-MODE] enabled=%u busy=%u error=%u active=%u output_size=0x%08x ready=%u mask=0x%x dvi_only=%u link_hdmi=%u audio_cap=%u rate_id=%u\r\n",
+                           (unsigned int)(status & 1U),
+                           (unsigned int)((status >> 1) & 1U),
+                           (unsigned int)((status >> 2) & 1U),
+                           (unsigned int)active_mode,
+                           (unsigned int)output_size,
+                           (unsigned int)((status >> 5) & 1U),
+                           (unsigned int)((status >> 6) & 0x0fU),
                            (unsigned int)((status >> 10) & 1U),
                            (unsigned int)((status >> 11) & 1U),
-                           (unsigned int)((status >> 12) & 1U),
-                           (unsigned int)((status >> 13) & 1U));
-                xil_printf("[HDMI-DIAG] audio_ctrl=0x%08x audio_status=0x%08x\r\n",
-                           (unsigned int)audio_ctrl, (unsigned int)audio_status);
+                           (unsigned int)((status >> 21) & 1U),
+                           (unsigned int)((status >> 22) & 7U));
+                xil_printf("[HDMI-AXIS] input=%ux%u frames=%u frame_errors=0x%08x\r\n",
+                           (unsigned int)(size & 0xffffU),
+                           (unsigned int)((size >> 16) & 0xffffU),
+                           (unsigned int)frame_count,
+                           (unsigned int)frame_errors);
+                xil_printf("[HDMI-TX] pixel_reset_released=%u serial_seen=%u vsync_seen=%u mmcm_locked=%u pixel_clk_seen=%u pixel_ext_reset=%u\r\n",
+                           (unsigned int)(tx_diag & 1U),
+                           (unsigned int)((tx_diag >> 1) & 1U),
+                           (unsigned int)((tx_diag >> 2) & 1U),
+                           (unsigned int)((tx_diag >> 3) & 1U),
+                           (unsigned int)((tx_diag >> 4) & 1U),
+                           (unsigned int)((tx_diag >> 5) & 1U));
+                xil_printf("[HDMI-AUDIO] audio_status=0x%08x enabled=%u underflow=%u overflow=%u phy_errors=0x%x gain_q15=%u fclk2=0x%08x\r\n",
+                           (unsigned int)audio_status,
+                           (unsigned int)(audio_status & 1U),
+                           (unsigned int)((audio_status >> 1) & 1U),
+                           (unsigned int)((audio_status >> 2) & 1U),
+                           (unsigned int)((audio_status >> 3) & 3U),
+                           (unsigned int)audio_gain,
+                           (unsigned int)Xil_In32((UINTPTR)0xF8000180U));
                 if (app->hdmi != NULL) {
                     u32 sad_idx;
                     u32 extensions = (app->hdmi->edid.block_count > 0U) ?

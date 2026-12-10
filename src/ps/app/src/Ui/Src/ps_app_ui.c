@@ -21,6 +21,7 @@
 #include "Input/Inc/ps_xinput_xbox360.h"
 #include "Storage/Inc/ps_fatfs_storage.h"
 #include "Ui/Assets/Icons/ps_app_ui_icons.h"
+#include "Ui/Assets/Icons/ps_app_ui_avatar.h"
 #include "Ui/Inc/ps_app_ui_theme.h"
 #include "Video/Inc/ps_app_video.h"
 #include "Vdma/Inc/ps_hdmi_vdma.h"
@@ -38,15 +39,13 @@
 #define PS_APP_UI_DETAIL_TITLE_WIDTH  160
 #define PS_APP_UI_DETAIL_FIELD_X      14
 #define PS_APP_UI_DETAIL_VALUE_X      62
-#define PS_APP_UI_DETAIL_ROW_PATH_Y   100
-#define PS_APP_UI_DETAIL_ROW_SIZE_Y   124
-#define PS_APP_UI_DETAIL_ROW_CODE_Y   148
-#define PS_APP_UI_DETAIL_ROW_CRC_Y    178
-#define PS_APP_UI_DETAIL_ROW_BIOS_Y   198
-#define PS_APP_UI_DETAIL_ROW_SAVE_Y   220
+#define PS_APP_UI_DETAIL_ROW_PATH_Y   92
+#define PS_APP_UI_DETAIL_ROW_SIZE_Y   112
+#define PS_APP_UI_DETAIL_ROW_CODE_Y   132
+#define PS_APP_UI_DETAIL_ROW_CRC_Y    164
+#define PS_APP_UI_DETAIL_ROW_BIOS_Y   184
+#define PS_APP_UI_DETAIL_ROW_SAVE_Y   204
 #define PS_APP_UI_GBA_HEADER_PREVIEW_BYTES 0xC0U
-#define PS_APP_UI_BJ_OFFSET_SEC       28800LL
-#define PS_APP_UI_CLOCK_INVALID_UNIX  0xFFFFFFFFU
 #define PS_APP_UI_EMPTY_LIST_TEXT_MAX 160U
 #define PS_APP_UI_DISPLAY_OPTION_COUNT (PS_APP_VIDEO_MODE_COUNT + 1U)
 /* STATUS0 低 10 位的物理按键定义与 GBA key bit 一致：
@@ -99,7 +98,6 @@ typedef struct {
     lv_obj_t *header_panel;
     lv_obj_t *title_label;
     lv_obj_t *meta_label;
-    lv_obj_t *clock_label;
     lv_obj_t *led;
     lv_obj_t *audio_route_label;
     lv_obj_t *list_panel;
@@ -125,8 +123,13 @@ typedef struct {
     lv_obj_t *about_panel;
     lv_obj_t *about_title_label;
     lv_obj_t *about_body_label;
+    lv_obj_t *about_avatar_frame;
+    lv_obj_t *about_profile_label;
+    lv_obj_t *about_url_label;
     lv_obj_t *about_hint_label;
     lv_obj_t *about_side_label;
+    lv_obj_t *about_divider;
+    lv_obj_t *about_disclaimer_label;
     lv_obj_t *display_choice_labels[PS_APP_UI_DISPLAY_OPTION_COUNT];
     u8 system_page;
     u8 system_selection;
@@ -145,7 +148,6 @@ typedef struct {
     lv_obj_t *cursor;
     u32 anim_elapsed_ms;
     u32 blink_elapsed_ms;
-    u32 last_clock_unix;
     PsAppAudioRouteState last_audio_route;
     u8 audio_route_snapshot_valid;
     u8 audio_route_safe_flush_pending;
@@ -838,109 +840,6 @@ static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
     s_ps_app_ui_runtime.audio_route_snapshot_valid = 1U;
 }
 
-static void PsAppUi_UnixToDateTime(s64 unix_sec,
-                                   s64 tz_offset_sec,
-                                   s32 *year_out,
-                                   u8 *month_out,
-                                   u8 *day_out,
-                                   u8 *hour_out,
-                                   u8 *min_out,
-                                   u8 *sec_out) {
-    s64 shifted_sec;
-    s64 days;
-    s64 rem;
-    s64 z;
-    s64 era;
-    u32 doe;
-    u32 yoe;
-    s64 y;
-    u32 doy;
-    u32 mp;
-    u32 day;
-    s32 month;
-
-    if ((year_out == NULL) || (month_out == NULL) || (day_out == NULL) ||
-        (hour_out == NULL) || (min_out == NULL) || (sec_out == NULL)) {
-        return;
-    }
-
-    shifted_sec = unix_sec + tz_offset_sec;
-    days = shifted_sec / 86400LL;
-    rem = shifted_sec % 86400LL;
-    if (rem < 0LL) {
-        rem += 86400LL;
-        days -= 1LL;
-    }
-
-    z = days + 719468LL;
-    era = (z >= 0LL) ? (z / 146097LL) : ((z - 146096LL) / 146097LL);
-    doe = (u32)(z - era * 146097LL);
-    yoe = (doe - (doe / 1460U) + (doe / 36524U) - (doe / 146096U)) / 365U;
-    y = (s64)yoe + era * 400LL;
-    doy = doe - (365U * yoe + (yoe / 4U) - (yoe / 100U));
-    mp = (5U * doy + 2U) / 153U;
-    day = doy - (153U * mp + 2U) / 5U + 1U;
-    month = (s32)mp + (((s32)mp < 10) ? 3 : -9);
-    if (month <= 2) {
-        y += 1LL;
-    }
-
-    *year_out = (s32)y;
-    *month_out = (u8)month;
-    *day_out = (u8)day;
-    *hour_out = (u8)(rem / 3600LL);
-    *min_out = (u8)((rem % 3600LL) / 60LL);
-    *sec_out = (u8)(rem % 60LL);
-}
-
-static void PsAppUi_UpdateClockLabel(PsAppUiContext *ctx) {
-    u32 unix_sec;
-    s32 year;
-    u8 month;
-    u8 day;
-    u8 hour;
-    u8 minute;
-    u8 second;
-    char clock_text[48];
-
-    if (s_ps_app_ui_runtime.clock_label == NULL) {
-        return;
-    }
-    if ((ctx == NULL) || (ctx->runtime == NULL) || (ctx->runtime->config == NULL) ||
-        (ctx->runtime->rtc == NULL) || (ctx->runtime->rtc->model_ready == 0U)) {
-        if (s_ps_app_ui_runtime.last_clock_unix != PS_APP_UI_CLOCK_INVALID_UNIX) {
-            lv_label_set_text(s_ps_app_ui_runtime.clock_label, "BJ ----/--/-- --:--:--");
-            s_ps_app_ui_runtime.last_clock_unix = PS_APP_UI_CLOCK_INVALID_UNIX;
-        }
-        return;
-    }
-
-    unix_sec = ctx->runtime->config->rtc_timestamp;
-    if (unix_sec == s_ps_app_ui_runtime.last_clock_unix) {
-        return;
-    }
-
-    PsAppUi_UnixToDateTime((s64)unix_sec,
-                           PS_APP_UI_BJ_OFFSET_SEC,
-                           &year,
-                           &month,
-                           &day,
-                           &hour,
-                           &minute,
-                           &second);
-    (void)snprintf(clock_text,
-                   sizeof(clock_text),
-                   "BJ %04d-%02u-%02u %02u:%02u:%02u",
-                   (int)year,
-                   (unsigned int)month,
-                   (unsigned int)day,
-                   (unsigned int)hour,
-                   (unsigned int)minute,
-                   (unsigned int)second);
-    lv_label_set_text(s_ps_app_ui_runtime.clock_label, clock_text);
-    s_ps_app_ui_runtime.last_clock_unix = unix_sec;
-}
-
 static lv_obj_t *PsAppUi_CreatePixelPanel(lv_obj_t *parent,
                                           lv_coord_t x,
                                           lv_coord_t y,
@@ -1274,55 +1173,87 @@ static void PsAppUi_SetDetailPathText(const char *path_text) {
  */
 static void PsAppUi_SetDetailTitleText(const char *title_text) {
     lv_point_t text_size;
-    const char *safe_text;
-    lv_obj_t *label;
+    char display_title[PS_APP_ROM_PATH_MAX_CHARS];
+    lv_obj_t *label = s_ps_app_ui_runtime.detail_title_label;
+    const lv_font_t *font = PsAppUi_Font();
+    size_t i;
 
-    label = s_ps_app_ui_runtime.detail_title_label;
     if (label == NULL) {
         return;
     }
 
-    safe_text = (title_text != NULL) ? title_text : "";
+    PsAppUi_CopyText(display_title, sizeof(display_title), title_text != NULL ? title_text : "");
+    for (i = 0U; display_title[i] != '\0'; ++i) {
+        if ((display_title[i] == '\r') || (display_title[i] == '\n')) {
+            display_title[i] = ' ';
+        }
+    }
+    if (strcmp(lv_label_get_text(label), display_title) == 0) {
+        return;
+    }
+
     lv_text_get_size(&text_size,
-                     safe_text,
-                     PsAppUi_Font(),
+                     display_title,
+                     font,
                      0,
                      0,
                      LV_COORD_MAX,
                      LV_TEXT_FLAG_NONE);
-    lv_label_set_long_mode(label,
-                           (text_size.x > s_ps_app_ui_runtime.detail_title_width) ?
-                           LV_LABEL_LONG_MODE_SCROLL_CIRCULAR :
-                           LV_LABEL_LONG_MODE_CLIP);
-    PsAppUi_Size(label, s_ps_app_ui_runtime.detail_title_width, 18);
-    lv_label_set_text_static(label, safe_text);
+    PsAppUi_Width(label, s_ps_app_ui_runtime.detail_title_width);
+    lv_obj_set_height(label, LV_MAX(PsAppUi_Px(18), lv_font_get_line_height(font)));
+    lv_obj_update_layout(label);
+    if (text_size.x > lv_obj_get_content_width(label)) {
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+    } else {
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_CLIP);
+    }
+    lv_label_set_text(label, display_title);
 }
 
 static lv_obj_t *PsAppUi_CreateDetailFieldLabel(lv_obj_t *parent,
                                                 const char *field_text,
                                                 lv_coord_t y) {
+    lv_obj_t *badge;
     lv_obj_t *label;
 
-    label = PsAppUi_CreateText(parent,
-                               field_text,
-                               PS_APP_UI_COLOR_INK_MUTED,
-                               PS_APP_UI_DETAIL_FIELD_X,
-                               y);
-    PsAppUi_Width(label, PS_APP_UI_DETAIL_VALUE_X - PS_APP_UI_DETAIL_FIELD_X - 4);
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_LEFT, 0);
+    /* 复古像素键名徽章：暖灰底 + 1px 细边框 + 居中深墨文字，与右侧数值形成清晰层级 */
+    badge = lv_obj_create(parent);
+    lv_obj_remove_style_all(badge);
+    PsAppUi_Size(badge, PS_APP_UI_DETAIL_VALUE_X - PS_APP_UI_DETAIL_FIELD_X - 8, 16);
+    PsAppUi_Pos(badge, PS_APP_UI_DETAIL_FIELD_X, y - 1);
+    PsAppUi_SetBoxStyle(badge,
+                        PS_APP_UI_COLOR_PANEL_DIM,
+                        PS_APP_UI_COLOR_INK_MUTED,
+                        1);
+    lv_obj_set_scrollbar_mode(badge, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scrollable(badge, false);
+
+    label = lv_label_create(badge);
+    lv_label_set_text(label, field_text);
+    PsAppUi_SetTextStyle(label, PS_APP_UI_COLOR_INK);
+    lv_obj_center(label);
     return label;
 }
 
 static lv_obj_t *PsAppUi_CreateDetailValueLabel(lv_obj_t *parent,
                                                 lv_coord_t y,
                                                 u32 color_rgb) {
+    lv_obj_t *slot;
     lv_obj_t *label;
 
-    label = lv_label_create(parent);
+    /* 与左侧键名徽章同 y、同高(16)的透明槽位，保证 480p/720p/1080p 垂直基线严格齐平 */
+    slot = lv_obj_create(parent);
+    lv_obj_remove_style_all(slot);
+    PsAppUi_Size(slot, s_ps_app_ui_runtime.detail_value_width, 16);
+    PsAppUi_Pos(slot, PS_APP_UI_DETAIL_VALUE_X, y - 1);
+    lv_obj_set_scrollbar_mode(slot, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_scrollable(slot, false);
+
+    label = lv_label_create(slot);
     PsAppUi_Width(label, s_ps_app_ui_runtime.detail_value_width);
     lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_DOTS);
     PsAppUi_SetTextStyle(label, color_rgb);
-    PsAppUi_Pos(label, PS_APP_UI_DETAIL_VALUE_X, y);
+    lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
     return label;
 }
 
@@ -1411,7 +1342,7 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
                        (ctx->runtime->save != NULL) ? PsAppUi_SaveKindName(ctx->runtime->save->active_kind) : "NONE",
                        ((ctx->runtime->save != NULL) && (ctx->runtime->save->dirty != 0U)) ? "DIRTY" : "CLEAN");
         lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, slot_text);
-        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "A 重新启动此卡带");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "A  重新启动");
     } else {
         PsAppUi_FormatBytes(slot_text,
                             sizeof(slot_text),
@@ -1428,9 +1359,9 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
             lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, "HEADER N/A");
         }
         lv_label_set_text(s_ps_app_ui_runtime.detail_crc_value_label, "ON LAUNCH");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, "READY");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, "Cult-of-GBA");
         lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, "AUTO DETECT");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "A 启动此卡带");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "A  启动游戏");
     }
 }
 
@@ -1878,8 +1809,8 @@ static u8 PsAppUi_UpdateDisplayChoiceRows(PsAppUiContext *ctx, u8 support_mask) 
 
 static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
     PsAppAudioRouteState route;
-    char body[256];
-    char side[192];
+    char body[384];
+    char side[256];
     char hint[96];
     unsigned int index;
 
@@ -1932,23 +1863,55 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
                        PsAppAudioRouteLogic_PathName(route.active_path));
         (void)snprintf(side, sizeof(side), "HDMI\nI2S CODEC");
         (void)snprintf(hint, sizeof(hint), "A TOGGLE OUTPUT  B BACK");
-    } else {
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "PIXEL GBA / SYSTEM INFO");
+    } else if (s_ps_app_ui_runtime.system_page == 3U) {
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "PIXEL GBA / ABOUT");
         (void)snprintf(body, sizeof(body),
-                       "SYSTEM\nLVGL 9.6 / FreeRTOS\nFatFs UTF-8 LFN / XRGB8888\n"
-                       "PROJECT\nZynq GBA / MiSTer-Vivado\n"
-                       "PIXEL GBA handheld menu\n潘子彧 / 上海电机学院 2022级");
+                       "Core:  MiSTer GBA / 16.78 MHz\n"
+                       "BIOS:  Cult-of-GBA Open BIOS\n"
+                       "Video: HDMI 480p-1080p / I2S");
         (void)snprintf(side, sizeof(side),
-                       "CREDITS\nLVGL graphics\nFreeRTOS\nFatFs\nCherryUSB\n"
-                       "Xilinx Vitis\nFusion Pixel Font");
-        (void)snprintf(hint, sizeof(hint), "B BACK TO SYSTEM MENU");
+                       "SOFTWARE & CREDITS\n"
+                       "LVGL 9.6 / FreeRTOS\n"
+                       "FatFs (UTF-8 LFN)\n"
+                       "CherryUSB Host Stack\n"
+                       "MiSTer GBA / Cult-of-GBA\n"
+                       "AMD Vivado & Vitis\n"
+                       "Fusion Pixel Font");
+        (void)snprintf(hint, sizeof(hint), "A DISCLAIMER / 免责声明    B BACK");
+    } else {
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "LEGAL NOTICE / 免责声明");
+        (void)snprintf(hint, sizeof(hint), "A / B BACK TO ABOUT");
     }
 
     lv_label_set_text(s_ps_app_ui_runtime.about_body_label, body);
     lv_label_set_text(s_ps_app_ui_runtime.about_side_label, side);
     lv_label_set_text(s_ps_app_ui_runtime.about_hint_label, hint);
+    {
+        bool is_about = (s_ps_app_ui_runtime.system_page == 3U);
+        bool is_disclaimer = (s_ps_app_ui_runtime.system_page == 4U);
+        PsAppUi_Pos(s_ps_app_ui_runtime.about_body_label, 18, is_about ? 136 : 50);
+        if (s_ps_app_ui_runtime.about_avatar_frame != NULL) {
+            lv_obj_set_hidden(s_ps_app_ui_runtime.about_avatar_frame, !is_about);
+        }
+        if (s_ps_app_ui_runtime.about_profile_label != NULL) {
+            lv_obj_set_hidden(s_ps_app_ui_runtime.about_profile_label, !is_about);
+        }
+        if (s_ps_app_ui_runtime.about_url_label != NULL) {
+            lv_obj_set_hidden(s_ps_app_ui_runtime.about_url_label, !is_about);
+        }
+        if (s_ps_app_ui_runtime.about_divider != NULL) {
+            lv_obj_set_hidden(s_ps_app_ui_runtime.about_divider, is_disclaimer);
+        }
+        if (s_ps_app_ui_runtime.about_side_label != NULL) {
+            lv_obj_set_hidden(s_ps_app_ui_runtime.about_side_label, is_disclaimer);
+        }
+        if (s_ps_app_ui_runtime.about_disclaimer_label != NULL) {
+            lv_obj_set_hidden(s_ps_app_ui_runtime.about_disclaimer_label, !is_disclaimer);
+        }
+    }
     lv_obj_set_hidden(s_ps_app_ui_runtime.about_body_label,
-                      (s_ps_app_ui_runtime.system_page == 1U));
+                      (s_ps_app_ui_runtime.system_page == 1U) ||
+                      (s_ps_app_ui_runtime.system_page == 4U));
     for (index = 0U; index < (unsigned int)PS_APP_UI_DISPLAY_OPTION_COUNT; ++index) {
         if (s_ps_app_ui_runtime.display_choice_labels[index] != NULL) {
             lv_obj_set_hidden(s_ps_app_ui_runtime.display_choice_labels[index],
@@ -2210,6 +2173,19 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                 if (PsAppRuntime_RequestAudioOutputPath(runtime, target_path) != XST_SUCCESS) {
                     PsAppUi_SetStatus(ctx, "音频正在切换，稍后再试");
                 }
+                PsAppUi_UpdateSystemPanel(ctx);
+            }
+        } else if (s_ps_app_ui_runtime.system_page == 3U) {
+            if (accept != 0U) {
+                s_ps_app_ui_runtime.system_page = 4U;
+                PsAppUi_UpdateSystemPanel(ctx);
+            } else if (back != 0U) {
+                s_ps_app_ui_runtime.system_page = 0U;
+                PsAppUi_UpdateSystemPanel(ctx);
+            }
+        } else if (s_ps_app_ui_runtime.system_page == 4U) {
+            if ((accept != 0U) || (back != 0U)) {
+                s_ps_app_ui_runtime.system_page = 3U;
                 PsAppUi_UpdateSystemPanel(ctx);
             }
         } else if (back != 0U) {
@@ -2836,32 +2812,99 @@ static void PsAppUi_AbortAudioRouteSafeFlush(void) {
     s_ps_app_ui_runtime.audio_route_safe_flush_dirty = 0U;
 }
 
+static u8 PsAppUi_OutputCanPresent(PsAppUiContext *ctx) {
+    PsAppHdmiLinkContext *link;
+    u8 can_present;
+
+    if ((ctx == NULL) || (ctx->runtime == NULL)) return 0U;
+    link = ctx->runtime->hdmi_ctx;
+    if ((link == NULL) || (link->state == NULL)) return 1U;
+
+    taskENTER_CRITICAL();
+    can_present = (u8)((link->state->video_mode_apply_pending == 0U) &&
+                       (link->state->present_enable != 0U));
+    taskEXIT_CRITICAL();
+    return can_present;
+}
+
+static u8 PsAppUi_GameSourceOwnsScanout(PsAppUiContext *ctx) {
+    PsAppRomState *rom;
+    PsHdmiVdma *vdma;
+
+    if ((ctx == NULL) || (ctx->runtime == NULL) ||
+        (ctx->runtime->rom == NULL) || (ctx->video == NULL) ||
+        (ctx->video->vdma == NULL)) {
+        return 0U;
+    }
+
+    rom = ctx->runtime->rom;
+    vdma = ctx->video->vdma;
+    return (u8)((vdma->source_mode == PS_HDMI_VDMA_SOURCE_GAME) &&
+                (rom->loaded != 0U) && (rom->is_loading == 0U) &&
+                (rom->load_result == (u8)PS_APP_ROM_LOAD_RESULT_SUCCESS));
+}
+
 static void PsAppUi_WaitFlush(lv_display_t *disp) {
     PsAppUiContext *ctx = (PsAppUiContext *)lv_display_get_user_data(disp);
-    while (s_ps_app_ui_runtime.present_pending) {
-        if (PsAppVideo_WaitUiFrame(ctx->video, s_ps_app_ui_runtime.present_target, 100U) == XST_SUCCESS) {
-            s_ps_app_ui_runtime.presented_frames++;
+    if (s_ps_app_ui_runtime.present_pending == 0U) return;
+
+    /* A pending mode change or an active game source invalidates this UI flip.
+     * Do not let a delayed LVGL wait re-park a menu buffer over the first GBA
+     * frame during the UI-to-game handoff. */
+    if ((PsAppUi_OutputCanPresent(ctx) == 0U) ||
+        (PsAppUi_GameSourceOwnsScanout(ctx) != 0U)) {
+        s_ps_app_ui_runtime.present_pending = 0U;
+        s_ps_app_ui_runtime.missed_deadlines++;
+        return;
+    }
+
+    /* Never spin inside LVGL's flush-wait callback while holding the owner
+     * mutex. A single bounded wait lets RefreshNative release it, then the UI
+     * task retries while HDMI/VDMA recovery continues on the monitor task. */
+    if (PsAppVideo_WaitUiFrame(ctx->video,
+                               s_ps_app_ui_runtime.present_target,
+                               100U) == XST_SUCCESS) {
+        s_ps_app_ui_runtime.presented_frames++;
+        s_ps_app_ui_runtime.present_pending = 0U;
+    } else {
+        s_ps_app_ui_runtime.missed_deadlines++;
+        /* The game source may have taken ownership during the bounded wait. */
+        if (PsAppUi_GameSourceOwnsScanout(ctx) != 0U) {
             s_ps_app_ui_runtime.present_pending = 0U;
         } else {
-            /* LVGL may reuse the old front buffer only after the park changes. */
-            s_ps_app_ui_runtime.missed_deadlines++;
-            (void)PsAppVideo_RequestFrame(ctx->video, s_ps_app_ui_runtime.present_target);
+            (void)PsAppVideo_RequestFrame(ctx->video,
+                                          s_ps_app_ui_runtime.present_target);
         }
     }
 }
 
 static void PsAppUi_RefreshNative(void) {
     PsAppUiContext *ctx = s_ps_app_ui_runtime.ctx;
-    PsHdmiVdma *vdma = ctx->video->vdma;
+    PsHdmiVdma *vdma;
     PsAppRomLoadProgressSnapshot progress;
     lv_display_t *display = s_ps_app_ui_runtime.display;
     u32 begin_us;
     u32 draw_us;
-    if ((ctx != NULL) && (ctx->runtime != NULL) && (ctx->runtime->rom != NULL) &&
+    if ((ctx == NULL) || (ctx->video == NULL) || (ctx->runtime == NULL) ||
+        (ctx->runtime->rom == NULL) ||
+        (ctx->video->vdma == NULL) || (display == NULL) ||
+        (s_ps_app_ui_runtime.present_pending != 0U) ||
+        (PsAppUi_GameSourceOwnsScanout(ctx) != 0U) ||
+        (PsAppUi_OutputCanPresent(ctx) == 0U)) {
+        return;
+    }
+    vdma = ctx->video->vdma;
+    if ((ctx->runtime->rom != NULL) &&
         (ctx->runtime->rom->loaded == 0U)) {
         (void)PsAppVideo_SetSourceMode(ctx->video, PS_APP_VIDEO_SOURCE_UI);
     }
     if (PsAppVideo_BeginUiRender() != XST_SUCCESS) return;
+    /* Close the race between the initial readiness check and mutex acquire. */
+    if ((PsAppUi_OutputCanPresent(ctx) == 0U) ||
+        (PsAppUi_GameSourceOwnsScanout(ctx) != 0U)) {
+        PsAppVideo_EndUiRender();
+        return;
+    }
     PsAppRomLoadProgress_GetSnapshot(ctx->runtime->rom, &progress);
     /* Leave the loading frame parked while the game prepares its first frame. */
     if (ctx->runtime->rom->loaded != 0U &&
@@ -2883,8 +2926,8 @@ static void PsAppUi_RefreshNative(void) {
         s_ps_app_ui_runtime.max_draw_us = draw_us;
     if (draw_us > ((s_ps_app_ui_runtime.ui_video_mode == PS_APP_VIDEO_MODE_1080P30) ? 33333U : 16667U))
         s_ps_app_ui_runtime.missed_deadlines++;
-    PsAppUi_WaitFlush(display);
     PsAppVideo_EndUiRender();
+    PsAppUi_WaitFlush(display);
 }
 
 static void PsAppUi_LvglFlushCb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map) {
@@ -3094,25 +3137,11 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     PsAppUi_Width(s_ps_app_ui_runtime.meta_label, 96);
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.meta_label, PS_APP_UI_COLOR_INK_MUTED);
     lv_obj_set_style_text_align(s_ps_app_ui_runtime.meta_label, LV_TEXT_ALIGN_RIGHT, 0);
-    PsAppUi_Pos(s_ps_app_ui_runtime.meta_label, header_width - 176, 7);
-
-    s_ps_app_ui_runtime.clock_label = lv_label_create(s_ps_app_ui_runtime.header_panel);
-    PsAppUi_Width(s_ps_app_ui_runtime.clock_label, 168);
-    PsAppUi_SetTextStyle(s_ps_app_ui_runtime.clock_label, PS_APP_UI_COLOR_INK);
-    lv_obj_set_style_text_align(s_ps_app_ui_runtime.clock_label, LV_TEXT_ALIGN_RIGHT, 0);
-    PsAppUi_Pos(s_ps_app_ui_runtime.clock_label, header_width - 192, 24);
-    lv_label_set_text(s_ps_app_ui_runtime.clock_label, "BJ ----/--/-- --:--:--");
-    s_ps_app_ui_runtime.last_clock_unix = PS_APP_UI_CLOCK_INVALID_UNIX;
-    PsAppUi_CreateBitmapIcon(s_ps_app_ui_runtime.header_panel,
-                             header_width - 210,
-                             24,
-                             &ps_app_ui_icon_clock,
-                             1,
-                             PS_APP_UI_COLOR_INK_MUTED);
+    PsAppUi_Pos(s_ps_app_ui_runtime.meta_label, header_width - 176, 15);
 
     s_ps_app_ui_runtime.led = PsAppUi_CreatePixelBlock(s_ps_app_ui_runtime.header_panel,
                                                         header_width - 28,
-                                                        7,
+                                                        15,
                                                         12,
                                                         12,
                                                         PS_APP_UI_COLOR_GREEN,
@@ -3120,7 +3149,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     led_text = lv_label_create(s_ps_app_ui_runtime.header_panel);
     lv_label_set_text(led_text, "--");
     PsAppUi_SetTextStyle(led_text, PS_APP_UI_COLOR_INK_MUTED);
-    PsAppUi_Pos(led_text, header_width - 64, 7);
+    PsAppUi_Pos(led_text, header_width - 64, 15);
     s_ps_app_ui_runtime.audio_route_label = led_text;
 
     s_ps_app_ui_runtime.list_panel = PsAppUi_CreatePixelPanel(s_ps_app_ui_runtime.shell_panel,
@@ -3205,17 +3234,17 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     PsAppUi_Width(s_ps_app_ui_runtime.detail_slot_label,
                      (detail_width > 184) ? 118 : (detail_width - 66));
     lv_label_set_long_mode(s_ps_app_ui_runtime.detail_slot_label, LV_LABEL_LONG_MODE_DOTS);
-    PsAppUi_SetTextStyle(s_ps_app_ui_runtime.detail_slot_label, PS_APP_UI_COLOR_INK);
+    PsAppUi_SetTextStyle(s_ps_app_ui_runtime.detail_slot_label, PS_APP_UI_COLOR_GREEN_DARK);
     PsAppUi_Pos(s_ps_app_ui_runtime.detail_slot_label, 54, 30);
 
     s_ps_app_ui_runtime.detail_title_label = lv_label_create(s_ps_app_ui_runtime.detail_panel);
     PsAppUi_Width(s_ps_app_ui_runtime.detail_title_label, s_ps_app_ui_runtime.detail_title_width);
     lv_label_set_long_mode(s_ps_app_ui_runtime.detail_title_label, LV_LABEL_LONG_MODE_DOTS);
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.detail_title_label, PS_APP_UI_COLOR_INK);
-    PsAppUi_Pos(s_ps_app_ui_runtime.detail_title_label, PS_APP_UI_DETAIL_FIELD_X, 64);
+    PsAppUi_Pos(s_ps_app_ui_runtime.detail_title_label, PS_APP_UI_DETAIL_FIELD_X, 58);
     (void)PsAppUi_CreatePixelBlock(s_ps_app_ui_runtime.detail_panel,
                                    PS_APP_UI_DETAIL_FIELD_X,
-                                   88,
+                                   82,
                                    s_ps_app_ui_runtime.detail_title_width,
                                    2,
                                    PS_APP_UI_COLOR_GREEN_DARK,
@@ -3224,11 +3253,22 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     (void)PsAppUi_CreateDetailFieldLabel(s_ps_app_ui_runtime.detail_panel,
                                          "PATH",
                                          PS_APP_UI_DETAIL_ROW_PATH_Y);
-    s_ps_app_ui_runtime.detail_path_label = lv_label_create(s_ps_app_ui_runtime.detail_panel);
-    lv_label_set_long_mode(s_ps_app_ui_runtime.detail_path_label, LV_LABEL_LONG_MODE_CLIP);
-    PsAppUi_Size(s_ps_app_ui_runtime.detail_path_label, s_ps_app_ui_runtime.detail_path_width, 18);
-    PsAppUi_SetTextStyle(s_ps_app_ui_runtime.detail_path_label, PS_APP_UI_COLOR_INK_MUTED);
-    PsAppUi_Pos(s_ps_app_ui_runtime.detail_path_label, PS_APP_UI_DETAIL_VALUE_X, PS_APP_UI_DETAIL_ROW_PATH_Y);
+    {
+        lv_obj_t *path_slot;
+
+        path_slot = lv_obj_create(s_ps_app_ui_runtime.detail_panel);
+        lv_obj_remove_style_all(path_slot);
+        PsAppUi_Size(path_slot, s_ps_app_ui_runtime.detail_path_width, 16);
+        PsAppUi_Pos(path_slot, PS_APP_UI_DETAIL_VALUE_X, PS_APP_UI_DETAIL_ROW_PATH_Y - 1);
+        lv_obj_set_scrollbar_mode(path_slot, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_scrollable(path_slot, false);
+
+        s_ps_app_ui_runtime.detail_path_label = lv_label_create(path_slot);
+        lv_label_set_long_mode(s_ps_app_ui_runtime.detail_path_label, LV_LABEL_LONG_MODE_CLIP);
+        PsAppUi_Width(s_ps_app_ui_runtime.detail_path_label, s_ps_app_ui_runtime.detail_path_width);
+        PsAppUi_SetTextStyle(s_ps_app_ui_runtime.detail_path_label, PS_APP_UI_COLOR_INK);
+        lv_obj_align(s_ps_app_ui_runtime.detail_path_label, LV_ALIGN_LEFT_MID, 0, 0);
+    }
 
     (void)PsAppUi_CreateDetailFieldLabel(s_ps_app_ui_runtime.detail_panel,
                                          "SIZE",
@@ -3246,10 +3286,11 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                        PS_APP_UI_DETAIL_ROW_CODE_Y,
                                        PS_APP_UI_COLOR_INK);
 
+    /* 分组分割线全宽对齐标题横线，避免半截断线 */
     (void)PsAppUi_CreatePixelBlock(s_ps_app_ui_runtime.detail_panel,
                                    PS_APP_UI_DETAIL_FIELD_X,
-                                   168,
-                                   160,
+                                   154,
+                                   s_ps_app_ui_runtime.detail_title_width,
                                    2,
                                    PS_APP_UI_COLOR_PANEL_DIM,
                                    PS_APP_UI_COLOR_PANEL_DIM);
@@ -3268,7 +3309,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     s_ps_app_ui_runtime.detail_bios_value_label =
         PsAppUi_CreateDetailValueLabel(s_ps_app_ui_runtime.detail_panel,
                                        PS_APP_UI_DETAIL_ROW_BIOS_Y,
-                                       PS_APP_UI_COLOR_INK_MUTED);
+                                       PS_APP_UI_COLOR_GREEN_DARK);
 
     (void)PsAppUi_CreateDetailFieldLabel(s_ps_app_ui_runtime.detail_panel,
                                          "SAVE",
@@ -3276,19 +3317,37 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     s_ps_app_ui_runtime.detail_save_value_label =
         PsAppUi_CreateDetailValueLabel(s_ps_app_ui_runtime.detail_panel,
                                        PS_APP_UI_DETAIL_ROW_SAVE_Y,
-                                       PS_APP_UI_COLOR_INK_MUTED);
+                                       PS_APP_UI_COLOR_INK);
 
-    PsAppUi_CreateBitmapIcon(s_ps_app_ui_runtime.detail_panel,
-                             PS_APP_UI_DETAIL_FIELD_X,
-                             242,
-                             &ps_app_ui_icon_play,
-                             1,
-                             PS_APP_UI_COLOR_GREEN_DARK);
-    s_ps_app_ui_runtime.detail_hint_label = lv_label_create(s_ps_app_ui_runtime.detail_panel);
-    PsAppUi_Width(s_ps_app_ui_runtime.detail_hint_label, s_ps_app_ui_runtime.detail_value_width);
-    lv_label_set_long_mode(s_ps_app_ui_runtime.detail_hint_label, LV_LABEL_LONG_MODE_DOTS);
-    PsAppUi_SetTextStyle(s_ps_app_ui_runtime.detail_hint_label, PS_APP_UI_COLOR_INK);
-    PsAppUi_Pos(s_ps_app_ui_runtime.detail_hint_label, PS_APP_UI_DETAIL_VALUE_X, 244);
+    /* 底部启动操作卡片：深绿像素按钮条 + 垂直居中箭头与文字 */
+    {
+        lv_obj_t *launch_bar;
+
+        launch_bar = lv_obj_create(s_ps_app_ui_runtime.detail_panel);
+        lv_obj_remove_style_all(launch_bar);
+        PsAppUi_Size(launch_bar, s_ps_app_ui_runtime.detail_title_width, 26);
+        PsAppUi_Pos(launch_bar, PS_APP_UI_DETAIL_FIELD_X, 230);
+        PsAppUi_SetBoxStyle(launch_bar,
+                            PS_APP_UI_COLOR_DISPLAY,
+                            PS_APP_UI_COLOR_GREEN_DARK,
+                            2);
+        lv_obj_set_scrollbar_mode(launch_bar, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_scrollable(launch_bar, false);
+
+        PsAppUi_CreateBitmapIcon(launch_bar,
+                                 10,
+                                 5,
+                                 &ps_app_ui_icon_play,
+                                 1,
+                                 PS_APP_UI_COLOR_GREEN_SOFT);
+
+        s_ps_app_ui_runtime.detail_hint_label = lv_label_create(launch_bar);
+        PsAppUi_Width(s_ps_app_ui_runtime.detail_hint_label,
+                      s_ps_app_ui_runtime.detail_title_width - 36);
+        lv_label_set_long_mode(s_ps_app_ui_runtime.detail_hint_label, LV_LABEL_LONG_MODE_DOTS);
+        PsAppUi_SetTextStyle(s_ps_app_ui_runtime.detail_hint_label, PS_APP_UI_COLOR_TEXT_ON_DARK);
+        lv_obj_align(s_ps_app_ui_runtime.detail_hint_label, LV_ALIGN_LEFT_MID, PsAppUi_Px(28), 0);
+    }
 
     s_ps_app_ui_runtime.status_panel = PsAppUi_CreatePixelPanel(s_ps_app_ui_runtime.shell_panel,
                                                                  28,
@@ -3363,7 +3422,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     (void)PsAppUi_CreateKeyHint(brand_plate, 84, 3, "A", "启动", PS_APP_UI_COLOR_GREEN_DARK);
     (void)PsAppUi_CreateKeyHint(brand_plate, 164, 3, "X", "刷新", PS_APP_UI_COLOR_AMBER);
     (void)PsAppUi_CreateKeyHint(brand_plate, 244, 3, "Y", "系统", PS_APP_UI_COLOR_SHELL_DARK);
-    (void)PsAppUi_CreateKeyHint(brand_plate, 324, 3, "B", "音频", PS_APP_UI_COLOR_GREEN_DARK);
+    (void)PsAppUi_CreateKeyHint(brand_plate, 324, 3, "B", "音频", PS_APP_UI_COLOR_SHELL_DARK);
 
     /* “关于”叠层：默认隐藏，按 Y 显示/关闭。
      * 注意 CreatePixelPanel 会创建“shadow + panel”两个兄弟对象；
@@ -3402,19 +3461,58 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                    PS_APP_UI_COLOR_GRID,
                                    PS_APP_UI_COLOR_GRID);
 
+    /* 关于页作者头像框（128x128 RGB565 拉伸适配不同分辨率） */
+    {
+        lv_obj_t *avatar_frame;
+        lv_obj_t *avatar_img;
+
+        /* 直接创建单层像素边框容器，避免 PsAppUi_CreatePixelPanel 产生独立兄弟阴影块在非关于页残留 */
+        avatar_frame = lv_obj_create(about_content);
+        lv_obj_remove_style_all(avatar_frame);
+        PsAppUi_Size(avatar_frame, 56, 56);
+        PsAppUi_Pos(avatar_frame, 18, 48);
+        PsAppUi_SetBoxStyle(avatar_frame,
+                            PS_APP_UI_COLOR_DISPLAY,
+                            PS_APP_UI_COLOR_GREEN_SOFT,
+                            2);
+        lv_obj_set_scrollbar_mode(avatar_frame, LV_SCROLLBAR_MODE_OFF);
+        lv_obj_set_scrollable(avatar_frame, false);
+        avatar_img = lv_image_create(avatar_frame);
+        lv_image_set_src(avatar_img, &ps_app_ui_avatar_dsc);
+        lv_image_set_inner_align(avatar_img, LV_IMAGE_ALIGN_STRETCH);
+        /* 使用 100% 内容区宽高 + 居中，消除 1080p 缩放取整导致的右下角 2px 缝隙 */
+        lv_obj_set_size(avatar_img, lv_pct(100), lv_pct(100));
+        lv_obj_center(avatar_img);
+        lv_obj_set_hidden(avatar_frame, true);
+        s_ps_app_ui_runtime.about_avatar_frame = avatar_frame;
+
+        s_ps_app_ui_runtime.about_profile_label = lv_label_create(about_content);
+        PsAppUi_Width(s_ps_app_ui_runtime.about_profile_label, 246);
+        lv_label_set_long_mode(s_ps_app_ui_runtime.about_profile_label, LV_LABEL_LONG_WRAP);
+        lv_label_set_text(s_ps_app_ui_runtime.about_profile_label,
+                          "PIXEL GBA / ZYNQ-7020\n"
+                          "Author: 潘子彧 (ArthurPan2026)\n"
+                          "Board:  Zybo Z7-20 (XC7Z020)");
+        PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_profile_label, PS_APP_UI_COLOR_TEXT_ON_DARK);
+        PsAppUi_Pos(s_ps_app_ui_runtime.about_profile_label, 84, 50);
+        lv_obj_set_hidden(s_ps_app_ui_runtime.about_profile_label, true);
+
+        s_ps_app_ui_runtime.about_url_label = lv_label_create(about_content);
+        PsAppUi_Width(s_ps_app_ui_runtime.about_url_label, 312);
+        lv_label_set_long_mode(s_ps_app_ui_runtime.about_url_label, LV_LABEL_LONG_MODE_CLIP);
+        lv_label_set_text(s_ps_app_ui_runtime.about_url_label,
+                          "https://github.com/ArthurPan2026/GBA-Zynq7020");
+        PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_url_label, PS_APP_UI_COLOR_GREEN_SOFT);
+        PsAppUi_Pos(s_ps_app_ui_runtime.about_url_label, 18, 112);
+        lv_obj_set_hidden(s_ps_app_ui_runtime.about_url_label, true);
+    }
+
     s_ps_app_ui_runtime.about_body_label = lv_label_create(about_content);
-    PsAppUi_Width(s_ps_app_ui_runtime.about_body_label, 296);
+    PsAppUi_Width(s_ps_app_ui_runtime.about_body_label, 312);
     lv_label_set_long_mode(s_ps_app_ui_runtime.about_body_label, LV_LABEL_LONG_WRAP);
-    lv_label_set_text(s_ps_app_ui_runtime.about_body_label,
-                      "SYSTEM\n"
-                      "LVGL 9.6 / FreeRTOS\n"
-                      "FatFs UTF-8 LFN / XRGB8888\n"
-                      "PROJECT\n"
-                      "Zynq GBA / MiSTer-Vivado\n"
-                      "PIXEL GBA handheld menu\n"
-                      "潘子彧 / 上海电机学院 2022级");
+    lv_label_set_text(s_ps_app_ui_runtime.about_body_label, "");
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_body_label, PS_APP_UI_COLOR_TEXT_ON_DARK);
-    PsAppUi_Pos(s_ps_app_ui_runtime.about_body_label, 18, 54);
+    PsAppUi_Pos(s_ps_app_ui_runtime.about_body_label, 18, 50);
 
     for (display_index = 0U;
          display_index < (unsigned int)PS_APP_UI_DISPLAY_OPTION_COUNT;
@@ -3429,31 +3527,46 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
         s_ps_app_ui_runtime.display_choice_labels[display_index] = choice_label;
     }
 
-    (void)PsAppUi_CreatePixelBlock(about_content,
-                                   334,
-                                   54,
-                                   2,
-                                   150,
-                                   PS_APP_UI_COLOR_GRID,
-                                   PS_APP_UI_COLOR_GRID);
+    s_ps_app_ui_runtime.about_divider = PsAppUi_CreatePixelBlock(about_content,
+                                                                 338,
+                                                                 50,
+                                                                 2,
+                                                                 154,
+                                                                 PS_APP_UI_COLOR_GRID,
+                                                                 PS_APP_UI_COLOR_GRID);
 
     {
         lv_obj_t *credits_label;
 
         credits_label = lv_label_create(about_content);
-        PsAppUi_Width(credits_label, 162);
+        PsAppUi_Width(credits_label, 164);
         lv_label_set_long_mode(credits_label, LV_LABEL_LONG_WRAP);
-        lv_label_set_text(credits_label,
-                          "CREDITS\n"
-                          "LVGL graphics\n"
-                          "FreeRTOS scheduling\n"
-                          "FatFs filesystem\n"
-                          "CherryUSB host stack\n"
-                          "Xilinx Vitis drivers\n"
-                          "Fusion Pixel Font");
+        lv_label_set_text(credits_label, "");
         PsAppUi_SetTextStyle(credits_label, PS_APP_UI_COLOR_TEXT_ON_DARK);
-        PsAppUi_Pos(credits_label, 354, 54);
+        PsAppUi_Pos(credits_label, 352, 50);
         s_ps_app_ui_runtime.about_side_label = credits_label;
+    }
+
+    /* 免责声明全宽正文（仅在 ABOUT -> 免责声明子页显示，严格控制在 7 行内以适配 480p/720p/1080p） */
+    {
+        static const char s_ps_app_ui_disclaimer_text[] =
+            "1. 非官方声明：本项目为开源 FPGA 学习研究，与 Nintendo 无任何关联。\n"
+            "   Game Boy Advance / GBA 为 Nintendo Co., Ltd. 注册商标。\n"
+            "2. 无版权内容：固件不含任何商业游戏 ROM 及官方专有 BIOS（仅内置\n"
+            "   MIT 开源 Cult-of-GBA BIOS），用户须自行使用合法个人备份。\n"
+            "3. 非商业用途：仅供个人学习与技术交流，严禁用于商业或侵权用途。\n"
+            "4. 免责条款：软硬件按“现状”提供，不作任何明示或默示担保(AS-IS)，\n"
+            "   因使用本项目产生的任何风险及法律责任均由使用者自行承担。";
+
+        s_ps_app_ui_runtime.about_disclaimer_label = lv_label_create(about_content);
+        PsAppUi_Width(s_ps_app_ui_runtime.about_disclaimer_label, 498);
+        lv_label_set_long_mode(s_ps_app_ui_runtime.about_disclaimer_label, LV_LABEL_LONG_WRAP);
+        lv_label_set_text_static(s_ps_app_ui_runtime.about_disclaimer_label,
+                                 s_ps_app_ui_disclaimer_text);
+        PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_disclaimer_label,
+                             PS_APP_UI_COLOR_TEXT_ON_DARK);
+        PsAppUi_Pos(s_ps_app_ui_runtime.about_disclaimer_label, 18, 48);
+        lv_obj_set_hidden(s_ps_app_ui_runtime.about_disclaimer_label, true);
     }
 
     (void)PsAppUi_CreatePixelBlock(about_content,
@@ -3475,7 +3588,6 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                       (s_ps_app_ui_runtime.about_visible == 0U));
 
     PsAppUi_UpdateMetaLabels(ctx);
-    PsAppUi_UpdateClockLabel(ctx);
     PsAppUi_RebuildList(ctx);
     PsAppUi_UpdateSystemPanel(ctx);
     if (ctx->state->status_line[0] == '\0') {
@@ -3668,11 +3780,22 @@ void PsAppUiTask(void *arg) {
         s_ps_app_ui_runtime.service_ticks++;
         PsAppUi_SyncModeWithRuntime(ctx);
 
+        /* Once the presenter has switched MM2S to the completed GBA source,
+         * leave any final LVGL flush behind and wait for first-frame scanout.
+         * Running LVGL timers here could enqueue stale menu park requests. */
+        if ((state->mode == (u8)PS_APP_UI_MODE_LOADING) &&
+            (PsAppUi_GameSourceOwnsScanout(ctx) != 0U)) {
+            PsAppUi_UpdateRomLoadProgress(ctx);
+            if (state->mode == (u8)PS_APP_UI_MODE_LOADING) {
+                vTaskDelay(delay_ticks);
+                continue;
+            }
+        }
+
         if ((state->mode == (u8)PS_APP_UI_MODE_MENU) ||
             (state->mode == (u8)PS_APP_UI_MODE_LOADING)) {
             PsAppUi_SyncOutputModeLayout(ctx);
             PsAppUi_EnsureMenuScreen();
-            PsAppUi_UpdateClockLabel(ctx);
         }
 
         if (state->mode == (u8)PS_APP_UI_MODE_MENU) {
@@ -3765,9 +3888,13 @@ static void PsAppUi_PrintFramebufferDiagnostics(PsAppUiContext *ctx) {
 void PsAppUi_PrintDiagnostics(void) {
     PsAppUiContext *ctx = s_ps_app_ui_runtime.ctx;
     PsAppUiState *state = (ctx != NULL) ? ctx->state : NULL;
+    PsAppVideoContext *video = (ctx != NULL) ? ctx->video : NULL;
+    PsHdmiVdma *vdma = ((video != NULL) ? video->vdma : NULL);
+    PsAppRomState *rom = ((ctx != NULL) && (ctx->runtime != NULL)) ?
+                             ctx->runtime->rom : NULL;
     u32 rom_loaded = 0U;
-    if ((ctx != NULL) && (ctx->runtime != NULL) && (ctx->runtime->rom != NULL)) {
-        rom_loaded = ctx->runtime->rom->loaded;
+    if (rom != NULL) {
+        rom_loaded = rom->loaded;
     }
     xil_printf("[UI-DIAG] init=%u disp=%u root=%u loops=%u flush=%u done=%u "
                "pixel=0x%08x mode=%u games=%u refresh=%u scan=%u fs=%s rom=%u\r\n",
@@ -3784,6 +3911,25 @@ void PsAppUi_PrintDiagnostics(void) {
                (unsigned int)s_ps_app_ui_runtime.last_scan_failed,
                PsFatFsStorage_StrError(s_ps_app_ui_runtime.last_scan_fs_result),
                (unsigned int)rom_loaded);
+    xil_printf("[UI-STREAM] source=%u load_result=%u loading=%u generation=%u "
+               "present_pending=%u present_target=%u ui_target=%u fb_target=%u "
+               "pending_frame=%u display_frame=%u game_scanned=%u blits=%u\r\n",
+               (unsigned int)((vdma != NULL) ? vdma->source_mode : 0xFFU),
+               (unsigned int)((rom != NULL) ? rom->load_result : 0xFFU),
+               (unsigned int)((rom != NULL) ? rom->is_loading : 0xFFU),
+               (unsigned int)((rom != NULL) ? rom->generation : 0U),
+               (unsigned int)s_ps_app_ui_runtime.present_pending,
+               (unsigned int)s_ps_app_ui_runtime.present_target,
+               (unsigned int)s_ps_app_ui_runtime.ui_target_frame_idx,
+               (unsigned int)((video != NULL && video->state != NULL) ?
+                                  video->state->fbcap_last_frame_idx : 0xFFU),
+               (unsigned int)((video != NULL && video->state != NULL) ?
+                                  video->state->pending_frame_idx : 0xFFU),
+               (unsigned int)((video != NULL && video->state != NULL) ?
+                                  video->state->display_frame_idx : 0xFFU),
+               (unsigned int)PsAppVideo_GameFrameScanning(video),
+               (unsigned int)((video != NULL && video->state != NULL) ?
+                                  video->state->blit_count : 0U));
     xil_printf("[UI-PERF] submit=%u present=%u missed=%u draw_last_us=%u draw_max_us=%u native=%ux%u\r\n",
         (unsigned int)s_ps_app_ui_runtime.submitted_frames,
         (unsigned int)s_ps_app_ui_runtime.presented_frames,
