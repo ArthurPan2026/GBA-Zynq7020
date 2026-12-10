@@ -52,7 +52,7 @@ class ProjectProfileTests(unittest.TestCase):
         lock = json.loads((ROOT / lock_file).read_text(encoding="utf-8"))
         self.assertEqual(hardware["version"], lock["version"])
         self.assertEqual(ps_library["version"], lock["version"])
-        self.assertEqual(lock["vlnv"], "panfpga.org:video:embedded_video_ip:1.0")
+        self.assertEqual(lock["vlnv"], "panfpga.org:video:embedded_video_ip:2.0")
         self.assertEqual(
             (ROOT / hardware["package_dir"] / "VERSION").read_text().strip(),
             hardware["version"],
@@ -72,7 +72,7 @@ class ProjectProfileTests(unittest.TestCase):
     def test_composite_bd_cell_upgrades_before_parameter_updates(self) -> None:
         script = (ROOT / "scripts/vivado/embedded_video_ip_bd.tcl").read_text(encoding="utf-8")
         upgrade = script.index("upgrade_bd_cells $existing_pipeline")
-        set_config = script.index("evip_bd_set_composite_config $existing_pipeline")
+        set_config = script.index("evip_bd_set_v1_1_config $existing_pipeline")
         self.assertLess(upgrade, set_config)
         self.assertIn("set evip_upgraded_cells [upgrade_bd_cells $existing_pipeline]", script)
         self.assertIn("VLNV changed during core upgrade", script)
