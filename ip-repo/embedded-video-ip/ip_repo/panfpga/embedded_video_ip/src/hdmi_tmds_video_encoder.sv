@@ -238,8 +238,10 @@ module hdmi_rgb_to_ycbcr444_pipeline #(
   logic signed [17:0] y_sum_stage3, cb_sum_stage3, cr_sum_stage3;
   logic signed [17:0] y_shift_comb, cb_shift_comb, cr_shift_comb;
   integer y_value_comb, cb_value_comb, cr_value_comb;
-  logic [23:0] converted_stage4;
-  logic [23:0] result_pipe [4:LATENCY];
+  logic signed [17:0] y_value_stage4, cb_value_stage4, cr_value_stage4;
+  integer y_clip_comb, cb_clip_comb, cr_clip_comb;
+  logic [23:0] converted_stage5;
+  logic [23:0] result_pipe [5:LATENCY];
   integer pipeline_index;
 
   always_comb begin
@@ -249,24 +251,33 @@ module hdmi_rgb_to_ycbcr444_pipeline #(
     y_value_comb = $signed(y_shift_comb) + ((YCC_RANGE == 0) ? 16 : 0);
     cb_value_comb = $signed(cb_shift_comb) + 128;
     cr_value_comb = $signed(cr_shift_comb) + 128;
+  end
+
+  // Keep the rounded matrix sums and output-range clipping in separate pixel
+  // stages. This bounds the 1080p60 carry chain without changing the external
+  // pixel-to-TMDS latency; the shorter result delay below absorbs this stage.
+  always_comb begin
+    y_clip_comb = $signed(y_value_stage4);
+    cb_clip_comb = $signed(cb_value_stage4);
+    cr_clip_comb = $signed(cr_value_stage4);
 
     if (YCC_RANGE == 0) begin
-      if (y_value_comb < 16) y_value_comb = 16;
-      if (y_value_comb > 235) y_value_comb = 235;
-      if (cb_value_comb < 16) cb_value_comb = 16;
-      if (cb_value_comb > 240) cb_value_comb = 240;
-      if (cr_value_comb < 16) cr_value_comb = 16;
-      if (cr_value_comb > 240) cr_value_comb = 240;
+      if (y_clip_comb < 16) y_clip_comb = 16;
+      if (y_clip_comb > 235) y_clip_comb = 235;
+      if (cb_clip_comb < 16) cb_clip_comb = 16;
+      if (cb_clip_comb > 240) cb_clip_comb = 240;
+      if (cr_clip_comb < 16) cr_clip_comb = 16;
+      if (cr_clip_comb > 240) cr_clip_comb = 240;
     end else begin
-      if (y_value_comb < 0) y_value_comb = 0;
-      if (y_value_comb > 255) y_value_comb = 255;
-      if (cb_value_comb < 0) cb_value_comb = 0;
-      if (cb_value_comb > 255) cb_value_comb = 255;
-      if (cr_value_comb < 0) cr_value_comb = 0;
-      if (cr_value_comb > 255) cr_value_comb = 255;
+      if (y_clip_comb < 0) y_clip_comb = 0;
+      if (y_clip_comb > 255) y_clip_comb = 255;
+      if (cb_clip_comb < 0) cb_clip_comb = 0;
+      if (cb_clip_comb > 255) cb_clip_comb = 255;
+      if (cr_clip_comb < 0) cr_clip_comb = 0;
+      if (cr_clip_comb > 255) cr_clip_comb = 255;
     end
 
-    converted_stage4 = {cr_value_comb[7:0], cb_value_comb[7:0], y_value_comb[7:0]};
+    converted_stage5 = {cr_clip_comb[7:0], cb_clip_comb[7:0], y_clip_comb[7:0]};
   end
 
   always_ff @(posedge pixel_clk or negedge resetn) begin
@@ -279,7 +290,8 @@ module hdmi_rgb_to_ycbcr444_pipeline #(
       cb_rg_stage2 <= '0; cb_b_stage2 <= '0;
       cr_rg_stage2 <= '0; cr_b_stage2 <= '0;
       y_sum_stage3 <= '0; cb_sum_stage3 <= '0; cr_sum_stage3 <= '0;
-      for (pipeline_index = 4; pipeline_index <= LATENCY; pipeline_index = pipeline_index + 1)
+      y_value_stage4 <= '0; cb_value_stage4 <= '0; cr_value_stage4 <= '0;
+      for (pipeline_index = 5; pipeline_index <= LATENCY; pipeline_index = pipeline_index + 1)
         result_pipe[pipeline_index] <= 24'd0;
     end else begin
       rgb_stage0 <= rgb_rbg;
@@ -305,8 +317,11 @@ module hdmi_rgb_to_ycbcr444_pipeline #(
       cb_sum_stage3 <= cb_rg_stage2 + cb_b_stage2;
       cr_sum_stage3 <= cr_rg_stage2 + cr_b_stage2;
 
-      result_pipe[4] <= converted_stage4;
-      for (pipeline_index = 5; pipeline_index <= LATENCY; pipeline_index = pipeline_index + 1)
+      y_value_stage4 <= y_value_comb;
+      cb_value_stage4 <= cb_value_comb;
+      cr_value_stage4 <= cr_value_comb;
+      result_pipe[5] <= converted_stage5;
+      for (pipeline_index = 6; pipeline_index <= LATENCY; pipeline_index = pipeline_index + 1)
         result_pipe[pipeline_index] <= result_pipe[pipeline_index-1];
     end
   end
@@ -318,8 +333,8 @@ module hdmi_rgb_to_ycbcr444_pipeline #(
       $fatal(1, "COLORIMETRY must be 0 (BT.601) or 1 (BT.709)");
     if ((YCC_RANGE != 0) && (YCC_RANGE != 1))
       $fatal(1, "YCC_RANGE must be 0 (limited) or 1 (full)");
-    if (LATENCY < 4)
-      $fatal(1, "YCbCr pipeline LATENCY must be at least 4");
+    if (LATENCY < 5)
+      $fatal(1, "YCbCr pipeline LATENCY must be at least 5");
   end
 endmodule
 

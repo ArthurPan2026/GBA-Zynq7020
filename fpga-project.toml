@@ -34,8 +34,19 @@ verify = true
 
 [adapters.hardware]
 command = ["python3.15", "scripts/flow/fpga_flow_artifacts.py", "--stage", "hardware", "--jobs", "4", "--vivado", "vivado", "--experiment-1080p60"]
-inputs = ["config/ps-pl-contract.json", "config/hardware_resume.json", "scripts/flow/fpga_flow_artifacts.py", "scripts/flow/hardware_artifact_reuse.py", "scripts/flow/generate_hw_contract.py", "scripts/vivado/build_bitstream.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "scripts/flow/incremental_build_cache.py", "scripts/flow/qor_policy.toml", "scripts/vivado/hold_margin.tcl", "scripts/vivado/profile_timing_scenarios.tcl"]
-mutable_inputs = ["vivado/gba-zynq7020.xpr", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci"]
+inputs = ["config/ps-pl-contract.json", "config/hardware_resume.json", "scripts/flow/fpga_flow_artifacts.py", "scripts/flow/hardware_artifact_reuse.py", "scripts/flow/generate_hw_contract.py", "scripts/vivado/build_bitstream.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "src/rtl/video/**", "scripts/flow/incremental_build_cache.py", "scripts/flow/qor_policy.toml", "scripts/vivado/hold_margin.tcl", "scripts/vivado/profile_timing_scenarios.tcl"]
+mutable_inputs = [
+  "vivado/gba-zynq7020.xpr",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2/zynq_gba_system_hdmi_video_pipeline_2.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_clock_2/zynq_gba_system_hdmi_video_ctrl_clock_2.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_ic_1/zynq_gba_system_hdmi_video_ctrl_ic_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_xrgb_to_rbg_1/zynq_gba_system_hdmi_xrgb_to_rbg_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_cfg_gpio_1/zynq_gba_system_hdmi_video_cfg_gpio_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_cfg_slice_1/zynq_gba_system_hdmi_video_cfg_slice_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_cfg_bus_slice_1/zynq_gba_system_hdmi_video_cfg_bus_slice_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_stream_reset_slice_1/zynq_gba_system_hdmi_video_stream_reset_slice_1.xci"
+]
 outputs = ["build/fpga-flow/artifacts/bitstream.bit", "build/fpga-flow/artifacts/hardware.xsa", "build/fpga-flow/backend/hardware.json", "build/fpga-flow/state/hardware_design_resume.json", "build/fpga-flow/vivado/hardware/reports/timing_summary.rpt", "build/fpga-flow/vivado/hardware/reports/pulse_width.rpt", "build/fpga-flow/vivado/hardware/reports/bus_skew.rpt", "build/fpga-flow/vivado/hardware/reports/experiment_1080p60.json", "build/fpga-flow/vivado/hardware/reports/drc.rpt", "build/fpga-flow/vivado/hardware/reports/methodology.rpt", "build/fpga-flow/vivado/hardware/reports/cdc.rpt", "build/fpga-flow/vivado/hardware/reports/clock_interaction.rpt", "build/fpga-flow/vivado/hardware/reports/qor_gate.tsv", "build/fpga-flow/vivado/hardware/reports/qor_gate_details.json", "build/fpga-flow/vivado/hardware/reports/post-route/hold_util_before.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/hold_util_after.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/hold_audit.tsv", "build/fpga-flow/vivado/hardware/reports/post-route/exceptions_after_cleanup.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/valid_exceptions_after_cleanup.xdc", "build/fpga-flow/vivado/hardware/reports/post-route/original_timing_constraints.xdc", "build/fpga-flow/vivado/hardware/reports/post-route/profile-scenarios/*/*.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/profile-scenarios/*/*.tsv"]
 success_markers = ["FPGA_FLOW_ARTIFACT stage=hardware"]
 
@@ -81,6 +92,12 @@ inputs = ["scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
 outputs = ["build/fpga-flow/tests/rtl/system/seed-1/current/*/xsim.log"]
 success_markers = ["FPGA_FLOW_RTL_PASS"]
 
+[adapters.rtl_top_smoke]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "top-smoke", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
+inputs = ["scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/rtl/top-smoke/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+
 [board]
 board_part = "digilentinc.com:zybo-z7-20:part0:1.2"
 family = "amd-zynq-7000"
@@ -104,18 +121,18 @@ format = "local_bundle"
 component_xml = "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml"
 metadata = ["ip-repo/embedded-video-ip/VERSION", "ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds.xml", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds_rtl.xml", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
 package_dir = "ip-repo/embedded-video-ip"
-version = "1.0.0"
+version = "1.1.0"
 
 [dependencies.embedded_video_ip_hardware.provenance]
 lock_file = "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"
 source_repository = "https://github.com/ArthurPan2026/EmbeddedVideoIP"
 vivado = "2025.2.1"
-vlnv = "panfpga.org:video:embedded_video_ip:1.0"
+vlnv = "panfpga.org:video:embedded_video_ip:2.0"
 
 [dependencies.embedded_video_ip_ps_zynq7000]
 metadata = ["ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
 package_dir = "src/ps/app/src/Video/Lib"
-version = "1.0.0"
+version = "1.1.0"
 
 [dependencies.embedded_video_ip_ps_zynq7000.provenance]
 lock_file = "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"
@@ -136,7 +153,7 @@ default_mode = "fast"
 fast_suites = []
 
 [iteration.rules.embedded_video_ip_rtl]
-paths = ["ip-repo/embedded-video-ip/**", "vivado/gba-zynq7020.xpr", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci"]
+paths = ["ip-repo/embedded-video-ip/**", "src/rtl/video/**", "vivado/gba-zynq7020.xpr", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2/zynq_gba_system_hdmi_video_pipeline_2.xci"]
 stages = ["hardware", "platform", "app"]
 suites = ["host-regression"]
 functional = true
@@ -178,6 +195,46 @@ suites = ["host-regression"]
 functional = true
 
 
+[iteration.rules.gba_rtl_formal_core]
+paths = [
+  "src/rtl/common/axi_lite_ctrl_regs.sv",
+  "src/rtl/common/cdc_toggle_mailbox.sv",
+  "src/rtl/common/ddr_axi_backend.sv",
+  "src/rtl/common/ddram_mux.sv",
+  "src/rtl/common/fb_ddr_arbiter.sv",
+  "src/rtl/common/gba_pcm_audio_axis.sv",
+  "src/rtl/common/i2s_transmitter.v",
+  "src/rtl/gba-core/rtl/SyncRamDualByteEnable_core.sv",
+  "src/rtl/top/gba_config_mgr.v",
+  "src/rtl/top/zynq_gba_top.v",
+  "src/rtl/video/gba_axis_nn_canvas.sv",
+  "src/rtl/video/gba_axis_video_mode_route.sv",
+  "src/rtl/video/gba_axis_video_mode_route_bd.v",
+  "src/generated/rtl/ps_pl_contract_generated.vh",
+  "tests/formal/rtl/**"
+]
+suites = ["rtl-formal"]
+functional = true
+
+[iteration.rules.gba_core_vhdl]
+paths = [
+  "src/rtl/gba-core/rtl/**",
+  "tests/formal/gba_core/**"
+]
+suites = ["rtl-core-formal", "rtl-cpu", "rtl-memory"]
+functional = true
+
+[iteration.rules.gba_top_smoke]
+paths = [
+  "src/rtl/top/zynq_gba_top.v",
+  "src/rtl/top/gba_config_mgr.v",
+  "src/rtl/common/**",
+  "src/generated/rtl/ps_pl_contract_generated.vh",
+  "tests/rtl/tb_zynq_gba_top_smoke.sv"
+]
+suites = ["rtl-top-smoke"]
+functional = true
+
 [project]
 description = "Migrated FPGA project"
 id = "gba-zynq7020"
@@ -186,84 +243,24 @@ profile = "custom"
 version = "0.1.0"
 
 [release]
-optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]
-required_suites = ["cpu", "host", "host-regression", "memory", "ps-cts-formal", "rtl", "rtl-cpu", "rtl-memory", "rtl-project", "rtl-smoke", "rtl-system", "smoke", "system"]
+optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "rtl-legacy-unit", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]
+required_suites = ["cpu", "host", "host-regression", "memory", "ps-cts-formal", "rtl-core-formal", "rtl-formal", "rtl", "rtl-cpu", "rtl-memory", "rtl-project", "rtl-smoke", "rtl-system", "rtl-top-smoke", "smoke", "system", "top-smoke"]
 
 [tests]
 default_success_markers = ["TEST_PASS"]
 source_roots = ["tests"]
 
-[[tests.bench]]
-name = "tb_cdc_mailbox_atomic"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_cdc_mailbox_atomic.sv"]
-success_markers = ["TEST_PASS"]
-suite = "smoke"
-timeout_seconds = 3600
-top = "tb_cdc_mailbox_atomic"
+# ==================== 精简边界兜底仿真（仅覆盖形式化边界之外：厂商 XPM 原语 / VHDL 核 / 跨模块集成 / EVIP） ====================
 
 [[tests.bench]]
-name = "tb_ddram_lifecycle"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_ddram_lifecycle.sv"]
-success_markers = ["TEST_PASS"]
-suite = "smoke"
-timeout_seconds = 3600
-top = "tb_ddram_lifecycle"
-
-[[tests.bench]]
-name = "tb_debug_snapshot_hold"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_debug_snapshot_hold.sv"]
-success_markers = ["TEST_PASS"]
-suite = "smoke"
-timeout_seconds = 3600
-top = "tb_debug_snapshot_hold"
-
-[[tests.bench]]
-name = "tb_axi_lite_ctrl_regs_mem_ack_seq"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_axi_lite_ctrl_regs_mem_ack_seq.sv"]
-success_markers = ["TEST_PASS"]
-suite = "smoke"
-timeout_seconds = 3600
-top = "tb_axi_lite_ctrl_regs_mem_ack_seq"
-
-[[tests.bench]]
-iverilog_sources = ["src/rtl/common/gba_pcm_audio_axis.sv"]
-name = "tb_gba_pcm_audio_axis"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_gba_pcm_audio_axis.sv"]
-success_markers = ["TEST_PASS"]
-suite = "smoke"
-timeout_seconds = 3600
-top = "tb_gba_pcm_audio_axis"
-
-[[tests.bench]]
-iverilog_sources = ["src/rtl/top/gba_config_mgr.v"]
-name = "tb_gba_physical_key_mapper"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_gba_physical_key_mapper.sv"]
-success_markers = ["TEST_PASS"]
-suite = "smoke"
-timeout_seconds = 3600
-top = "tb_gba_physical_key_mapper"
-
-[[tests.bench]]
-name = "tb_gba_hdmi_pcm_profile_rates"
-parallel = true
+name = "tb_frame_capture_descriptor"
+parallel = false
 resources = ["vivado"]
-sources = ["tests/rtl/tb_gba_hdmi_pcm_profile_rates.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_pcm_packet_source.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_pcm_async_fifo.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_sample_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_acr_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_avi_infoframe.sv"]
+sources = ["tests/rtl/tb_frame_capture_descriptor.sv"]
 success_markers = ["TEST_PASS"]
-suite = "audio-profile"
+suite = "smoke"
 timeout_seconds = 3600
-top = "tb_gba_hdmi_pcm_profile_rates"
+top = "tb_frame_capture_descriptor"
 
 [[tests.bench]]
 name = "tb_gba_hdmi_video_timing_profiles"
@@ -274,6 +271,16 @@ success_markers = ["TEST_PASS"]
 suite = "smoke"
 timeout_seconds = 3600
 top = "tb_gba_hdmi_video_timing_profiles"
+
+[[tests.bench]]
+name = "tb_gba_hdmi_pcm_profile_rates"
+parallel = true
+resources = ["vivado"]
+sources = ["tests/rtl/tb_gba_hdmi_pcm_profile_rates.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_pcm_packet_source.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_pcm_async_fifo.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_sample_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_acr_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_avi_infoframe.sv"]
+success_markers = ["TEST_PASS"]
+suite = "audio-profile"
+timeout_seconds = 3600
+top = "tb_gba_hdmi_pcm_profile_rates"
 
 [[tests.bench]]
 name = "tb_cache_dword_timing"
@@ -296,36 +303,6 @@ timeout_seconds = 3600
 top = "tb_comprehensive_ddr"
 
 [[tests.bench]]
-name = "tb_ddram_mux_epoch_fairness"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_ddram_mux_epoch_fairness.sv"]
-success_markers = ["TEST_PASS"]
-suite = "memory"
-timeout_seconds = 3600
-top = "tb_ddram_mux_epoch_fairness"
-
-[[tests.bench]]
-name = "tb_ddram_mux_burst_boundary"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_ddram_mux_burst_boundary.sv"]
-success_markers = ["TEST_PASS"]
-suite = "memory"
-timeout_seconds = 3600
-top = "tb_ddram_mux_burst_boundary"
-
-[[tests.bench]]
-name = "tb_ddr_axi_backend_fault_drain"
-parallel = true
-resources = []
-sources = ["tests/rtl/tb_ddr_axi_backend_fault_drain.sv"]
-success_markers = ["TEST_PASS"]
-suite = "memory"
-timeout_seconds = 3600
-top = "tb_ddr_axi_backend_fault_drain"
-
-[[tests.bench]]
 name = "tb_sync_ram_dual_collision"
 parallel = true
 resources = []
@@ -341,7 +318,7 @@ parallel = false
 resources = ["vivado"]
 sources = ["tests/rtl/tb_cpu_anwj_step.vhd"]
 success_markers = ["TEST_PASS"]
-suite = "cpu"
+suite = "legacy-unit"
 timeout_seconds = 3600
 top = "tb_cpu_anwj_step"
 
@@ -351,19 +328,49 @@ parallel = false
 resources = ["vivado"]
 sources = ["tests/rtl/tb_memorymux_anwj_fetch.vhd"]
 success_markers = ["TEST_PASS"]
-suite = "cpu"
+suite = "legacy-unit"
 timeout_seconds = 3600
 top = "tb_memorymux_anwj_fetch"
 
 [[tests.bench]]
-name = "tb_frame_capture_descriptor"
+name = "tb_gba_core_irq_bios_gpio"
 parallel = false
 resources = ["vivado"]
-sources = ["tests/rtl/tb_frame_capture_descriptor.sv"]
+sources = ["tests/rtl/tb_gba_core_irq_bios_gpio.vhd"]
 success_markers = ["TEST_PASS"]
-suite = "system"
-timeout_seconds = 7200
-top = "tb_frame_capture_descriptor"
+suite = "cpu"
+timeout_seconds = 3600
+top = "tb_gba_core_irq_bios_gpio"
+
+[[tests.bench]]
+name = "tb_gba_core_thumb_dma_timer_sound"
+parallel = false
+resources = ["vivado"]
+sources = ["tests/rtl/tb_gba_core_thumb_dma_timer_sound.vhd"]
+success_markers = ["TEST_PASS"]
+suite = "cpu"
+timeout_seconds = 3600
+top = "tb_gba_core_thumb_dma_timer_sound"
+
+[[tests.bench]]
+name = "tb_gba_core_save_gpu_golden"
+parallel = false
+resources = ["vivado"]
+sources = ["tests/rtl/tb_gba_core_save_gpu_golden.vhd"]
+success_markers = ["TEST_PASS"]
+suite = "cpu"
+timeout_seconds = 3600
+top = "tb_gba_core_save_gpu_golden"
+
+[[tests.bench]]
+name = "tb_zynq_gba_top_smoke"
+parallel = false
+resources = ["vivado"]
+sources = ["tests/rtl/tb_zynq_gba_top_smoke.sv"]
+success_markers = ["TEST_PASS"]
+suite = "top-smoke"
+timeout_seconds = 3600
+top = "tb_zynq_gba_top_smoke"
 
 [[tests.bench]]
 name = "tb_gba_top_full"
@@ -375,9 +382,124 @@ suite = "system"
 timeout_seconds = 7200
 top = "tb_gba_top_full"
 
+# ==================== 可选历史模块单测（已被 rtl_formal 无界证明覆盖，仅按需用于 Vivado 原生 SVA 抽检） ====================
+
+[[tests.bench]]
+name = "tb_cdc_mailbox_atomic"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_cdc_mailbox_atomic.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_cdc_mailbox_atomic"
+
+[[tests.bench]]
+name = "tb_ddram_lifecycle"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_ddram_lifecycle.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_ddram_lifecycle"
+
+[[tests.bench]]
+name = "tb_debug_snapshot_hold"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_debug_snapshot_hold.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_debug_snapshot_hold"
+
+[[tests.bench]]
+name = "tb_axi_lite_ctrl_regs_mem_ack_seq"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_axi_lite_ctrl_regs_mem_ack_seq.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_axi_lite_ctrl_regs_mem_ack_seq"
+
+[[tests.bench]]
+iverilog_sources = ["src/rtl/common/gba_pcm_audio_axis.sv"]
+name = "tb_gba_pcm_audio_axis"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_gba_pcm_audio_axis.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_gba_pcm_audio_axis"
+
+[[tests.bench]]
+iverilog_sources = ["src/rtl/top/gba_config_mgr.v"]
+name = "tb_gba_physical_key_mapper"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_gba_physical_key_mapper.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_gba_physical_key_mapper"
+
+[[tests.bench]]
+name = "tb_gba_axis_video_mode_route"
+parallel = false
+resources = ["vivado"]
+sources = ["tests/rtl/tb_gba_axis_video_mode_route.sv", "src/rtl/video/gba_axis_video_mode_route.sv"]
+success_markers = ["GBA_AXIS_VIDEO_MODE_ROUTE_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_gba_axis_video_mode_route"
+
+[[tests.bench]]
+name = "tb_gba_axis_nn_canvas"
+parallel = false
+resources = ["vivado"]
+sources = ["tests/rtl/tb_gba_axis_nn_canvas.sv", "src/rtl/video/gba_axis_nn_canvas.sv"]
+success_markers = ["GBA_NN_CANVAS_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_gba_axis_nn_canvas"
+
+[[tests.bench]]
+name = "tb_ddram_mux_epoch_fairness"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_ddram_mux_epoch_fairness.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_ddram_mux_epoch_fairness"
+
+[[tests.bench]]
+name = "tb_ddram_mux_burst_boundary"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_ddram_mux_burst_boundary.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_ddram_mux_burst_boundary"
+
+[[tests.bench]]
+name = "tb_ddr_axi_backend_fault_drain"
+parallel = true
+resources = []
+sources = ["tests/rtl/tb_ddr_axi_backend_fault_drain.sv"]
+success_markers = ["TEST_PASS"]
+suite = "legacy-unit"
+timeout_seconds = 3600
+top = "tb_ddr_axi_backend_fault_drain"
+
 [tests.suite_stages]
 audio-profile = "rtl_audio_profile"
 cpu = "rtl_cpu"
+legacy-unit = "rtl_legacy_unit"
 memory = "rtl_memory"
 smoke = "rtl_smoke"
 system = "rtl_system"
@@ -395,7 +517,7 @@ description = "UART 加载 GBA ROM，检查 DMA/VDMA 与帧率，恢复 HDMI 音
 kind = "validate"
 needs = ["deploy_jtag"]
 runner = "amd.uart.commands"
-success_markers = ["capture_seq_fps=", "ps_frame_submit_fps=", "scaler_frames_completed_fps=", "cycles_missing=0->0"]
+success_markers = ["capture_seq_fps=", "ps_frame_submit_fps=", "evip_input_sof_fps=", "cycles_missing=0->0"]
 target = "zybo_z7_20"
 timeout_seconds = 90
 
@@ -442,7 +564,7 @@ send = "usb portreset"
 timeout_seconds = 5.0
 
 [[validation.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -462,7 +584,7 @@ send = "audio path hdmi"
 timeout_seconds = 5.0
 
 [[validation.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -477,7 +599,7 @@ send = "audio path i2s"
 timeout_seconds = 5.0
 
 [[validation.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -503,12 +625,12 @@ send = "fps 3 100"
 timeout_seconds = 10.0
 
 [[validation.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "errors=0x00000000", "edid_valid=[01]", "sink=(DVI|HDMI)", "link_mode_requested=(DVI|HDMI)", "request_written=[01]"]
+expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "edid_valid=[01]", "sink=(DVI|HDMI)", "link_mode_requested=(DVI|HDMI)", "request_written=[01]"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
 [[validation.stages.board_smoke.options.steps]]
-expect = ["capture_seq_fps=", "ps_frame_submit_fps=", "scaler_frames_completed_fps=", "cycles_missing=0->0"]
+expect = ["capture_seq_fps=", "ps_frame_submit_fps=", "evip_input_sof_fps=", "cycles_missing=0->0"]
 send = "fps 10 100"
 timeout_seconds = 25.0
 
@@ -563,7 +685,7 @@ send = "audio status"
 timeout_seconds = 5.0
 
 [[validation.stages.board_smoke.options.steps]]
-expect = ["audio_status=0x00000001", "errors=0x00000000"]
+expect = ["audio_status=0x00000001", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -597,7 +719,7 @@ require_command_echo = true
 timeout_seconds = 22.0
 
 [[validation.stages.gameplay_measure_running.options.steps]]
-expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "scaler_frames_completed_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
+expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "evip_input_sof_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
 send = "fps 10 100"
 timeout_seconds = 22
 
@@ -617,7 +739,7 @@ send = "rom status"
 timeout_seconds = 5
 
 [[validation.stages.gameplay_measure_running.options.steps]]
-expect = ["active_size=0x[0-9A-Fa-f]{8}", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000", "audio_status=0x00000001"]
+expect = ["output_size=0x[0-9A-Fa-f]{8}", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000", "audio_status=0x00000001"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -745,7 +867,7 @@ require_command_echo = true
 timeout_seconds = 12.0
 
 [[validation.stages.gameplay_start.options.steps]]
-expect = ["active=1080p60 confirmed=3 pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
+expect = ["active=1080p60 confirmed=(3|4) pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
 send = "video mode status"
 timeout_seconds = 5
 
@@ -770,12 +892,12 @@ send = "rom status"
 timeout_seconds = 5
 
 [[validation.stages.gameplay_start.options.steps]]
-expect = ["serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000", "audio_status=0x00000001"]
+expect = ["serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000", "audio_status=0x00000001"]
 send = "hdmi diag"
 timeout_seconds = 5
 
 [[validation.stages.gameplay_start.options.steps]]
-expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "scaler_frames_completed_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
+expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "evip_input_sof_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
 send = "fps 10 100"
 timeout_seconds = 22
 
@@ -800,12 +922,12 @@ send = "video ui"
 timeout_seconds = 5
 
 [[validation.stages.menu_health.options.steps]]
-expect = ["active=1080p60 confirmed=0 pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
+expect = ["active=1080p60 confirmed=(3|4) pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
 send = "video mode status"
 timeout_seconds = 5
 
 [[validation.stages.menu_health.options.steps]]
-expect = ["active_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000", "audio_status=0x00000001"]
+expect = ["output_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000", "audio_status=0x00000001"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -815,7 +937,7 @@ send = "audio status"
 timeout_seconds = 5
 
 [[validation.stages.menu_health.options.steps]]
-expect = ["elapsed=3[01][0-9]{2} ms", "scaler_frames_completed_fps=60.00", "cycles_missing=0->0"]
+expect = ["elapsed=3[01][0-9]{2} ms", "evip_input_sof_fps=60.00", "cycles_missing=0->0"]
 send = "fps 3 100"
 timeout_seconds = 10
 
@@ -835,7 +957,7 @@ require_command_echo = true
 timeout_seconds = 4.0
 
 [[validation.stages.runtime_health.options.steps]]
-expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "errors=0x00000000", "audio_status=0x0000000[01]"]
+expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "audio_status=0x0000000[01]"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -893,7 +1015,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[validation.stages.video_mode_1080p30.options.steps]]
-expect = ["active_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -959,7 +1081,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[validation.stages.video_mode_1080p60.options.steps]]
-expect = ["active_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -1025,7 +1147,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[validation.stages.video_mode_480p60.options.steps]]
-expect = ["active_size=0x01E00280", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x01E00280", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -1091,7 +1213,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[validation.stages.video_mode_720p60.options.steps]]
-expect = ["active_size=0x02D00500", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x02D00500", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -1166,8 +1288,8 @@ xsa = "build/fpga-flow/artifacts/hardware.xsa"
 
 [workflow.bundle.dependencies]
 board_profile = "zybo_z7_20"
-embedded_video_ip_hardware = "1.0.0"
-embedded_video_ip_ps_zynq7000 = "1.0.0"
+embedded_video_ip_hardware = "1.1.0"
+embedded_video_ip_ps_zynq7000 = "1.1.0"
 
 [workflow.flow]
 default_target = "zybo_z7_20"
@@ -1196,7 +1318,7 @@ description = "UART 加载 GBA ROM，检查 DMA/VDMA 与帧率，恢复 HDMI 音
 kind = "validate"
 needs = ["deploy_jtag"]
 runner = "amd.uart.commands"
-success_markers = ["capture_seq_fps=", "ps_frame_submit_fps=", "scaler_frames_completed_fps=", "cycles_missing=0->0"]
+success_markers = ["capture_seq_fps=", "ps_frame_submit_fps=", "evip_input_sof_fps=", "cycles_missing=0->0"]
 target = "zybo_z7_20"
 timeout_seconds = 90
 
@@ -1243,7 +1365,7 @@ send = "usb portreset"
 timeout_seconds = 5.0
 
 [[workflow.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -1268,7 +1390,7 @@ send = "audio path hdmi"
 timeout_seconds = 5.0
 
 [[workflow.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -1283,7 +1405,7 @@ send = "audio path i2s"
 timeout_seconds = 5.0
 
 [[workflow.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["pixel_reset_released=1", "pixel_clk_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -1309,12 +1431,12 @@ send = "fps 3 100"
 timeout_seconds = 10.0
 
 [[workflow.stages.board_smoke.options.steps]]
-expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "errors=0x00000000", "edid_valid=[01]", "sink=(DVI|HDMI)", "link_mode_requested=(DVI|HDMI)", "request_written=[01]"]
+expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "edid_valid=[01]", "sink=(DVI|HDMI)", "link_mode_requested=(DVI|HDMI)", "request_written=[01]"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
 [[workflow.stages.board_smoke.options.steps]]
-expect = ["capture_seq_fps=", "ps_frame_submit_fps=", "scaler_frames_completed_fps=", "cycles_missing=0->0"]
+expect = ["capture_seq_fps=", "ps_frame_submit_fps=", "evip_input_sof_fps=", "cycles_missing=0->0"]
 send = "fps 10 100"
 timeout_seconds = 25.0
 
@@ -1369,7 +1491,7 @@ send = "audio status"
 timeout_seconds = 5.0
 
 [[workflow.stages.board_smoke.options.steps]]
-expect = ["audio_status=0x00000001", "errors=0x00000000"]
+expect = ["audio_status=0x00000001", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -1392,12 +1514,15 @@ needs = ["hardware", "platform", "app"]
 runner = "amd.zynq.jtag"
 target = "zybo_z7_20"
 timeout_seconds = 180
-toolchains = ["xsct"]
+toolchains = ["xsdb"]
 
 [workflow.stages.deploy_jtag.options]
 bitstream = "build/fpga-flow/artifacts/bitstream.bit"
 bundle_scope = "dependency_outputs"
 cpu_target_pattern = "ARM Cortex-A9 MPCore #0"
+jtag_cable_pattern = "Digilent Zybo Z7*"
+jtag_frequency_hz = 30000000
+dow_bypass_cache_sync = true
 elf = "build/fpga-flow/artifacts/app.elf"
 ps_init_commands = ["ps7_init", "ps7_post_config"]
 ps_init_script = "build/fpga-flow/artifacts/ps7_init.tcl"
@@ -1469,7 +1594,7 @@ require_command_echo = true
 timeout_seconds = 22.0
 
 [[workflow.stages.gameplay_measure_running.options.steps]]
-expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "scaler_frames_completed_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
+expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "evip_input_sof_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
 send = "fps 10 100"
 timeout_seconds = 22
 
@@ -1489,7 +1614,7 @@ send = "rom status"
 timeout_seconds = 5
 
 [[workflow.stages.gameplay_measure_running.options.steps]]
-expect = ["active_size=0x[0-9A-Fa-f]{8}", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000", "audio_status=0x00000001"]
+expect = ["output_size=0x[0-9A-Fa-f]{8}", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000", "audio_status=0x00000001"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -1617,7 +1742,7 @@ require_command_echo = true
 timeout_seconds = 12.0
 
 [[workflow.stages.gameplay_start.options.steps]]
-expect = ["active=1080p60 confirmed=3 pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
+expect = ["active=1080p60 confirmed=(3|4) pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
 send = "video mode status"
 timeout_seconds = 5
 
@@ -1642,21 +1767,32 @@ send = "rom status"
 timeout_seconds = 5
 
 [[workflow.stages.gameplay_start.options.steps]]
-expect = ["serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000", "audio_status=0x00000001"]
+expect = ["serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000", "audio_status=0x00000001"]
 send = "hdmi diag"
 timeout_seconds = 5
 
 [[workflow.stages.gameplay_start.options.steps]]
-expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "scaler_frames_completed_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
+expect = ["elapsed=10[0-1][0-9]{2} ms", "capture_seq_fps=[1-9][0-9.]*", "ps_frame_submit_fps=[1-9][0-9.]*", "evip_input_sof_fps=[1-9][0-9.]*", "cycles_missing=0->0"]
 send = "fps 10 100"
 timeout_seconds = 22
 
 [workflow.stages.hardware]
 command = ["python3.15", "scripts/flow/fpga_flow_artifacts.py", "--stage", "hardware", "--jobs", "4", "--vivado", "vivado", "--experiment-1080p60"]
 description = "调用项目硬件后端构建 PL bitstream 与 XSA"
-inputs = ["ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json", "ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip/VERSION", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds.xml", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds_rtl.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_event_pulse_sync.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_pcm_async_fifo.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axi_lite_video_regs.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_rgb888.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_video_mux3.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_video_nn_scaler.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_video_nn_scaler_prefetch.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_7series_tx.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_clocks.xdc", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_reset_sync.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_top.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_video_out_video_out_0.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_video_out_wrapper.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_acr_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_sample_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_avi_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_bch_ecc.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_clock_profile_mux.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_gain_bus_cdc.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_line_slot_scheduler.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_mode_transition_ctrl.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_packet_assembler.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_pcm_packet_source.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_runtime_status.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_terc4_encoder.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_tmds_mode_mux.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_tmds_video_encoder.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_video_timing_gen.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/v_axi4s_vid_out_v4_0_vl_rfs.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/video_bram_rgb565_reader.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/video_pipeline_v1_0.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/xgui/embedded_video_ip_top_v1_0.tcl", "scripts/vivado/enable_bitstream_compression.tcl", "src/constraints/zybo_z7_20.xdc", "src/generated/rtl/ps_pl_contract_generated.vh", "src/rtl/common/axi_lite_ctrl_regs.sv", "src/rtl/common/cdc_toggle_mailbox.sv", "src/rtl/common/ddr_axi_backend.sv", "src/rtl/common/ddram_mux.sv", "src/rtl/common/fb_ddr_arbiter.sv", "src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/common/i2s_transmitter.v", "src/rtl/gba-core/rtl/SyncFifo.vhd", "src/rtl/gba-core/rtl/SyncRamDual.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable_core.sv", "src/rtl/gba-core/rtl/cache.vhd", "src/rtl/gba-core/rtl/gba_bios.mem", "src/rtl/gba-core/rtl/gba_bios.vhd", "src/rtl/gba-core/rtl/gba_cheats.vhd", "src/rtl/gba-core/rtl/gba_cpu.vhd", "src/rtl/gba-core/rtl/gba_dma.vhd", "src/rtl/gba-core/rtl/gba_dma_module.vhd", "src/rtl/gba-core/rtl/gba_drawer_merge.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode0.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode2.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode345.vhd", "src/rtl/gba-core/rtl/gba_drawer_obj.vhd", "src/rtl/gba-core/rtl/gba_gpioRTCSolarGyro.vhd", "src/rtl/gba-core/rtl/gba_gpu.vhd", "src/rtl/gba-core/rtl/gba_gpu_colorshade.vhd", "src/rtl/gba-core/rtl/gba_gpu_drawer.vhd", "src/rtl/gba-core/rtl/gba_gpu_timing.vhd", "src/rtl/gba-core/rtl/gba_joypad.vhd", "src/rtl/gba-core/rtl/gba_memorymux.vhd", "src/rtl/gba-core/rtl/gba_reservedregs.vhd", "src/rtl/gba-core/rtl/gba_savestates.vhd", "src/rtl/gba-core/rtl/gba_serial.vhd", "src/rtl/gba-core/rtl/gba_sound.vhd", "src/rtl/gba-core/rtl/gba_sound_ch1.vhd", "src/rtl/gba-core/rtl/gba_sound_ch3.vhd", "src/rtl/gba-core/rtl/gba_sound_ch4.vhd", "src/rtl/gba-core/rtl/gba_sound_dma.vhd", "src/rtl/gba-core/rtl/gba_statemanager.vhd", "src/rtl/gba-core/rtl/gba_timer.vhd", "src/rtl/gba-core/rtl/gba_timer_module.vhd", "src/rtl/gba-core/rtl/gba_top.vhd", "src/rtl/gba-core/rtl/proc_bus_gba.vhd", "src/rtl/gba-core/rtl/reg_savestates.vhd", "src/rtl/gba-core/rtl/reggba_display.vhd", "src/rtl/gba-core/rtl/reggba_dma.vhd", "src/rtl/gba-core/rtl/reggba_keypad.vhd", "src/rtl/gba-core/rtl/reggba_serial.vhd", "src/rtl/gba-core/rtl/reggba_sound.vhd", "src/rtl/gba-core/rtl/reggba_system.vhd", "src/rtl/gba-core/rtl/reggba_timer.vhd", "src/rtl/top/gba_config_mgr.v", "src/rtl/top/zynq_gba_top.v", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_0/zynq_gba_system_axi_ctrl_ic_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_2/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_2.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_3/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_3.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_fb_cap_bram_ctrl_0/zynq_gba_system_fb_cap_bram_ctrl_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_ddr_pc_0/zynq_gba_system_gba_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_pl_top_0_0/zynq_gba_system_gba_pl_top_0_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_ddr_pc_0/zynq_gba_system_hdmi_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_concat_0/zynq_gba_system_hdmi_hpd_gpio_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_zero_0/zynq_gba_system_hdmi_hpd_gpio_zero_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_vdma_0/zynq_gba_system_hdmi_vdma_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_clock_0/zynq_gba_system_hdmi_video_ctrl_clock_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_unused_zero1_0/zynq_gba_system_hdmi_video_unused_zero1_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_unused_zero32_0/zynq_gba_system_hdmi_video_unused_zero32_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_pl_irq_concat_0/zynq_gba_system_pl_irq_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_core_0/zynq_gba_system_ps_core_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_fclk_locked_0/zynq_gba_system_ps_fclk_locked_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_100M_0/zynq_gba_system_rst_100M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_50M_0/zynq_gba_system_rst_50M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_video_150M_0/zynq_gba_system_rst_video_150M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/imports/hdl/zynq_gba_system_wrapper.v", "vivado/gba-zynq7020.xpr", "config/ps-pl-contract.json", "config/hardware_resume.json", "scripts/flow/fpga_flow_artifacts.py", "scripts/flow/hardware_artifact_reuse.py", "scripts/flow/generate_hw_contract.py", "scripts/vivado/build_bitstream.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "scripts/flow/incremental_build_cache.py", "scripts/flow/qor_policy.toml", "scripts/vivado/hold_margin.tcl", "scripts/vivado/profile_timing_scenarios.tcl"]
+inputs = ["ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json", "ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip/VERSION", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds.xml", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds_rtl.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/**", "scripts/vivado/enable_bitstream_compression.tcl", "src/constraints/zybo_z7_20.xdc", "src/generated/rtl/ps_pl_contract_generated.vh", "src/rtl/video/**", "src/rtl/common/axi_lite_ctrl_regs.sv", "src/rtl/common/cdc_toggle_mailbox.sv", "src/rtl/common/ddr_axi_backend.sv", "src/rtl/common/ddram_mux.sv", "src/rtl/common/fb_ddr_arbiter.sv", "src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/common/i2s_transmitter.v", "src/rtl/gba-core/rtl/SyncFifo.vhd", "src/rtl/gba-core/rtl/SyncRamDual.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable_core.sv", "src/rtl/gba-core/rtl/cache.vhd", "src/rtl/gba-core/rtl/gba_bios.mem", "src/rtl/gba-core/rtl/gba_bios.vhd", "src/rtl/gba-core/rtl/gba_cheats.vhd", "src/rtl/gba-core/rtl/gba_cpu.vhd", "src/rtl/gba-core/rtl/gba_dma.vhd", "src/rtl/gba-core/rtl/gba_dma_module.vhd", "src/rtl/gba-core/rtl/gba_drawer_merge.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode0.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode2.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode345.vhd", "src/rtl/gba-core/rtl/gba_drawer_obj.vhd", "src/rtl/gba-core/rtl/gba_gpioRTCSolarGyro.vhd", "src/rtl/gba-core/rtl/gba_gpu.vhd", "src/rtl/gba-core/rtl/gba_gpu_colorshade.vhd", "src/rtl/gba-core/rtl/gba_gpu_drawer.vhd", "src/rtl/gba-core/rtl/gba_gpu_timing.vhd", "src/rtl/gba-core/rtl/gba_joypad.vhd", "src/rtl/gba-core/rtl/gba_memorymux.vhd", "src/rtl/gba-core/rtl/gba_reservedregs.vhd", "src/rtl/gba-core/rtl/gba_savestates.vhd", "src/rtl/gba-core/rtl/gba_serial.vhd", "src/rtl/gba-core/rtl/gba_sound.vhd", "src/rtl/gba-core/rtl/gba_sound_ch1.vhd", "src/rtl/gba-core/rtl/gba_sound_ch3.vhd", "src/rtl/gba-core/rtl/gba_sound_ch4.vhd", "src/rtl/gba-core/rtl/gba_sound_dma.vhd", "src/rtl/gba-core/rtl/gba_statemanager.vhd", "src/rtl/gba-core/rtl/gba_timer.vhd", "src/rtl/gba-core/rtl/gba_timer_module.vhd", "src/rtl/gba-core/rtl/gba_top.vhd", "src/rtl/gba-core/rtl/proc_bus_gba.vhd", "src/rtl/gba-core/rtl/reg_savestates.vhd", "src/rtl/gba-core/rtl/reggba_display.vhd", "src/rtl/gba-core/rtl/reggba_dma.vhd", "src/rtl/gba-core/rtl/reggba_keypad.vhd", "src/rtl/gba-core/rtl/reggba_serial.vhd", "src/rtl/gba-core/rtl/reggba_sound.vhd", "src/rtl/gba-core/rtl/reggba_system.vhd", "src/rtl/gba-core/rtl/reggba_timer.vhd", "src/rtl/top/gba_config_mgr.v", "src/rtl/top/zynq_gba_top.v", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_0/zynq_gba_system_axi_ctrl_ic_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_fb_cap_bram_ctrl_0/zynq_gba_system_fb_cap_bram_ctrl_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_ddr_pc_0/zynq_gba_system_gba_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_pl_top_0_0/zynq_gba_system_gba_pl_top_0_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_ddr_pc_0/zynq_gba_system_hdmi_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_concat_0/zynq_gba_system_hdmi_hpd_gpio_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_zero_0/zynq_gba_system_hdmi_hpd_gpio_zero_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_vdma_0/zynq_gba_system_hdmi_vdma_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_clock_2/zynq_gba_system_hdmi_video_ctrl_clock_2.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2/zynq_gba_system_hdmi_video_pipeline_2.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_pl_irq_concat_0/zynq_gba_system_pl_irq_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_core_0/zynq_gba_system_ps_core_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_fclk_locked_0/zynq_gba_system_ps_fclk_locked_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_100M_0/zynq_gba_system_rst_100M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_50M_0/zynq_gba_system_rst_50M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_video_150M_0/zynq_gba_system_rst_video_150M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/imports/hdl/zynq_gba_system_wrapper.v", "vivado/gba-zynq7020.xpr", "config/ps-pl-contract.json", "config/hardware_resume.json", "scripts/flow/fpga_flow_artifacts.py", "scripts/flow/hardware_artifact_reuse.py", "scripts/flow/generate_hw_contract.py", "scripts/vivado/build_bitstream.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "scripts/flow/incremental_build_cache.py", "scripts/flow/qor_policy.toml", "scripts/vivado/hold_margin.tcl", "scripts/vivado/profile_timing_scenarios.tcl"]
 kind = "build"
-mutable_inputs = ["vivado/gba-zynq7020.xpr", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci"]
+mutable_inputs = [
+  "vivado/gba-zynq7020.xpr",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2/zynq_gba_system_hdmi_video_pipeline_2.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_clock_2/zynq_gba_system_hdmi_video_ctrl_clock_2.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_ic_1/zynq_gba_system_hdmi_video_ctrl_ic_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_xrgb_to_rbg_1/zynq_gba_system_hdmi_xrgb_to_rbg_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_cfg_gpio_1/zynq_gba_system_hdmi_video_cfg_gpio_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_cfg_slice_1/zynq_gba_system_hdmi_video_cfg_slice_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_cfg_bus_slice_1/zynq_gba_system_hdmi_video_cfg_bus_slice_1.xci",
+  "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_stream_reset_slice_1/zynq_gba_system_hdmi_video_stream_reset_slice_1.xci"
+]
 outputs = ["build/fpga-flow/artifacts/bitstream.bit", "build/fpga-flow/artifacts/hardware.xsa", "build/fpga-flow/backend/hardware.json", "build/fpga-flow/state/hardware_design_resume.json", "build/fpga-flow/vivado/hardware/reports/timing_summary.rpt", "build/fpga-flow/vivado/hardware/reports/pulse_width.rpt", "build/fpga-flow/vivado/hardware/reports/bus_skew.rpt", "build/fpga-flow/vivado/hardware/reports/experiment_1080p60.json", "build/fpga-flow/vivado/hardware/reports/drc.rpt", "build/fpga-flow/vivado/hardware/reports/methodology.rpt", "build/fpga-flow/vivado/hardware/reports/cdc.rpt", "build/fpga-flow/vivado/hardware/reports/clock_interaction.rpt", "build/fpga-flow/vivado/hardware/reports/qor_gate.tsv", "build/fpga-flow/vivado/hardware/reports/qor_gate_details.json", "build/fpga-flow/vivado/hardware/reports/post-route/hold_util_before.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/hold_util_after.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/hold_audit.tsv", "build/fpga-flow/vivado/hardware/reports/post-route/exceptions_after_cleanup.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/valid_exceptions_after_cleanup.xdc", "build/fpga-flow/vivado/hardware/reports/post-route/original_timing_constraints.xdc", "build/fpga-flow/vivado/hardware/reports/post-route/profile-scenarios/*/*.rpt", "build/fpga-flow/vivado/hardware/reports/post-route/profile-scenarios/*/*.tsv"]
 success_markers = ["FPGA_FLOW_ARTIFACT stage=hardware"]
 timeout_seconds = 21600
@@ -1693,12 +1829,12 @@ send = "video ui"
 timeout_seconds = 5
 
 [[workflow.stages.menu_health.options.steps]]
-expect = ["active=1080p60 confirmed=0 pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
+expect = ["active=1080p60 confirmed=(3|4) pending=0 dvi_recovery=0 recovery_failed=0 error=0"]
 send = "video mode status"
 timeout_seconds = 5
 
 [[workflow.stages.menu_health.options.steps]]
-expect = ["active_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000", "audio_status=0x00000001"]
+expect = ["output_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000", "audio_status=0x00000001"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -1708,7 +1844,7 @@ send = "audio status"
 timeout_seconds = 5
 
 [[workflow.stages.menu_health.options.steps]]
-expect = ["elapsed=3[01][0-9]{2} ms", "scaler_frames_completed_fps=60.00", "cycles_missing=0->0"]
+expect = ["elapsed=3[01][0-9]{2} ms", "evip_input_sof_fps=60.00", "cycles_missing=0->0"]
 send = "fps 3 100"
 timeout_seconds = 10
 
@@ -1728,7 +1864,7 @@ FPGA_FLOW_VITIS_VERSION = "2025.2.1"
 
 [workflow.stages.rtl_cpu]
 command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
-inputs = ["tests/rtl/tb_cpu_anwj_step.vhd", "tests/rtl/tb_memorymux_anwj_fetch.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+inputs = ["tests/rtl/tb_gba_core_irq_bios_gpio.vhd", "tests/rtl/tb_gba_core_thumb_dma_timer_sound.vhd", "tests/rtl/tb_gba_core_save_gpu_golden.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
 kind = "test"
 needs = ["rtl_project"]
 outputs = ["build/fpga-flow/tests/rtl/cpu/seed-1/current/*/xsim.log"]
@@ -1738,7 +1874,8 @@ toolchains = ["python", "vivado"]
 
 [workflow.stages.rtl_memory]
 command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "memory", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
-inputs = ["tests/rtl/tb_cache_dword_timing.vhd", "tests/rtl/tb_comprehensive_ddr.vhd", "tests/rtl/tb_ddr_axi_backend_fault_drain.sv", "tests/rtl/tb_ddram_mux_burst_boundary.sv", "tests/rtl/tb_ddram_mux_epoch_fairness.sv", "tests/rtl/tb_sync_ram_dual_collision.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+description = "运行存储边界与跨模块 DDR 集成兜底仿真（VHDL cache / XPM BRAM 冲突 / 跨模块 DDR 集成）"
+inputs = ["tests/rtl/tb_cache_dword_timing.vhd", "tests/rtl/tb_comprehensive_ddr.vhd", "tests/rtl/tb_sync_ram_dual_collision.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
 kind = "test"
 needs = ["rtl_project"]
 outputs = ["build/fpga-flow/tests/rtl/memory/seed-1/current/*/xsim.log"]
@@ -1749,7 +1886,7 @@ toolchains = ["python", "vivado"]
 [workflow.stages.rtl_project]
 command = ["python3.15", "scripts/flow/rtl_project.py", "--vivado", "vivado"]
 description = "生成独立的 Vivado RTL 仿真工程"
-inputs = ["ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json", "ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip/VERSION", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds.xml", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds_rtl.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_event_pulse_sync.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/audio_pcm_async_fifo.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axi_lite_video_regs.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_rgb888.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_video_mux3.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_video_nn_scaler.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/axis_video_nn_scaler_prefetch.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_7series_tx.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_clocks.xdc", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_reset_sync.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_top.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_video_out_video_out_0.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_video_out_wrapper.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_acr_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_audio_sample_packet.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_avi_infoframe.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_bch_ecc.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_clock_profile_mux.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_gain_bus_cdc.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_line_slot_scheduler.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_mode_transition_ctrl.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_packet_assembler.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_pcm_packet_source.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_runtime_status.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_terc4_encoder.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_tmds_mode_mux.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_tmds_video_encoder.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_video_timing_gen.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/v_axi4s_vid_out_v4_0_vl_rfs.v", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/video_bram_rgb565_reader.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/video_pipeline_v1_0.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/xgui/embedded_video_ip_top_v1_0.tcl", "scripts/vivado/enable_bitstream_compression.tcl", "src/constraints/zybo_z7_20.xdc", "src/generated/rtl/ps_pl_contract_generated.vh", "src/rtl/common/axi_lite_ctrl_regs.sv", "src/rtl/common/cdc_toggle_mailbox.sv", "src/rtl/common/ddr_axi_backend.sv", "src/rtl/common/ddram_mux.sv", "src/rtl/common/fb_ddr_arbiter.sv", "src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/common/i2s_transmitter.v", "src/rtl/gba-core/rtl/SyncFifo.vhd", "src/rtl/gba-core/rtl/SyncRamDual.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable_core.sv", "src/rtl/gba-core/rtl/cache.vhd", "src/rtl/gba-core/rtl/gba_bios.mem", "src/rtl/gba-core/rtl/gba_bios.vhd", "src/rtl/gba-core/rtl/gba_cheats.vhd", "src/rtl/gba-core/rtl/gba_cpu.vhd", "src/rtl/gba-core/rtl/gba_dma.vhd", "src/rtl/gba-core/rtl/gba_dma_module.vhd", "src/rtl/gba-core/rtl/gba_drawer_merge.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode0.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode2.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode345.vhd", "src/rtl/gba-core/rtl/gba_drawer_obj.vhd", "src/rtl/gba-core/rtl/gba_gpioRTCSolarGyro.vhd", "src/rtl/gba-core/rtl/gba_gpu.vhd", "src/rtl/gba-core/rtl/gba_gpu_colorshade.vhd", "src/rtl/gba-core/rtl/gba_gpu_drawer.vhd", "src/rtl/gba-core/rtl/gba_gpu_timing.vhd", "src/rtl/gba-core/rtl/gba_joypad.vhd", "src/rtl/gba-core/rtl/gba_memorymux.vhd", "src/rtl/gba-core/rtl/gba_reservedregs.vhd", "src/rtl/gba-core/rtl/gba_savestates.vhd", "src/rtl/gba-core/rtl/gba_serial.vhd", "src/rtl/gba-core/rtl/gba_sound.vhd", "src/rtl/gba-core/rtl/gba_sound_ch1.vhd", "src/rtl/gba-core/rtl/gba_sound_ch3.vhd", "src/rtl/gba-core/rtl/gba_sound_ch4.vhd", "src/rtl/gba-core/rtl/gba_sound_dma.vhd", "src/rtl/gba-core/rtl/gba_statemanager.vhd", "src/rtl/gba-core/rtl/gba_timer.vhd", "src/rtl/gba-core/rtl/gba_timer_module.vhd", "src/rtl/gba-core/rtl/gba_top.vhd", "src/rtl/gba-core/rtl/proc_bus_gba.vhd", "src/rtl/gba-core/rtl/reg_savestates.vhd", "src/rtl/gba-core/rtl/reggba_display.vhd", "src/rtl/gba-core/rtl/reggba_dma.vhd", "src/rtl/gba-core/rtl/reggba_keypad.vhd", "src/rtl/gba-core/rtl/reggba_serial.vhd", "src/rtl/gba-core/rtl/reggba_sound.vhd", "src/rtl/gba-core/rtl/reggba_system.vhd", "src/rtl/gba-core/rtl/reggba_timer.vhd", "src/rtl/top/gba_config_mgr.v", "src/rtl/top/zynq_gba_top.v", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_0/zynq_gba_system_axi_ctrl_ic_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_2/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_2.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_3/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_3.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_fb_cap_bram_ctrl_0/zynq_gba_system_fb_cap_bram_ctrl_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_ddr_pc_0/zynq_gba_system_gba_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_pl_top_0_0/zynq_gba_system_gba_pl_top_0_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_ddr_pc_0/zynq_gba_system_hdmi_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_concat_0/zynq_gba_system_hdmi_hpd_gpio_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_zero_0/zynq_gba_system_hdmi_hpd_gpio_zero_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_vdma_0/zynq_gba_system_hdmi_vdma_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_clock_0/zynq_gba_system_hdmi_video_ctrl_clock_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/zynq_gba_system_hdmi_video_pipeline_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_unused_zero1_0/zynq_gba_system_hdmi_video_unused_zero1_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_unused_zero32_0/zynq_gba_system_hdmi_video_unused_zero32_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_pl_irq_concat_0/zynq_gba_system_pl_irq_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_core_0/zynq_gba_system_ps_core_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_fclk_locked_0/zynq_gba_system_ps_fclk_locked_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_100M_0/zynq_gba_system_rst_100M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_50M_0/zynq_gba_system_rst_50M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_video_150M_0/zynq_gba_system_rst_video_150M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/imports/hdl/zynq_gba_system_wrapper.v", "vivado/gba-zynq7020.xpr", "scripts/flow/generate_hw_contract.py", "scripts/vivado/rebuild_project.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "scripts/vivado/bd_ip_maintenance.tcl", "scripts/flow/rtl_project.py"]
+inputs = ["ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json", "ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip/VERSION", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds.xml", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds_rtl.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/**", "scripts/vivado/enable_bitstream_compression.tcl", "src/constraints/zybo_z7_20.xdc", "src/generated/rtl/ps_pl_contract_generated.vh", "src/rtl/video/**", "src/rtl/common/axi_lite_ctrl_regs.sv", "src/rtl/common/cdc_toggle_mailbox.sv", "src/rtl/common/ddr_axi_backend.sv", "src/rtl/common/ddram_mux.sv", "src/rtl/common/fb_ddr_arbiter.sv", "src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/common/i2s_transmitter.v", "src/rtl/gba-core/rtl/SyncFifo.vhd", "src/rtl/gba-core/rtl/SyncRamDual.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable.vhd", "src/rtl/gba-core/rtl/SyncRamDualByteEnable_core.sv", "src/rtl/gba-core/rtl/cache.vhd", "src/rtl/gba-core/rtl/gba_bios.mem", "src/rtl/gba-core/rtl/gba_bios.vhd", "src/rtl/gba-core/rtl/gba_cheats.vhd", "src/rtl/gba-core/rtl/gba_cpu.vhd", "src/rtl/gba-core/rtl/gba_dma.vhd", "src/rtl/gba-core/rtl/gba_dma_module.vhd", "src/rtl/gba-core/rtl/gba_drawer_merge.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode0.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode2.vhd", "src/rtl/gba-core/rtl/gba_drawer_mode345.vhd", "src/rtl/gba-core/rtl/gba_drawer_obj.vhd", "src/rtl/gba-core/rtl/gba_gpioRTCSolarGyro.vhd", "src/rtl/gba-core/rtl/gba_gpu.vhd", "src/rtl/gba-core/rtl/gba_gpu_colorshade.vhd", "src/rtl/gba-core/rtl/gba_gpu_drawer.vhd", "src/rtl/gba-core/rtl/gba_gpu_timing.vhd", "src/rtl/gba-core/rtl/gba_joypad.vhd", "src/rtl/gba-core/rtl/gba_memorymux.vhd", "src/rtl/gba-core/rtl/gba_reservedregs.vhd", "src/rtl/gba-core/rtl/gba_savestates.vhd", "src/rtl/gba-core/rtl/gba_serial.vhd", "src/rtl/gba-core/rtl/gba_sound.vhd", "src/rtl/gba-core/rtl/gba_sound_ch1.vhd", "src/rtl/gba-core/rtl/gba_sound_ch3.vhd", "src/rtl/gba-core/rtl/gba_sound_ch4.vhd", "src/rtl/gba-core/rtl/gba_sound_dma.vhd", "src/rtl/gba-core/rtl/gba_statemanager.vhd", "src/rtl/gba-core/rtl/gba_timer.vhd", "src/rtl/gba-core/rtl/gba_timer_module.vhd", "src/rtl/gba-core/rtl/gba_top.vhd", "src/rtl/gba-core/rtl/proc_bus_gba.vhd", "src/rtl/gba-core/rtl/reg_savestates.vhd", "src/rtl/gba-core/rtl/reggba_display.vhd", "src/rtl/gba-core/rtl/reggba_dma.vhd", "src/rtl/gba-core/rtl/reggba_keypad.vhd", "src/rtl/gba-core/rtl/reggba_serial.vhd", "src/rtl/gba-core/rtl/reggba_sound.vhd", "src/rtl/gba-core/rtl/reggba_system.vhd", "src/rtl/gba-core/rtl/reggba_timer.vhd", "src/rtl/top/gba_config_mgr.v", "src/rtl/top/zynq_gba_top.v", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_0/zynq_gba_system_axi_ctrl_ic_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1/zynq_gba_system_axi_ctrl_ic_imp_auto_pc_1.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0/zynq_gba_system_axi_ctrl_ic_upgraded_ipi_imp_xbar_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_fb_cap_bram_ctrl_0/zynq_gba_system_fb_cap_bram_ctrl_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_ddr_pc_0/zynq_gba_system_gba_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_gba_pl_top_0_0/zynq_gba_system_gba_pl_top_0_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_ddr_pc_0/zynq_gba_system_hdmi_ddr_pc_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_concat_0/zynq_gba_system_hdmi_hpd_gpio_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_hpd_gpio_zero_0/zynq_gba_system_hdmi_hpd_gpio_zero_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_vdma_0/zynq_gba_system_hdmi_vdma_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_ctrl_clock_2/zynq_gba_system_hdmi_video_ctrl_clock_2.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2/zynq_gba_system_hdmi_video_pipeline_2.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_pl_irq_concat_0/zynq_gba_system_pl_irq_concat_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_core_0/zynq_gba_system_ps_core_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_ps_fclk_locked_0/zynq_gba_system_ps_fclk_locked_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_100M_0/zynq_gba_system_rst_100M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_50M_0/zynq_gba_system_rst_50M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_rst_video_150M_0/zynq_gba_system_rst_video_150M_0.xci", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/imports/hdl/zynq_gba_system_wrapper.v", "vivado/gba-zynq7020.xpr", "scripts/flow/generate_hw_contract.py", "scripts/vivado/rebuild_project.tcl", "scripts/vivado/embedded_video_ip_consumer.tcl", "src/ps/app/src/Video/Inc/video_modes.def", "scripts/vivado/embedded_video_ip_bd.tcl", "scripts/vivado/bd_ip_maintenance.tcl", "scripts/flow/rtl_project.py"]
 kind = "test"
 outputs = ["build/fpga-flow/tests/vivado-rtl/gba-zynq7020-rtl.xpr", "build/fpga-flow/tests/vivado-rtl/gba-zynq7020-rtl.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd"]
 success_markers = ["FPGA_FLOW_RTL_PROJECT_PASS"]
@@ -1758,11 +1895,22 @@ toolchains = ["python", "vivado"]
 
 [workflow.stages.rtl_smoke]
 command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "smoke", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
-description = "运行声明式 RTL smoke suite，按 bench 记录并可恢复"
-inputs = ["src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/top/gba_config_mgr.v", "tests/rtl/tb_axi_lite_ctrl_regs_mem_ack_seq.sv", "tests/rtl/tb_cdc_mailbox_atomic.sv", "tests/rtl/tb_ddram_lifecycle.sv", "tests/rtl/tb_debug_snapshot_hold.sv", "tests/rtl/tb_gba_hdmi_video_timing_profiles.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_video_timing_gen.sv", "tests/rtl/tb_gba_pcm_audio_axis.sv", "tests/rtl/tb_gba_physical_key_mapper.sv", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+description = "运行精简边界 smoke 仿真（AMD XPM 帧抓取 BRAM 原语与 HDMI 时序边界）"
+inputs = ["tests/rtl/tb_frame_capture_descriptor.sv", "tests/rtl/tb_gba_hdmi_video_timing_profiles.sv", "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/hdmi_video_timing_gen.sv", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
 kind = "test"
 needs = ["rtl_project"]
 outputs = ["build/fpga-flow/tests/rtl/smoke/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 7200
+toolchains = ["python", "vivado"]
+
+[workflow.stages.rtl_legacy_unit]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "legacy-unit", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
+description = "按需运行历史模块级单测（已由 rtl_formal 无界证明覆盖，仅用于 Vivado 原生 SVA 抽检）"
+inputs = ["src/rtl/common/gba_pcm_audio_axis.sv", "src/rtl/top/gba_config_mgr.v", "src/rtl/video/gba_axis_nn_canvas.sv", "src/rtl/video/gba_axis_video_mode_route.sv", "tests/rtl/tb_gba_axis_nn_canvas.sv", "tests/rtl/tb_gba_axis_video_mode_route.sv", "tests/rtl/tb_axi_lite_ctrl_regs_mem_ack_seq.sv", "tests/rtl/tb_cdc_mailbox_atomic.sv", "tests/rtl/tb_ddram_lifecycle.sv", "tests/rtl/tb_debug_snapshot_hold.sv", "tests/rtl/tb_gba_pcm_audio_axis.sv", "tests/rtl/tb_gba_physical_key_mapper.sv", "tests/rtl/tb_ddr_axi_backend_fault_drain.sv", "tests/rtl/tb_ddram_mux_burst_boundary.sv", "tests/rtl/tb_ddram_mux_epoch_fairness.sv", "tests/rtl/tb_cpu_anwj_step.vhd", "tests/rtl/tb_memorymux_anwj_fetch.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+kind = "test"
+needs = ["rtl_project"]
+outputs = ["build/fpga-flow/tests/rtl/legacy-unit/seed-1/current/*/xsim.log"]
 success_markers = ["FPGA_FLOW_RTL_PASS"]
 timeout_seconds = 7200
 toolchains = ["python", "vivado"]
@@ -1778,9 +1926,21 @@ success_markers = ["FPGA_FLOW_RTL_PASS"]
 timeout_seconds = 7200
 toolchains = ["python", "vivado"]
 
+[workflow.stages.rtl_top_smoke]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "top-smoke", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
+description = "运行 zynq_gba_top 全链路与热切卡防残留快速集成仿真（tb_zynq_gba_top_smoke）"
+inputs = ["tests/rtl/tb_zynq_gba_top_smoke.sv", "src/rtl/top/zynq_gba_top.v", "src/rtl/top/gba_config_mgr.v", "src/rtl/gba-core/rtl/gba_top.vhd", "src/generated/rtl/ps_pl_contract_generated.vh", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+kind = "test"
+needs = ["rtl_project"]
+outputs = ["build/fpga-flow/tests/rtl/top-smoke/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 7200
+toolchains = ["python", "vivado"]
+
 [workflow.stages.rtl_system]
 command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "system", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
-inputs = ["tests/rtl/tb_frame_capture_descriptor.sv", "tests/rtl/tb_gba_top_full.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+description = "运行全 SoC PL 顶层端到端集成仿真（tb_gba_top_full）"
+inputs = ["tests/rtl/tb_gba_top_full.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
 kind = "test"
 needs = ["rtl_project"]
 outputs = ["build/fpga-flow/tests/rtl/system/seed-1/current/*/xsim.log"]
@@ -1827,6 +1987,97 @@ success_markers = ["PS_CTS_FORMAL_PASS"]
 timeout_seconds = 900
 toolchains = ["python", "cbmc"]
 
+[workflow.stages.rtl_formal]
+description = "对 GBA 全部活跃自定义 RTL 模块（帧抓取/端到端 Watchpoint BRAM、CDC mailbox、AXI-Lite 寄存器、配置跨域桥/按键消抖、视频流路由与画布、音频 PCM/I2S、字节使能 RAM、DDR 仲裁/生命周期/AXI 后端）执行 33 项无界安全证明与可达性覆盖"
+command = ["python3.15", "tests/formal/rtl/run_rtl_formal.py"]
+inputs = [
+  "tests/formal/rtl/run_rtl_formal.py",
+  "tests/formal/rtl/toolchain.lock.json",
+  "tests/formal/rtl/frame_capture_formal.sv",
+  "tests/formal/rtl/frame_capture_e2e_formal.sv",
+  "tests/formal/rtl/axis_route_formal.sv",
+  "tests/formal/rtl/nn_canvas_formal.sv",
+  "tests/formal/rtl/cdc_mailbox_formal.sv",
+  "tests/formal/rtl/ddr_lifecycle_formal.sv",
+  "tests/formal/rtl/ddram_mux_formal.sv",
+  "tests/formal/rtl/ddr_axi_backend_formal.sv",
+  "tests/formal/rtl/audio_path_formal.sv",
+  "tests/formal/rtl/sync_ram_be_formal.sv",
+  "tests/formal/rtl/axi_lite_ctrl_regs_formal.sv",
+  "tests/formal/rtl/gba_config_mgr_formal.sv",
+  "src/generated/rtl/ps_pl_contract_generated.vh",
+  "src/rtl/common/axi_lite_ctrl_regs.sv",
+  "src/rtl/common/cdc_toggle_mailbox.sv",
+  "src/rtl/common/ddr_axi_backend.sv",
+  "src/rtl/common/ddram_mux.sv",
+  "src/rtl/common/fb_ddr_arbiter.sv",
+  "src/rtl/common/gba_pcm_audio_axis.sv",
+  "src/rtl/common/i2s_transmitter.v",
+  "src/rtl/gba-core/rtl/SyncRamDualByteEnable_core.sv",
+  "src/rtl/top/gba_config_mgr.v",
+  "src/rtl/top/zynq_gba_top.v",
+  "src/rtl/video/gba_axis_video_mode_route.sv",
+  "src/rtl/video/gba_axis_video_mode_route_bd.v",
+  "src/rtl/video/gba_axis_nn_canvas.sv",
+]
+kind = "test"
+outputs = [
+  "build/fpga-flow/rtl_formal_report.json",
+  "build/fpga-flow/rtl_formal/runs/*/*/status",
+  "build/fpga-flow/rtl_formal/runs/*/*.log",
+]
+success_markers = ["RTL_FORMAL_PASS"]
+timeout_seconds = 7200
+toolchains = ["python", "sby"]
+
+[workflow.stages.rtl_core_formal]
+description = "对 GBA 核心 VHDL 子模块（cache、GPIO/Solar/RTC、GPU timing、Timer、DMA、Sound DMA、Joypad/StateManager、MemoryMux、IRQ/HALT/Arbiter）执行 18 项有界安全与可达性形式化验证"
+command = ["python3.15", "tests/formal/gba_core/run_gba_core_formal.py"]
+inputs = [
+  "tests/formal/gba_core/run_gba_core_formal.py",
+  "tests/formal/rtl/toolchain.lock.json",
+  "tests/formal/gba_core/common/mem_formal_stubs.vhd",
+  "tests/formal/gba_core/common/gba_memorymux_stubs.vhd",
+  "tests/formal/gba_core/common/gba_memorymux_mem_stub.vhd",
+  "tests/formal/gba_core/gba_cache_formal.vhd",
+  "tests/formal/gba_core/gba_dma_formal.vhd",
+  "tests/formal/gba_core/gba_gpio_solar_rtc_formal.vhd",
+  "tests/formal/gba_core/gba_gpu_timing_formal.vhd",
+  "tests/formal/gba_core/gba_irq_halt_arb_formal.sv",
+  "tests/formal/gba_core/gba_joypad_statemgr_formal.vhd",
+  "tests/formal/gba_core/gba_memorymux_formal.vhd",
+  "tests/formal/gba_core/gba_sound_dma_formal.vhd",
+  "tests/formal/gba_core/gba_timer_formal.vhd",
+  "src/rtl/gba-core/rtl/cache.vhd",
+  "src/rtl/gba-core/rtl/gba_dma.vhd",
+  "src/rtl/gba-core/rtl/gba_dma_module.vhd",
+  "src/rtl/gba-core/rtl/gba_gpioRTCSolarGyro.vhd",
+  "src/rtl/gba-core/rtl/gba_gpu_timing.vhd",
+  "src/rtl/gba-core/rtl/gba_joypad.vhd",
+  "src/rtl/gba-core/rtl/gba_memorymux.vhd",
+  "src/rtl/gba-core/rtl/gba_sound_dma.vhd",
+  "src/rtl/gba-core/rtl/gba_statemanager.vhd",
+  "src/rtl/gba-core/rtl/gba_timer.vhd",
+  "src/rtl/gba-core/rtl/gba_timer_module.vhd",
+  "src/rtl/gba-core/rtl/gba_top.vhd",
+  "src/rtl/gba-core/rtl/reg_savestates.vhd",
+  "src/rtl/gba-core/rtl/reggba_display.vhd",
+  "src/rtl/gba-core/rtl/reggba_dma.vhd",
+  "src/rtl/gba-core/rtl/reggba_keypad.vhd",
+  "src/rtl/gba-core/rtl/reggba_sound.vhd",
+  "src/rtl/gba-core/rtl/reggba_system.vhd",
+  "src/rtl/gba-core/rtl/reggba_timer.vhd",
+]
+kind = "test"
+outputs = [
+  "build/fpga-flow/rtl_core_formal_report.json",
+  "build/fpga-flow/rtl_core_formal/runs/*/*/status",
+  "build/fpga-flow/rtl_core_formal/runs/*/*.log",
+]
+success_markers = ["RTL_CORE_FORMAL_PASS"]
+timeout_seconds = 7200
+toolchains = ["python", "sby"]
+
 [workflow.stages.runtime_health]
 description = "部署后的时钟、链路、DMA 与音频运行状态检查"
 kind = "validate"
@@ -1843,7 +2094,7 @@ require_command_echo = true
 timeout_seconds = 4.0
 
 [[workflow.stages.runtime_health.options.steps]]
-expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "errors=0x00000000", "audio_status=0x0000000[01]"]
+expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "audio_status=0x0000000[01]"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -1901,7 +2152,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[workflow.stages.video_mode_1080p30.options.steps]]
-expect = ["active_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -1967,7 +2218,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[workflow.stages.video_mode_1080p60.options.steps]]
-expect = ["active_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x04380780", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -2033,7 +2284,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[workflow.stages.video_mode_480p60.options.steps]]
-expect = ["active_size=0x01E00280", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x01E00280", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -2099,7 +2350,7 @@ send = "fps 3 100"
 timeout_seconds = 10
 
 [[workflow.stages.video_mode_720p60.options.steps]]
-expect = ["active_size=0x02D00500", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "errors=0x00000000"]
+expect = ["output_size=0x02D00500", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "frame_errors=0x00000000"]
 send = "hdmi diag"
 timeout_seconds = 5
 
@@ -2140,6 +2391,8 @@ timeout_seconds = 5
 
 [workflow.suites]
 ps-cts-formal = ["ps_cts_formal"]
+rtl-core-formal = ["rtl_core_formal"]
+rtl-formal = ["rtl_formal"]
 board-cold-boot = ["runtime_health", "speaker_cold_boot"]
 board-runtime = ["runtime_health"]
 board-smoke = ["board_smoke"]
@@ -2154,14 +2407,19 @@ host-regression = ["host_regression"]
 gba-audio-profile = ["rtl_project", "rtl_audio_profile"]
 memory = ["rtl_memory"]
 menu-health = ["menu_health"]
-rtl = ["rtl_project", "rtl_smoke", "rtl_audio_profile", "rtl_memory", "rtl_cpu", "rtl_system"]
+rtl = ["rtl_formal", "rtl_core_formal", "rtl_project", "rtl_smoke", "rtl_top_smoke", "rtl_audio_profile", "rtl_memory", "rtl_cpu", "rtl_system"]
+rtl-boundary = ["rtl_project", "rtl_smoke", "rtl_top_smoke", "rtl_memory", "rtl_cpu", "rtl_system"]
 rtl-cpu = ["rtl_project", "rtl_cpu"]
+rtl-legacy-unit = ["rtl_project", "rtl_legacy_unit"]
 rtl-memory = ["rtl_project", "rtl_memory"]
 rtl-project = ["rtl_project"]
 rtl-smoke = ["rtl_project", "rtl_smoke"]
 rtl-system = ["rtl_project", "rtl_system"]
+rtl-top-smoke = ["rtl_project", "rtl_top_smoke"]
 smoke = ["rtl_smoke"]
 system = ["rtl_system"]
+top-smoke = ["rtl_top_smoke"]
+verify = ["rtl_formal", "rtl_core_formal", "ps_cts_formal", "host_regression", "rtl_project", "rtl_smoke", "rtl_top_smoke", "rtl_memory", "rtl_cpu", "rtl_system"]
 video-mode-1080p30 = ["video_mode_1080p30"]
 video-mode-1080p60 = ["video_mode_1080p60"]
 video-mode-480p60 = ["video_mode_480p60"]
@@ -2189,6 +2447,11 @@ prompt_regex = ">\\s*$"
 command = ["cbmc"]
 expected_version = "6.11.0"
 version_args = ["--version"]
+
+[workflow.toolchains.sby]
+command = ["sby"]
+expected_version = "v0.71-7-gb21f778"
+version_args = ["--version"]
 [workflow.toolchains.program_flash]
 
 command = ["program_flash"]
@@ -2214,3 +2477,8 @@ version_args = ["-version"]
 command = ["xsct"]
 expected_version = "xsct 2025.2.1"
 version_command = ["xsct", "-eval", "puts [version]; exit"]
+
+[workflow.toolchains.xsdb]
+command = ["/tools/AMDDesignTools/2025.2.1/Vitis/bin/xsdb"]
+expected_version = "2025.2.1"
+version_command = ["/tools/AMDDesignTools/2025.2.1/Vitis/bin/xsdb", "-eval", "puts [version]; exit"]

@@ -539,16 +539,31 @@ if {$synth_resume_ok} {
     if {[llength $embedded_video_ip_bd_cell] != 1} {
         error "Tracked Block Design must contain exactly one hdmi_video_pipeline IP cell"
     }
-    log_step "Upgrade the embedded-video IP instance to the current repository revision"
-    upgrade_bd_cells $embedded_video_ip_bd_cell
+    log_step "Rebuild the Block Design for EmbeddedVideoIP 1.1 and the GBA NN canvas path"
     evip_bd_configure_composite
     validate_bd_design
     set pipeline [get_bd_cells hdmi_video_pipeline]
-    foreach {parameter expected} [list MAX_INPUT_WIDTH $evip_max_input_width MAX_INPUT_HEIGHT $evip_max_input_height MAX_SCALER_INPUT_WIDTH $evip_max_scaler_width MAX_SCALER_INPUT_HEIGHT $evip_max_scaler_height] {
+    foreach {parameter expected} [list \
+        ENABLE_720P60 $evip_enable_720p60 \
+        ENABLE_1080P30 $evip_enable_1080p30 \
+        ENABLE_1080P60 $evip_enable_1080p60 \
+        DVI_ONLY $evip_dvi_only \
+        ENABLE_HDMI_AUDIO $evip_enable_hdmi_audio \
+        AUDIO_SAMPLE_RATE_HZ $evip_audio_sample_rate_hz \
+        AXI_ADDR_WIDTH $evip_axi_addr_width] {
         set actual [get_property CONFIG.$parameter $pipeline]
         if {$actual ne $expected} {
             error "EmbeddedVideoIP $parameter: expected $expected, got $actual"
         }
+    }
+    if {[llength [get_bd_cells -quiet hdmi_vpss]] != 0} {
+        error "Legacy VPSS must be removed from the GBA video path."
+    }
+    if {[llength [get_bd_cells -quiet hdmi_axis_frame_pad]] != 0} {
+        error "Legacy frame-pad must be removed from the GBA video path."
+    }
+    if {[llength [get_bd_cells -quiet hdmi_gba_nn_canvas]] != 1} {
+        error "GBA integer scaler/full-canvas module is missing from the BD."
     }
     save_bd_design
     log_step "Applied current EmbeddedVideoIP consumer parameters to the Block Design"

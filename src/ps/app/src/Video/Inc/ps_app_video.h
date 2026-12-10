@@ -39,7 +39,9 @@ XStatus PsAppVideo_InitDisplay(PsAppVideoContext *ctx,
                                u32 width,
                                u32 height,
                                u32 bytes_per_pixel);
-XStatus PsAppVideo_ApplyOutputMode(PsAppVideoContext *ctx, const PsAppVideoModeProfile *profile);
+XStatus PsAppVideo_ApplyOutputMode(PsAppVideoContext *ctx,
+                                   const PsAppVideoModeProfile *profile,
+                                   const VideoEdidSelection *selection);
 #define PS_APP_VIDEO_SOURCE_UI   0U
 #define PS_APP_VIDEO_SOURCE_GAME 1U
 XStatus PsAppVideo_SetSourceMode(PsAppVideoContext *ctx, u8 source_mode);

@@ -38,13 +38,16 @@
 #endif
 
 /*
- * HDMI 这里使用的是 MM2S 持续显示链路。
- * 该场景下必须保持 circular/parking 语义，不能再把 READ 通道切到
- * FrameCounter 模式，否则 VDMA 会在固定帧数后自动 halted，最终黑屏。
- * 因此这里只保留 error interrupt，用于故障检测；显示推进仍由现有
- * VSYNC/服务循环驱动。
+ * HDMI 使用 MM2S circular/parking 持续显示。帧计数 IRQ 只用于软件
+ * 帧边界同步和安全源切换；CR.FrmCntEn 保持关闭，避免 VDMA 固定帧数后
+ * 自动 halted。错误 IRQ 用于故障检测。
  */
 #define PS_APP_VDMA_READ_IRQ_MASK (XAXIVDMA_IXR_ERROR_MASK | XAXIVDMA_IXR_FRMCNT_MASK)
+#define PS_APP_VIDEO_FRAME_BOUNDARY_TIMEOUT_MS 100U
+#define PS_APP_VIDEO_ROUTE_DRAIN_STABLE_SAMPLES 2U
+#define PS_APP_VIDEO_ROUTE_DRAIN_MASK (0x18000000U | 0x000000A8U)
+#define PS_APP_VIDEO_ROUTE_FRAME_DONE_TOGGLE_MASK (1U << 22U)
+#define PS_APP_VDMA_FRAME_COUNT_ENABLE_MASK (1U << 4U)
 
 static u16 s_ps_app_video_capture_shadow[PS_APP_GBA_FRAME_WIDTH * PS_APP_GBA_FRAME_HEIGHT];
 /* The HDMI viewport letterboxes 3:2 GBA pixels inside a 4:3 frame.
@@ -53,13 +56,17 @@ static u16 s_ps_app_video_capture_shadow[PS_APP_GBA_FRAME_WIDTH * PS_APP_GBA_FRA
 static u32 s_ps_app_video_frame_clear_generation[8];
 static volatile u32 s_ps_app_video_scanned_generation;
 static u32 s_ps_app_video_blit_fail_log_count = 0U;
-static u32 s_ps_app_video_stale_seq_ticks = 0U;
-static u32 s_ps_app_video_stale_seq_log_count = 0U;
-static const u32 PS_APP_VIDEO_STALE_SEQ_FORCE_BLIT_TICKS = 16U;
 static SemaphoreHandle_t s_ps_app_video_vdma_owner_lock;
 static TaskHandle_t s_ps_app_video_ui_waiter;
+static volatile u32 s_ps_app_video_vdma_frame_irq_count;
 
 static XStatus PsAppVideo_InitInterruptsLocked(PsAppVideoContext *ctx);
+static XStatus PsAppVideo_StopAtFrameBoundaryLocked(PsAppVideoContext *ctx);
+static XStatus PsAppVideo_SetFrameCountStopLocked(PsAppVideoContext *ctx,
+                                                   u8 enable);
+static XStatus PsAppVideo_WaitForRouteFrameCloseLocked(
+    PsAppVideoContext *ctx, u32 frame_done_before, u32 *debug_status_out);
+static XStatus PsAppVideo_RestartCurrentFrameLocked(PsAppVideoContext *ctx);
 static XStatus PsAppVideo_SetSourceModeLocked(PsAppVideoContext *ctx, u8 source_mode);
 static XStatus PsAppVideo_RequestFrameLocked(PsAppVideoContext *ctx, u32 frame_idx);
 static void PsAppVideo_AttemptRecoverLocked(PsAppVideoContext *ctx,
@@ -105,6 +112,189 @@ static void PsAppVideo_GiveVdmaOwnerLock(void) {
     }
 }
 
+/* Arm the VDMA's hardware frame counter for a one-frame stop. Clearing RS in
+ * the frame-count ISR is too late: the next free-run frame can already be in
+ * progress and AMD documents that clearing RS can terminate a stream transfer
+ * early. After the hardware halt, wait for the final transformed frame to be
+ * accepted completely by EVIP before resetting any upstream AXIS block. */
+static XStatus PsAppVideo_StopAtFrameBoundaryLocked(PsAppVideoContext *ctx) {
+    TickType_t start_tick;
+    TickType_t timeout_ticks;
+    u32 control;
+    u32 status;
+    u32 frame_irq_before;
+    u32 route_before;
+    u32 current_frame;
+    u32 park_pointer;
+    u32 debug_status;
+    XStatus frame_status;
+    XStatus restart_status;
+
+    if ((PsAppVideo_IsCoreContextValid(ctx) == 0U) ||
+        (ctx->vdma->is_ready == 0U)) {
+        return XST_INVALID_PARAM;
+    }
+    /* Initial HDMI mode commit has not enabled the presentation stream yet,
+     * so there is no active frame boundary to await. */
+    if (ctx->vdma->stream_enabled == 0U) return XST_SUCCESS;
+
+    control = XAxiVdma_ReadReg(ctx->vdma->vdma.BaseAddr + XAXIVDMA_TX_OFFSET,
+                               XAXIVDMA_CR_OFFSET);
+    status = XAxiVdma_GetStatus(&ctx->vdma->vdma, XAXIVDMA_READ);
+    if (((control & XAXIVDMA_CR_RUNSTOP_MASK) == 0U) ||
+        ((status & XAXIVDMA_SR_HALTED_MASK) != 0U)) {
+        return XST_SUCCESS;
+    }
+    if (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
+        return XST_FAILURE;
+    }
+
+    frame_irq_before = s_ps_app_video_vdma_frame_irq_count;
+    if (ctx->vdma->video_cfg_gpio_ready == 0U) return XST_FAILURE;
+    route_before = XGpio_DiscreteRead(&ctx->vdma->video_cfg_gpio, 2U);
+    XAxiVdma_IntrClear(&ctx->vdma->vdma,
+                       XAXIVDMA_IXR_FRMCNT_MASK,
+                       XAXIVDMA_READ);
+    if (PsAppVideo_SetFrameCountStopLocked(ctx, 1U) != XST_SUCCESS) {
+        return XST_FAILURE;
+    }
+
+    start_tick = xTaskGetTickCount();
+    timeout_ticks = PsAppTime_MsToTicksCeil(
+        PS_APP_VIDEO_FRAME_BOUNDARY_TIMEOUT_MS);
+    if (timeout_ticks == 0U) timeout_ticks = 1U;
+
+    for (;;) {
+        control = XAxiVdma_ReadReg(ctx->vdma->vdma.BaseAddr + XAXIVDMA_TX_OFFSET,
+                                   XAXIVDMA_CR_OFFSET);
+        status = XAxiVdma_GetStatus(&ctx->vdma->vdma, XAXIVDMA_READ);
+        if ((s_ps_app_video_vdma_frame_irq_count != frame_irq_before) &&
+            ((control & XAXIVDMA_CR_RUNSTOP_MASK) == 0U) &&
+            ((status & XAXIVDMA_SR_HALTED_MASK) != 0U)) {
+            break;
+        }
+        TickType_t elapsed = xTaskGetTickCount() - start_tick;
+        if (elapsed >= timeout_ticks) {
+            (void)PsAppVideo_SetFrameCountStopLocked(ctx, 0U);
+            xil_printf("[VDMA] hardware frame stop timeout irq=%u sr=0x%08x cr=0x%08x\r\n",
+                       (unsigned int)s_ps_app_video_vdma_frame_irq_count,
+                       (unsigned int)status,
+                       (unsigned int)control);
+            return XST_TIMEOUT;
+        }
+        vTaskDelay(1U);
+    }
+
+    /* A source-side VDMA boundary does not prove that the scaler/route tail
+     * has completed. GPIO status bit 22 toggles only when EVIP accepts the
+     * configured final EOL of a complete output canvas. */
+    frame_status = PsAppVideo_WaitForRouteFrameCloseLocked(
+        ctx, route_before & PS_APP_VIDEO_ROUTE_FRAME_DONE_TOGGLE_MASK,
+        &debug_status);
+    if (frame_status != XST_SUCCESS) {
+        (void)PsAppVideo_SetFrameCountStopLocked(ctx, 0U);
+        restart_status = PsAppVideo_RestartCurrentFrameLocked(ctx);
+        xil_printf("[VDMA] output frame close timeout debug=0x%08x restart=%d\r\n",
+                   (unsigned int)debug_status,
+                   (int)restart_status);
+        return frame_status;
+    }
+
+    /* Return the VDMA to continuous mode before the next DmaStart. */
+    if (PsAppVideo_SetFrameCountStopLocked(ctx, 0U) != XST_SUCCESS) {
+        return XST_FAILURE;
+    }
+    current_frame = XAxiVdma_CurrFrameStore(&ctx->vdma->vdma, XAXIVDMA_READ);
+    park_pointer = XAxiVdma_ReadReg(ctx->vdma->vdma.BaseAddr,
+                                    XAXIVDMA_PARKPTR_OFFSET);
+    status = XAxiVdma_GetStatus(&ctx->vdma->vdma, XAXIVDMA_READ);
+    xil_printf("[VDMA] complete-frame stop irq=%u->%u current=%u park=0x%08x sr=0x%08x route=0x%08x\r\n",
+               (unsigned int)frame_irq_before,
+               (unsigned int)s_ps_app_video_vdma_frame_irq_count,
+               (unsigned int)current_frame,
+               (unsigned int)park_pointer,
+               (unsigned int)status,
+               (unsigned int)debug_status);
+    return XST_SUCCESS;
+}
+
+static XStatus PsAppVideo_SetFrameCountStopLocked(PsAppVideoContext *ctx,
+                                                   u8 enable) {
+    UINTPTR mm2s_base;
+    u32 control;
+
+    if ((PsAppVideo_IsCoreContextValid(ctx) == 0U) ||
+        (ctx->vdma->is_ready == 0U)) {
+        return XST_INVALID_PARAM;
+    }
+    mm2s_base = ctx->vdma->vdma.BaseAddr + XAXIVDMA_TX_OFFSET;
+    control = XAxiVdma_ReadReg(mm2s_base, XAXIVDMA_CR_OFFSET);
+    if (enable != 0U)
+        control |= PS_APP_VDMA_FRAME_COUNT_ENABLE_MASK;
+    else
+        control &= ~PS_APP_VDMA_FRAME_COUNT_ENABLE_MASK;
+    XAxiVdma_WriteReg(mm2s_base, XAXIVDMA_CR_OFFSET, control);
+    return XST_SUCCESS;
+}
+
+static XStatus PsAppVideo_WaitForRouteFrameCloseLocked(
+    PsAppVideoContext *ctx, u32 frame_done_before, u32 *debug_status_out) {
+    TickType_t start_tick = xTaskGetTickCount();
+    TickType_t timeout_ticks = PsAppTime_MsToTicksCeil(
+        PS_APP_VIDEO_FRAME_BOUNDARY_TIMEOUT_MS);
+    u32 debug_status = 0U;
+    u8 stable_samples = 0U;
+
+    if ((PsAppVideo_IsCoreContextValid(ctx) == 0U) ||
+        (ctx->vdma->video_cfg_gpio_ready == 0U)) {
+        return XST_FAILURE;
+    }
+    if (timeout_ticks == 0U) timeout_ticks = 1U;
+
+    for (;;) {
+        debug_status = XGpio_DiscreteRead(&ctx->vdma->video_cfg_gpio, 2U);
+        if (((debug_status & PS_APP_VIDEO_ROUTE_FRAME_DONE_TOGGLE_MASK) !=
+             frame_done_before) &&
+            ((debug_status & PS_APP_VIDEO_ROUTE_DRAIN_MASK) == 0U)) {
+            if (++stable_samples >= PS_APP_VIDEO_ROUTE_DRAIN_STABLE_SAMPLES) {
+                if (debug_status_out != NULL) *debug_status_out = debug_status;
+                return XST_SUCCESS;
+            }
+        } else {
+            stable_samples = 0U;
+        }
+
+        if ((xTaskGetTickCount() - start_tick) >= timeout_ticks) {
+            if (debug_status_out != NULL) *debug_status_out = debug_status;
+            return XST_TIMEOUT;
+        }
+        vTaskDelay(1U);
+    }
+}
+
+static XStatus PsAppVideo_RestartCurrentFrameLocked(PsAppVideoContext *ctx) {
+    u32 current_frame;
+    XStatus status;
+
+    if ((PsAppVideo_IsCoreContextValid(ctx) == 0U) ||
+        (ctx->vdma->is_ready == 0U)) {
+        return XST_INVALID_PARAM;
+    }
+    current_frame = XAxiVdma_CurrFrameStore(&ctx->vdma->vdma, XAXIVDMA_READ);
+    if (current_frame >= ctx->vdma->frame_count) current_frame = 0U;
+    status = PsAppVideo_SetFrameCountStopLocked(ctx, 0U);
+    if (status != XST_SUCCESS) return status;
+    status = XAxiVdma_DmaStart(&ctx->vdma->vdma, XAXIVDMA_READ);
+    if (status == XST_SUCCESS) {
+        status = XAxiVdma_StartParking(&ctx->vdma->vdma,
+                                       (int)current_frame,
+                                       XAXIVDMA_READ);
+    }
+    if (status == XST_SUCCESS)
+        ctx->state->pending_frame_idx = (u8)current_frame;
+    return status;
+}
+
 static void PsAppVideo_UpdateDisplayFrameState(PsAppVideoContext *ctx) {
     u32 frame_idx;
 
@@ -142,6 +332,8 @@ static void PsAppVideo_VdmaGeneralCallback(void *ref, u32 intr_mask) {
     ctx->state->vdma_last_intr_mask = intr_mask;
     ctx->state->vdma_irq_count++;
     ctx->state->vdma_frame_update_pending = 1U;
+    if ((intr_mask & XAXIVDMA_IXR_FRMCNT_MASK) != 0U)
+        s_ps_app_video_vdma_frame_irq_count++;
     if ((intr_mask & XAXIVDMA_IXR_FRMCNT_MASK) && s_ps_app_video_ui_waiter != NULL) {
         BaseType_t wake = pdFALSE;
         vTaskNotifyGiveFromISR(s_ps_app_video_ui_waiter, &wake);
@@ -292,6 +484,7 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
     }
 
     if (((before->status & GBA_FRAME_STATUS_VALID) == 0U) ||
+        ((before->status & GBA_FRAME_STATUS_PARTIAL) != 0U) ||
         ((before->status & GBA_FRAME_STATUS_ERROR) != 0U)) {
         return XST_FAILURE;
     }
@@ -334,6 +527,7 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
         u32 writer_mask = (bank == 0U) ? GBA_FRAME_STATUS_BANK0_WRITING :
                                         GBA_FRAME_STATUS_BANK1_WRITING;
         if (((after.status & GBA_FRAME_STATUS_VALID) == 0U) ||
+            ((after.status & GBA_FRAME_STATUS_PARTIAL) != 0U) ||
             ((after.status & GBA_FRAME_STATUS_ERROR) != 0U) ||
             (after.bank_generation[bank] != before->bank_generation[bank]) ||
             (after.rom_epoch != before->rom_epoch) ||
@@ -400,6 +594,7 @@ static XStatus PsAppVideo_InitInterruptsLocked(PsAppVideoContext *ctx) {
     ctx->state->vdma_err_count = 0U;
     ctx->state->vdma_last_intr_mask = 0U;
     ctx->state->vdma_last_err_mask = 0U;
+    s_ps_app_video_vdma_frame_irq_count = 0U;
 
     XAxiVdma_IntrDisable(&ctx->vdma->vdma, XAXIVDMA_IXR_ALL_MASK, XAXIVDMA_READ);
     XAxiVdma_IntrClear(&ctx->vdma->vdma, XAXIVDMA_IXR_ALL_MASK, XAXIVDMA_READ);
@@ -439,6 +634,8 @@ static XStatus PsAppVideo_InitInterruptsLocked(PsAppVideoContext *ctx) {
         if (XAxiVdma_SetFrameCounter(&ctx->vdma->vdma, &counter) != XST_SUCCESS)
             return XST_FAILURE;
     }
+    if (PsAppVideo_SetFrameCountStopLocked(ctx, 0U) != XST_SUCCESS)
+        return XST_FAILURE;
     XAxiVdma_IntrClear(&ctx->vdma->vdma, XAXIVDMA_IXR_ALL_MASK, XAXIVDMA_READ);
     XAxiVdma_IntrEnable(&ctx->vdma->vdma, PS_APP_VDMA_READ_IRQ_MASK, XAXIVDMA_READ);
     PsAppVideo_UpdateDisplayFrameState(ctx);
@@ -474,17 +671,21 @@ XStatus PsAppVideo_InitDisplay(PsAppVideoContext *ctx,
     return status;
 }
 XStatus PsAppVideo_ApplyOutputMode(PsAppVideoContext *ctx,
-                                    const PsAppVideoModeProfile *profile) {
+                                    const PsAppVideoModeProfile *profile,
+                                    const VideoEdidSelection *selection) {
     XStatus status;
 
-    if ((ctx == NULL) || (ctx->vdma == NULL) || (profile == NULL)) {
+    if ((ctx == NULL) || (ctx->vdma == NULL) || (profile == NULL) ||
+        (selection == NULL)) {
         return XST_INVALID_PARAM;
     }
     status = PsAppVideo_TakeVdmaOwnerLock();
     if (status != XST_SUCCESS) {
         return (status == XST_TIMEOUT) ? XST_DEVICE_BUSY : status;
     }
-    status = PsHdmiVdma_ApplyOutputMode(ctx->vdma, profile);
+    status = PsAppVideo_StopAtFrameBoundaryLocked(ctx);
+    if (status == XST_SUCCESS)
+        status = PsHdmiVdma_ApplyOutputMode(ctx->vdma, profile, selection);
     PsAppVideo_GiveVdmaOwnerLock();
     return status;
 }
@@ -493,7 +694,9 @@ static XStatus PsAppVideo_SetSourceModeLocked(PsAppVideoContext *ctx, u8 source_
     XStatus status;
     if (PsAppVideo_IsCoreContextValid(ctx) == 0U) return XST_INVALID_PARAM;
     if (ctx->vdma->source_mode == source_mode) return XST_SUCCESS;
-    status = PsHdmiVdma_SetSourceMode(ctx->vdma, source_mode);
+    status = PsAppVideo_StopAtFrameBoundaryLocked(ctx);
+    if (status == XST_SUCCESS)
+        status = PsHdmiVdma_SetSourceMode(ctx->vdma, source_mode);
     if (status != XST_SUCCESS) return status;
     memset(s_ps_app_video_frame_clear_generation, 0,
            sizeof(s_ps_app_video_frame_clear_generation));
@@ -871,6 +1074,10 @@ void PsAppVideo_PresentCapturedFrameIfReady(PsAppVideoContext *ctx) {
     u32 last_seq;
     u32 sampled_buf_idx;
     u32 request_sequence;
+    u32 current_frame;
+    u32 channel_status;
+    u32 park_pointer;
+    u32 requested_frame;
 
     if ((PsAppVideo_IsPresentContextValid(ctx) == 0U) ||
         (ctx->rom->loaded == 0U) ||
@@ -889,9 +1096,26 @@ void PsAppVideo_PresentCapturedFrameIfReady(PsAppVideoContext *ctx) {
     if (s_ps_app_video_scanned_generation != ctx->rom->generation &&
         PsAppVideo_GameFrameSubmittedLocked(ctx)) {
         u32 first_frame = ctx->state->fbcap_last_frame_idx;
-        if (XAxiVdma_CurrFrameStore(&ctx->vdma->vdma, XAXIVDMA_READ) != first_frame ||
-            (XAxiVdma_GetStatus(&ctx->vdma->vdma, XAXIVDMA_READ) &
-             XAXIVDMA_SR_HALTED_MASK) != 0U) {
+        current_frame = XAxiVdma_CurrFrameStore(&ctx->vdma->vdma, XAXIVDMA_READ);
+        if (current_frame >= ctx->vdma->frame_count) {
+            current_frame = 0U;
+        }
+        channel_status = XAxiVdma_GetStatus(&ctx->vdma->vdma, XAXIVDMA_READ);
+        if ((current_frame != first_frame) ||
+            ((channel_status & XAXIVDMA_SR_HALTED_MASK) != 0U)) {
+            /* UI flush completion can race the source handoff and leave its
+             * old frame parked after the first GBA blit. Reassert the game
+             * frame once if that stale park target is still selected; do not
+             * wait forever for a frame that VDMA was never asked to scan. */
+            if ((current_frame != first_frame) &&
+                ((channel_status & XAXIVDMA_SR_HALTED_MASK) == 0U)) {
+                park_pointer = XAxiVdma_ReadReg(ctx->vdma->vdma.BaseAddr,
+                                                 XAXIVDMA_PARKPTR_OFFSET);
+                requested_frame = park_pointer & XAXIVDMA_PARKPTR_READREF_MASK;
+                if (requested_frame != first_frame) {
+                    (void)PsAppVideo_RequestFrameLocked(ctx, first_frame);
+                }
+            }
             PsAppVideo_GiveVdmaOwnerLock();
             return;
         }
@@ -922,31 +1146,17 @@ void PsAppVideo_PresentCapturedFrameIfReady(PsAppVideoContext *ctx) {
     last_seq = ctx->state->fbcap_last_frame_seq;
     if ((snapshot.sequence == 0U) ||
         ((snapshot.status & GBA_FRAME_STATUS_VALID) == 0U) ||
+        ((snapshot.status & GBA_FRAME_STATUS_PARTIAL) != 0U) ||
         ((snapshot.status & GBA_FRAME_STATUS_ERROR) != 0U)) {
-        s_ps_app_video_stale_seq_ticks = 0U;
         PsAppVideo_GiveVdmaOwnerLock();
         return;
     }
     if (snapshot.sequence == last_seq) {
-        if (s_ps_app_video_stale_seq_ticks < 0xFFFFFFFFU) {
-            s_ps_app_video_stale_seq_ticks++;
-        }
-
-        /* Preserve the stale-sequence fallback, but only copy a published,
-         * non-writer bank after the before/after generation check. */
-        if (s_ps_app_video_stale_seq_ticks < PS_APP_VIDEO_STALE_SEQ_FORCE_BLIT_TICKS) {
-            PsAppVideo_GiveVdmaOwnerLock();
-            return;
-        }
-        s_ps_app_video_stale_seq_ticks = 0U;
-        if (s_ps_app_video_stale_seq_log_count < 8U) {
-            xil_printf("[BLIT] stale-seq fallback seq=%u buf=%u\r\n",
-                       (unsigned int)snapshot.sequence,
-                       (unsigned int)sampled_buf_idx);
-            s_ps_app_video_stale_seq_log_count++;
-        }
-    } else {
-        s_ps_app_video_stale_seq_ticks = 0U;
+        // A sequence that has not advanced is the previous published image.
+        // Never re-blit it after a ROM switch while waiting for the new game's
+        // first complete capture.
+        PsAppVideo_GiveVdmaOwnerLock();
+        return;
     }
     if ((last_seq != 0U) && (snapshot.sequence < last_seq)) {
         if (ctx->state->blit_seq_glitch_drop < 0xFFFFFFFFU) {

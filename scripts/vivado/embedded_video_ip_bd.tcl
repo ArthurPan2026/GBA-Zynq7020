@@ -118,48 +118,56 @@ proc gba_bd_configure_i2s_tx {} {
     }
 }
 
-proc evip_bd_set_composite_config {cell} {
-    global evip_max_input_width evip_max_input_height
-    global evip_max_scaler_width evip_max_scaler_height
-    global evip_enable_bram_source evip_enable_hls_source evip_enable_vdma_source
-    global evip_source_select_mode evip_fixed_source
-    global evip_format_select_mode evip_fixed_format evip_enable_scaler
-    global evip_line_buffer_implementation evip_enable_hdmi_audio
+proc evip_bd_set_v1_1_config {cell} {
+    global evip_enable_720p60 evip_enable_1080p30 evip_enable_1080p60
+    global evip_dvi_only evip_enable_hdmi_audio evip_audio_sample_rate_hz
+    global evip_axi_addr_width evip_colorimetry evip_ycc_range
 
     set_property -dict [list \
-        CONFIG.MAX_INPUT_WIDTH $evip_max_input_width \
-        CONFIG.MAX_INPUT_HEIGHT $evip_max_input_height \
-        CONFIG.BRAM_ADDR_WIDTH {18} \
-        CONFIG.AXI_ADDR_WIDTH {6} \
-        CONFIG.ENABLE_BRAM_SOURCE $evip_enable_bram_source \
-        CONFIG.ENABLE_HLS_SOURCE $evip_enable_hls_source \
-        CONFIG.ENABLE_VDMA_SOURCE $evip_enable_vdma_source \
-        CONFIG.SOURCE_SELECT_MODE $evip_source_select_mode \
-        CONFIG.FIXED_SOURCE $evip_fixed_source \
-        CONFIG.FORMAT_SELECT_MODE $evip_format_select_mode \
-        CONFIG.FIXED_FORMAT $evip_fixed_format \
-        CONFIG.MAX_SCALER_INPUT_WIDTH $evip_max_scaler_width \
-        CONFIG.MAX_SCALER_INPUT_HEIGHT $evip_max_scaler_height \
-        CONFIG.ENABLE_SCALER $evip_enable_scaler \
-        CONFIG.LINE_BUFFER_IMPLEMENTATION $evip_line_buffer_implementation \
+        CONFIG.ENABLE_720P60 $evip_enable_720p60 \
+        CONFIG.ENABLE_1080P30 $evip_enable_1080p30 \
+        CONFIG.ENABLE_1080P60 $evip_enable_1080p60 \
+        CONFIG.DVI_ONLY $evip_dvi_only \
         CONFIG.ENABLE_HDMI_AUDIO $evip_enable_hdmi_audio \
+        CONFIG.AUDIO_SAMPLE_RATE_HZ $evip_audio_sample_rate_hz \
+        CONFIG.AXI_ADDR_WIDTH $evip_axi_addr_width \
+        CONFIG.COLORIMETRY $evip_colorimetry \
+        CONFIG.YCC_RANGE $evip_ycc_range \
     ] $cell
 }
 proc evip_bd_configure_composite {} {
-    global evip_vlnv
-    global evip_max_input_width evip_max_input_height
-    global evip_max_scaler_width evip_max_scaler_height
-    global evip_enable_bram_source evip_enable_hls_source evip_enable_vdma_source
-    global evip_source_select_mode evip_fixed_source
-    global evip_format_select_mode evip_fixed_format evip_enable_scaler
-    global evip_line_buffer_implementation evip_enable_hdmi_audio
-    global evip_control_offset
+    global repo_root
+    global evip_vlnv evip_subset_converter_vlnv
+    global evip_enable_720p60 evip_enable_1080p30 evip_enable_1080p60
+    global evip_dvi_only evip_enable_hdmi_audio evip_audio_sample_rate_hz
+    global evip_axi_addr_width evip_colorimetry evip_ycc_range
+    global evip_control_offset evip_video_cfg_control_offset
+    global evip_video_cfg_control_range
 
     # A regenerated seed BD already contains the current composite IP and its
     # validated AXI address path. Keep that hierarchy intact on later rebuilds.
     set existing_pipeline [get_bd_cells -quiet hdmi_video_pipeline]
     set existing_clock [get_bd_cells -quiet hdmi_video_ctrl_clock]
+    set existing_ctrl_ic [get_bd_cells -quiet hdmi_video_ctrl_ic]
+    set existing_subset [get_bd_cells -quiet hdmi_xrgb_to_rbg]
+    set existing_scaler [get_bd_cells -quiet hdmi_gba_nn_canvas]
+    set existing_vpss [get_bd_cells -quiet hdmi_vpss]
+    set existing_vpss_segs [get_bd_addr_segs -quiet -filter {NAME =~ *SEG_hdmi_vpss_*}]
+    set existing_route [get_bd_cells -quiet hdmi_video_mode_route]
+    set existing_pad [get_bd_cells -quiet hdmi_axis_frame_pad]
+    set existing_gpio [get_bd_cells -quiet hdmi_video_cfg_gpio]
+    set existing_cfg_slice [get_bd_cells -quiet hdmi_video_cfg_slice]
+    set existing_cfg_bus_slice [get_bd_cells -quiet hdmi_video_cfg_bus_slice]
+    set existing_stream_reset_slice [get_bd_cells -quiet hdmi_video_stream_reset_slice]
     if {[llength $existing_pipeline] == 1 && [llength $existing_clock] == 1 &&
+        [llength $existing_ctrl_ic] == 1 && [llength $existing_subset] == 1 &&
+        [llength $existing_scaler] == 1 && [llength $existing_vpss] == 0 &&
+        [llength $existing_vpss_segs] == 0 &&
+        [llength $existing_route] == 1 && [llength $existing_pad] == 0 &&
+        [llength $existing_gpio] == 1 &&
+        [llength $existing_cfg_slice] == 1 &&
+        [llength $existing_cfg_bus_slice] == 1 &&
+        [llength $existing_stream_reset_slice] == 1 &&
         [get_property VLNV $existing_pipeline] eq $evip_vlnv} {
         # The consumer may import a newer coreRevision under the same VLNV.
         # Upgrade this existing BD cell before writing parameters; otherwise
@@ -172,7 +180,86 @@ proc evip_bd_configure_composite {} {
         if {[get_property VLNV $existing_pipeline] ne $evip_vlnv} {
             error "EmbeddedVideoIP BD cell VLNV changed during core upgrade."
         }
-        evip_bd_set_composite_config $existing_pipeline
+        set_property CONFIG.NUM_MI {2} $existing_ctrl_ic
+        evip_bd_set_v1_1_config $existing_pipeline
+        # The fresh-BD path below marks the Verilog-2001 glue as FILE_TYPE
+        # Verilog before creating module-ref cells. Keep the reuse path
+        # consistent before refreshing the route module interface.
+        set route_source [file join $repo_root src rtl video gba_axis_video_mode_route.sv]
+        if {![file isfile $route_source]} {
+            error "GBA video route source is missing: $route_source"
+        }
+        set route_source_objects [get_files -quiet -of_objects \
+            [get_filesets sources_1] $route_source]
+        if {[llength $route_source_objects] == 0} {
+            add_files -norecurse -fileset sources_1 $route_source
+            set route_source_objects [get_files -quiet -of_objects \
+                [get_filesets sources_1] $route_source]
+        }
+        if {[llength $route_source_objects] != 1} {
+            error "Expected exactly one GBA video route source: $route_source"
+        }
+        set_property FILE_TYPE {Verilog} $route_source_objects
+        set route_bd_wrapper_source [file join $repo_root src rtl video gba_axis_video_mode_route_bd.v]
+        if {![file isfile $route_bd_wrapper_source]} {
+            error "GBA video route BD wrapper is missing: $route_bd_wrapper_source"
+        }
+        set route_bd_wrapper_objects [get_files -quiet -of_objects \
+            [get_filesets sources_1] $route_bd_wrapper_source]
+        if {[llength $route_bd_wrapper_objects] == 0} {
+            add_files -norecurse -fileset sources_1 $route_bd_wrapper_source
+            set route_bd_wrapper_objects [get_files -quiet -of_objects \
+                [get_filesets sources_1] $route_bd_wrapper_source]
+        }
+        if {[llength $route_bd_wrapper_objects] != 1} {
+            error "Expected exactly one GBA video route BD wrapper: $route_bd_wrapper_source"
+        }
+        set_property FILE_TYPE {Verilog} $route_bd_wrapper_objects
+        update_compile_order -fileset sources_1
+        delete_bd_objs $existing_route
+        create_bd_cell -type module -reference gba_axis_video_mode_route_bd hdmi_video_mode_route
+        set existing_route [get_bd_cells -quiet hdmi_video_mode_route]
+        set existing_scaler [get_bd_cells -quiet hdmi_gba_nn_canvas]
+        set_property -dict [list \
+            CONFIG.C_IS_DUAL {1} \
+            CONFIG.C_GPIO_WIDTH {5} \
+            CONFIG.C_ALL_INPUTS {0} \
+            CONFIG.C_ALL_OUTPUTS {1} \
+            CONFIG.C_GPIO2_WIDTH {32} \
+            CONFIG.C_ALL_INPUTS_2 {1} \
+            CONFIG.C_ALL_OUTPUTS_2 {0} \
+            CONFIG.C_DOUT_DEFAULT {0x0}] $existing_gpio
+        set_property -dict [list \
+            CONFIG.DIN_WIDTH {5} CONFIG.DIN_FROM {3} CONFIG.DIN_TO {3}] \
+            $existing_cfg_slice
+        set_property -dict [list \
+            CONFIG.DIN_WIDTH {5} CONFIG.DIN_FROM {3} CONFIG.DIN_TO {0}] \
+            $existing_cfg_bus_slice
+        set_property -dict [list \
+            CONFIG.DIN_WIDTH {5} CONFIG.DIN_FROM {4} CONFIG.DIN_TO {4}] \
+            $existing_stream_reset_slice
+        foreach pin [list \
+            [get_bd_pins $existing_route/scaler_protocol_error_sticky] \
+            [get_bd_pins $existing_route/debug_status] \
+            [get_bd_pins $existing_gpio/gpio2_io_i]] {
+            evip_bd_disconnect_pin $pin
+        }
+        connect_bd_intf_net [get_bd_intf_pins hdmi_xrgb_to_rbg/M_AXIS] \
+            [get_bd_intf_pins $existing_route/s_axis_raw]
+        connect_bd_intf_net [get_bd_intf_pins $existing_route/m_axis_scaler] \
+            [get_bd_intf_pins $existing_scaler/s_axis]
+        connect_bd_intf_net [get_bd_intf_pins $existing_scaler/m_axis] \
+            [get_bd_intf_pins $existing_route/s_axis_scaled]
+        connect_bd_intf_net [get_bd_intf_pins $existing_route/m_axis] \
+            [get_bd_intf_pins hdmi_video_pipeline/s_axis_video]
+        connect_bd_net [get_bd_pins hdmi_video_cfg_bus_slice/Dout] \
+            [get_bd_pins $existing_route/cfg]
+        connect_bd_net [get_bd_pins hdmi_video_stream_reset_slice/Dout] \
+            [get_bd_pins $existing_route/stream_flushn]
+        connect_bd_net [get_bd_pins $existing_scaler/protocol_error_sticky] \
+            [get_bd_pins $existing_route/scaler_protocol_error_sticky]
+        connect_bd_net [get_bd_pins $existing_route/debug_status] \
+            [get_bd_pins $existing_gpio/gpio2_io_i]
         evip_bd_configure_150m_video
         return
     }
@@ -190,12 +277,20 @@ proc evip_bd_configure_composite {} {
 
     # The seed BD may already contain the previous composite IP address map.
     # Remove it before replacing the hierarchy so the new AXI path is rebuilt.
-    set old_video_seg [get_bd_addr_segs -quiet -filter {NAME =~ *SEG_hdmi_video_pipeline_reg0*}]
-    if {[llength $old_video_seg] > 0} {
-        delete_bd_objs $old_video_seg
+    set old_video_segs [get_bd_addr_segs -quiet -filter {NAME =~ *SEG_hdmi_video_*}]
+    if {[llength $old_video_segs] > 0} {
+        delete_bd_objs $old_video_segs
+    }
+    set old_vpss_segs [get_bd_addr_segs -quiet -filter {NAME =~ *SEG_hdmi_vpss_*}]
+    if {[llength $old_vpss_segs] > 0} {
+        delete_bd_objs $old_vpss_segs
     }
     foreach cell_name {
-        hdmi_video_pipeline hdmi_video_ctrl_clock hdmi_vid_out hdmi_tc
+        hdmi_video_pipeline hdmi_video_ctrl_clock hdmi_video_ctrl_ic
+        hdmi_xrgb_to_rbg hdmi_vpss hdmi_video_mode_route
+        hdmi_gba_nn_canvas hdmi_axis_frame_pad hdmi_video_cfg_gpio hdmi_video_cfg_slice
+        hdmi_video_cfg_bus_slice hdmi_video_stream_reset_slice
+        hdmi_vid_out hdmi_tc
         hdmi_clk_gen hdmi_dvi_enc hdmi_vid_reset_inv rst_serial rst_pixel
         hdmi_rgb_pack hdmi_video_unused_zero32 hdmi_video_unused_zero1
     } {
@@ -216,41 +311,133 @@ proc evip_bd_configure_composite {} {
         delete_bd_objs $tmds_port
     }
 
+    # Install the GBA route and its fixed integer scaler. The scaler emits the
+    # full canvas, while LVGL bypasses it and already supplies a native canvas.
+    global repo_root
+    set obsolete_pad_source [get_files -quiet -of_objects \
+        [get_filesets sources_1] [file join $repo_root src rtl video gba_axis_frame_pad.sv]]
+    if {[llength $obsolete_pad_source] > 0} {
+        remove_files -fileset sources_1 $obsolete_pad_source
+    }
+    foreach source_file [list \
+        [file join $repo_root src rtl video gba_axis_video_mode_route.sv] \
+        [file join $repo_root src rtl video gba_axis_video_mode_route_bd.v] \
+        [file join $repo_root src rtl video gba_axis_nn_canvas.sv]] {
+        if {![file isfile $source_file]} {
+            error "GBA video source is missing: $source_file"
+        }
+        set source_objects [get_files -quiet -of_objects [get_filesets sources_1] $source_file]
+        if {[llength $source_objects] == 0} {
+            add_files -norecurse -fileset sources_1 $source_file
+            set source_objects [get_files -quiet -of_objects [get_filesets sources_1] $source_file]
+        }
+        if {[llength $source_objects] != 1} {
+            error "Expected exactly one GBA video source: $source_file"
+        }
+        # The glue uses only Verilog-2001 constructs. Vivado BD module
+        # references support Verilog/VHDL top files but reject SystemVerilog
+        # tops; set the source type explicitly so create_bd_cell can resolve it.
+        set_property FILE_TYPE {Verilog} $source_objects
+    }
+    update_compile_order -fileset sources_1
+
     create_bd_cell -type ip -vlnv $evip_vlnv hdmi_video_pipeline
-    evip_bd_set_composite_config [get_bd_cells hdmi_video_pipeline]
+    evip_bd_set_v1_1_config [get_bd_cells hdmi_video_pipeline]
 
-    # GBA不使用BRAM/HLS输入，常量只用于连接被静态裁剪的输入端口。
-    create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 hdmi_video_unused_zero32
-    create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 hdmi_video_unused_zero1
-    set_property -dict [list CONFIG.CONST_WIDTH {32} CONFIG.CONST_VAL {0}] \
-        [get_bd_cells hdmi_video_unused_zero32]
-    set_property -dict [list CONFIG.CONST_WIDTH {1} CONFIG.CONST_VAL {0}] \
-        [get_bd_cells hdmi_video_unused_zero1]
-    connect_bd_net [get_bd_pins hdmi_video_unused_zero32/dout] \
-        [get_bd_pins hdmi_video_pipeline/bram_dout] \
-        [get_bd_pins hdmi_video_pipeline/s_axis_hls_tdata]
-    connect_bd_net [get_bd_pins hdmi_video_unused_zero1/dout] \
-        [get_bd_pins hdmi_video_pipeline/s_axis_hls_tvalid] \
-        [get_bd_pins hdmi_video_pipeline/s_axis_hls_tuser] \
-        [get_bd_pins hdmi_video_pipeline/s_axis_hls_tlast]
+    create_bd_cell -type ip -vlnv $evip_subset_converter_vlnv hdmi_xrgb_to_rbg
+    set_property -dict [list \
+        CONFIG.S_TDATA_NUM_BYTES.VALUE_SRC {USER} \
+        CONFIG.S_TDATA_NUM_BYTES {4} \
+        CONFIG.M_TDATA_NUM_BYTES.VALUE_SRC {USER} \
+        CONFIG.M_TDATA_NUM_BYTES {3} \
+        CONFIG.S_TUSER_WIDTH {1} \
+        CONFIG.M_TUSER_WIDTH {1} \
+        CONFIG.S_HAS_TKEEP {1} \
+        CONFIG.M_HAS_TKEEP {0} \
+        CONFIG.S_HAS_TLAST {1} \
+        CONFIG.M_HAS_TLAST {1} \
+        CONFIG.TDATA_REMAP {tdata[23:16],tdata[7:0],tdata[15:8]} \
+        CONFIG.TUSER_REMAP {tuser[0]} \
+        CONFIG.TLAST_REMAP {tlast[0]}] [get_bd_cells hdmi_xrgb_to_rbg]
 
-    # PS的50 MHz控制AXI经Clock Converter进入100 MHz IP控制域。
+    create_bd_cell -type module -reference gba_axis_video_mode_route_bd hdmi_video_mode_route
+    create_bd_cell -type module -reference gba_axis_nn_canvas hdmi_gba_nn_canvas
+
+    create_bd_cell -type ip -vlnv xilinx.com:ip:axi_gpio:2.0 hdmi_video_cfg_gpio
+    set_property -dict [list \
+        CONFIG.C_IS_DUAL {1} \
+        CONFIG.C_GPIO_WIDTH {5} \
+        CONFIG.C_ALL_INPUTS {0} \
+        CONFIG.C_ALL_OUTPUTS {1} \
+        CONFIG.C_GPIO2_WIDTH {32} \
+        CONFIG.C_ALL_INPUTS_2 {1} \
+        CONFIG.C_ALL_OUTPUTS_2 {0} \
+        CONFIG.C_DOUT_DEFAULT {0x0}] [get_bd_cells hdmi_video_cfg_gpio]
+    create_bd_cell -type ip -vlnv xilinx.com:ip:xlslice:1.0 hdmi_video_cfg_slice
+    set_property -dict [list \
+        CONFIG.DIN_WIDTH {5} \
+        CONFIG.DIN_FROM {3} \
+        CONFIG.DIN_TO {3}] [get_bd_cells hdmi_video_cfg_slice]
+    create_bd_cell -type ip -vlnv xilinx.com:ip:xlslice:1.0 hdmi_video_cfg_bus_slice
+    set_property -dict [list \
+        CONFIG.DIN_WIDTH {5} \
+        CONFIG.DIN_FROM {3} \
+        CONFIG.DIN_TO {0}] [get_bd_cells hdmi_video_cfg_bus_slice]
+    create_bd_cell -type ip -vlnv xilinx.com:ip:xlslice:1.0 hdmi_video_stream_reset_slice
+    set_property -dict [list \
+        CONFIG.DIN_WIDTH {5} \
+        CONFIG.DIN_FROM {4} \
+        CONFIG.DIN_TO {4}] [get_bd_cells hdmi_video_stream_reset_slice]
+
+    # One 50-to-150 MHz clock crossing fans out to EVIP and the mode GPIO.
     set_property CONFIG.NUM_MI {4} [get_bd_cells axi_ctrl_ic]
     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_clock_converter:2.1 hdmi_video_ctrl_clock
     set_property -dict [list \
         CONFIG.PROTOCOL {AXI4LITE} \
         CONFIG.ADDR_WIDTH {32} \
         CONFIG.DATA_WIDTH {32} \
-        CONFIG.ACLK_ASYNC {1} \
-    ] [get_bd_cells hdmi_video_ctrl_clock]
+        CONFIG.ACLK_ASYNC {1}] [get_bd_cells hdmi_video_ctrl_clock]
+    create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 hdmi_video_ctrl_ic
+    set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {2}] \
+        [get_bd_cells hdmi_video_ctrl_ic]
     connect_bd_intf_net [get_bd_intf_pins axi_ctrl_ic/M03_AXI] \
         [get_bd_intf_pins hdmi_video_ctrl_clock/S_AXI]
     connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_clock/M_AXI] \
+        [get_bd_intf_pins hdmi_video_ctrl_ic/S00_AXI]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_ic/M00_AXI] \
         [get_bd_intf_pins hdmi_video_pipeline/s_axi]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_ic/M01_AXI] \
+        [get_bd_intf_pins hdmi_video_cfg_gpio/S_AXI]
+
     connect_bd_intf_net [get_bd_intf_pins hdmi_vdma/M_AXIS_MM2S] \
-        [get_bd_intf_pins hdmi_video_pipeline/s_axis_vdma]
+        [get_bd_intf_pins hdmi_xrgb_to_rbg/S_AXIS]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_xrgb_to_rbg/M_AXIS] \
+        [get_bd_intf_pins hdmi_video_mode_route/s_axis_raw]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_video_mode_route/m_axis_scaler] \
+        [get_bd_intf_pins hdmi_gba_nn_canvas/s_axis]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_gba_nn_canvas/m_axis] \
+        [get_bd_intf_pins hdmi_video_mode_route/s_axis_scaled]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_video_mode_route/m_axis] \
+        [get_bd_intf_pins hdmi_video_pipeline/s_axis_video]
     connect_bd_intf_net [get_bd_intf_pins gba_pl_top_0/audio_pcm] \
         [get_bd_intf_pins hdmi_video_pipeline/s_axis_audio_pcm]
+
+    connect_bd_net [get_bd_pins hdmi_video_cfg_gpio/gpio_io_o] \
+        [get_bd_pins hdmi_video_cfg_bus_slice/Din] \
+        [get_bd_pins hdmi_video_cfg_slice/Din] \
+        [get_bd_pins hdmi_video_stream_reset_slice/Din]
+    connect_bd_net [get_bd_pins hdmi_video_cfg_bus_slice/Dout] \
+        [get_bd_pins hdmi_video_mode_route/cfg] \
+        [get_bd_pins hdmi_gba_nn_canvas/cfg]
+    connect_bd_net [get_bd_pins hdmi_video_cfg_slice/Dout] \
+        [get_bd_pins hdmi_gba_nn_canvas/aresetn]
+    connect_bd_net [get_bd_pins hdmi_video_stream_reset_slice/Dout] \
+        [get_bd_pins hdmi_xrgb_to_rbg/aresetn] \
+        [get_bd_pins hdmi_video_mode_route/stream_flushn]
+    connect_bd_net [get_bd_pins hdmi_gba_nn_canvas/protocol_error_sticky] \
+        [get_bd_pins hdmi_video_mode_route/scaler_protocol_error_sticky]
+    connect_bd_net [get_bd_pins hdmi_video_mode_route/debug_status] \
+        [get_bd_pins hdmi_video_cfg_gpio/gpio2_io_i]
 
     connect_bd_net [get_bd_pins ps_core/FCLK_CLK0] \
         [get_bd_pins axi_ctrl_ic/M03_ACLK] \
@@ -261,7 +448,15 @@ proc evip_bd_configure_composite {} {
         [get_bd_pins hdmi_video_ctrl_clock/s_axi_aresetn]
     connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] \
         [get_bd_pins hdmi_video_pipeline/aclk] \
-        [get_bd_pins hdmi_video_ctrl_clock/m_axi_aclk]
+        [get_bd_pins hdmi_video_ctrl_clock/m_axi_aclk] \
+        [get_bd_pins hdmi_video_ctrl_ic/ACLK] \
+        [get_bd_pins hdmi_video_ctrl_ic/S00_ACLK] \
+        [get_bd_pins hdmi_video_ctrl_ic/M00_ACLK] \
+        [get_bd_pins hdmi_video_ctrl_ic/M01_ACLK] \
+        [get_bd_pins hdmi_xrgb_to_rbg/aclk] \
+        [get_bd_pins hdmi_video_mode_route/aclk] \
+        [get_bd_pins hdmi_gba_nn_canvas/aclk] \
+        [get_bd_pins hdmi_video_cfg_gpio/s_axi_aclk]
     connect_bd_net [get_bd_pins rst_100M/peripheral_aresetn] \
         [get_bd_pins hdmi_video_pipeline/aresetn] \
         [get_bd_pins hdmi_video_ctrl_clock/m_axi_aresetn]
@@ -314,6 +509,22 @@ proc evip_bd_configure_composite {} {
         set_property range 4K $video_ps_seg
     }
 
+    set gpio_core_seg [get_bd_addr_segs -quiet -of_objects \
+        [get_bd_intf_pins hdmi_video_cfg_gpio/S_AXI]]
+    if {[llength $gpio_core_seg] == 0} {
+        error "Video-mode GPIO AXI-Lite address segment is missing."
+    }
+    set gpio_ps_seg [get_bd_addr_segs -quiet -filter \
+        {NAME == "SEG_hdmi_video_cfg_gpio_Reg"}]
+    if {[llength $gpio_ps_seg] == 0} {
+        create_bd_addr_seg -range $evip_video_cfg_control_range -offset $evip_video_cfg_control_offset \
+            [get_bd_addr_spaces ps_core/Data] [lindex $gpio_core_seg 0] \
+            SEG_hdmi_video_cfg_gpio_Reg
+    } else {
+        set_property offset $evip_video_cfg_control_offset $gpio_ps_seg
+        set_property range $evip_video_cfg_control_range $gpio_ps_seg
+    }
+
     evip_bd_configure_150m_video
 
     # 删除旧视频链路拆除后遗留的无驱动标量网和悬空AXI接口网。
@@ -325,7 +536,11 @@ proc evip_bd_configure_composite {} {
         rst_serial_peripheral_aresetn
     } {
         set net [get_bd_nets -quiet $net_name]
-        if {[llength $net] > 0} { delete_bd_objs $net }
+        if {[llength $net] > 0 &&
+            [llength [get_bd_pins -quiet -of_objects $net]] == 0 &&
+            [llength [get_bd_ports -quiet -of_objects $net]] == 0} {
+            delete_bd_objs $net
+        }
     }
     foreach net_name {
         axi_ctrl_ic_M03_AXI hdmi_dvi_enc_TMDS hdmi_tc_vtiming_out
@@ -333,10 +548,15 @@ proc evip_bd_configure_composite {} {
         hdmi_video_ctrl_clock_M_AXI1 hdmi_video_pipeline_M_AXIS_VIDEO_1
     } {
         set net [get_bd_intf_nets -quiet $net_name]
-        if {[llength $net] > 0} { delete_bd_objs $net }
+        if {[llength $net] > 0 &&
+            [llength [get_bd_intf_pins -quiet -of_objects $net]] == 0 &&
+            [llength [get_bd_intf_ports -quiet -of_objects $net]] == 0} {
+            delete_bd_objs $net
+        }
     }
 }
-# Pixel throughput for 1080p60 is 124.416 Mpixel/s. Keep the GBA domain at 100 MHz.
+# The 150 MHz GBA stream path emits a complete integer-scaled video canvas;
+# LVGL already supplies a native canvas and bypasses the GBA scaler.
 proc evip_bd_configure_150m_video {} {
     set_property -dict [list CONFIG.PCW_EN_CLK2_PORT {1} CONFIG.PCW_FPGA2_PERIPHERAL_FREQMHZ {150}] [get_bd_cells ps_core]
     if {[llength [get_bd_cells -quiet rst_video_150M]] == 0} {
@@ -353,11 +573,26 @@ proc evip_bd_configure_150m_video {} {
     }
     evip_bd_disconnect_pin rst_video_150M/ext_reset_in
     connect_bd_net [get_bd_pins ps_core/FCLK_RESET0_N] [get_bd_pins rst_video_150M/ext_reset_in]
-    foreach pin {hdmi_video_pipeline/aclk hdmi_video_ctrl_clock/m_axi_aclk hdmi_vdma/m_axi_mm2s_aclk hdmi_vdma/m_axis_mm2s_aclk hdmi_ddr_pc/aclk ps_core/S_AXI_HP3_ACLK rst_video_150M/slowest_sync_clk} {
+    foreach pin {
+        hdmi_video_pipeline/aclk hdmi_video_ctrl_clock/m_axi_aclk
+        hdmi_video_ctrl_ic/ACLK hdmi_video_ctrl_ic/S00_ACLK
+        hdmi_video_ctrl_ic/M00_ACLK hdmi_video_ctrl_ic/M01_ACLK
+        hdmi_xrgb_to_rbg/aclk hdmi_video_mode_route/aclk
+        hdmi_gba_nn_canvas/aclk hdmi_video_cfg_gpio/s_axi_aclk
+        hdmi_vdma/m_axi_mm2s_aclk hdmi_vdma/m_axis_mm2s_aclk
+        hdmi_ddr_pc/aclk ps_core/S_AXI_HP3_ACLK rst_video_150M/slowest_sync_clk
+    } {
         evip_bd_disconnect_pin $pin
         connect_bd_net [get_bd_pins ps_core/FCLK_CLK2] [get_bd_pins $pin]
     }
-    foreach pin {hdmi_video_pipeline/aresetn hdmi_video_ctrl_clock/m_axi_aresetn hdmi_ddr_pc/aresetn} {
+    foreach pin {
+        hdmi_video_pipeline/aresetn hdmi_video_ctrl_clock/m_axi_aresetn
+        hdmi_video_ctrl_ic/ARESETN hdmi_video_ctrl_ic/S00_ARESETN
+        hdmi_video_ctrl_ic/M00_ARESETN hdmi_video_ctrl_ic/M01_ARESETN
+        hdmi_video_mode_route/aresetn
+        hdmi_video_cfg_gpio/s_axi_aresetn
+        hdmi_ddr_pc/aresetn
+    } {
         evip_bd_disconnect_pin $pin
         connect_bd_net [get_bd_pins rst_video_150M/peripheral_aresetn] [get_bd_pins $pin]
     }

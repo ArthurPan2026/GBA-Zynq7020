@@ -280,11 +280,29 @@
                 "SX": "/hdmi_video_pipeline",
                 "SI": "s_axi",
                 "SS": "reg0",
-                "SV": "panfpga.org:video:embedded_video_ip:1.0",
+                "SV": "panfpga.org:video:embedded_video_ip:2.0",
                 "TM": "both",
                 "TU": "register"
             },
             "V8": {
+                "VT": "AC",
+                "BA": "0x43120000",
+                "HA": "0x4312FFFF",
+                "BP": "C_BASEADDR",
+                "HP": "C_HIGHADDR",
+                "MA": "Data",
+                "MX": "/ps_core",
+                "MI": "M_AXI_GP0",
+                "MS": "SEG_hdmi_video_cfg_gpio_Reg",
+                "MV": "xilinx.com:ip:processing_system7:5.5",
+                "SX": "/hdmi_video_cfg_gpio",
+                "SI": "S_AXI",
+                "SS": "Reg",
+                "SV": "xilinx.com:ip:axi_gpio:2.0",
+                "TM": "both",
+                "TU": "register"
+            },
+            "V9": {
                 "VT": "AC",
                 "BA": "0x44000000",
                 "HA": "0x4403FFFF",
@@ -339,6 +357,11 @@
             },
             {
                 "src": "V8",
+                "trg": "V2",
+                "EH": "2"
+            },
+            {
+                "src": "V9",
                 "trg": "V2",
                 "EH": "2"
             }

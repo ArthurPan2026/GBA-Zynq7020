@@ -16,6 +16,7 @@ module hdmi_pcm_packet_source #(
   parameter bit USE_VIDEO_PROFILE_CLOCKS = 1'b0,
   parameter integer VGA_PROFILE_CLOCK_HZ = 25_178_571,
   parameter integer HD_PROFILE_CLOCK_HZ = 74_250_000,
+  parameter bit DYNAMIC_AVI_COLOR_MODE = 1'b0,
   parameter integer AVI_COLOR_MODE = 0,
   parameter integer AVI_COLORIMETRY = 0,
   parameter integer AVI_YCC_RANGE = 0
@@ -25,6 +26,7 @@ module hdmi_pcm_packet_source #(
   input  logic [31:0] pixel_clock_hz,
   input  logic [31:0] h_total,
   input  logic [7:0]  video_vic,
+  input  logic        output_color_ycbcr,
   input  logic        pixel_aresetn,
   input  logic        audio_pcm_aresetn,
   input  logic        hdmi_mode_active,
@@ -750,9 +752,11 @@ module hdmi_pcm_packet_source #(
     hdmi_audio_infoframe #(.AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ), .AUDIO_SAMPLE_SIZE_BITS(24))
       u_audio_infoframe (.header(info_header), .subpacket(info_sub));
     hdmi_avi_infoframe #(
-      .COLOR_MODE(AVI_COLOR_MODE), .COLORIMETRY(AVI_COLORIMETRY), .YCC_RANGE(AVI_YCC_RANGE)
+      .COLOR_MODE(AVI_COLOR_MODE), .DYNAMIC_COLOR_MODE(DYNAMIC_AVI_COLOR_MODE),
+      .COLORIMETRY(AVI_COLORIMETRY), .YCC_RANGE(AVI_YCC_RANGE)
     ) u_avi_infoframe (
-      .video_vic(video_vic), .header(avi_header), .subpacket(avi_sub)
+      .video_vic(video_vic), .output_color_ycbcr(output_color_ycbcr),
+      .header(avi_header), .subpacket(avi_sub)
     );
 
     assign audio_packets_enabled = pixel_audio_enable && !rd_flush_pending;
@@ -1196,9 +1200,11 @@ module hdmi_pcm_packet_source #(
     logic [23:0] avi_header;
     logic [55:0] avi_sub [0:3];
     hdmi_avi_infoframe #(
-      .COLOR_MODE(AVI_COLOR_MODE), .COLORIMETRY(AVI_COLORIMETRY), .YCC_RANGE(AVI_YCC_RANGE)
+      .COLOR_MODE(AVI_COLOR_MODE), .DYNAMIC_COLOR_MODE(DYNAMIC_AVI_COLOR_MODE),
+      .COLORIMETRY(AVI_COLORIMETRY), .YCC_RANGE(AVI_YCC_RANGE)
     ) u_avi_infoframe (
-      .video_vic(video_vic), .header(avi_header), .subpacket(avi_sub)
+      .video_vic(video_vic), .output_color_ycbcr(output_color_ycbcr),
+      .header(avi_header), .subpacket(avi_sub)
     );
     assign vsync_rise = vsync && !vsync_q;
     assign audio_pcm_tready = 1'b1;

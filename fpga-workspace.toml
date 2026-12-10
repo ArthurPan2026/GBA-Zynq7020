@@ -14,7 +14,7 @@ manifest = "fpga-project.toml"
 name = "canonical_release"
 kind = "flow"
 project = "embedded_video_ip"
-action = "release"
+action = "build"
 stage = "release"
 resources = ["vivado", "python"]
 
@@ -25,9 +25,9 @@ source_project = "embedded_video_ip"
 source_node = "canonical_release"
 target_project = "gba"
 release_stage = "release"
-expected_vlnv = "panfpga.org:video:embedded_video_ip:1.0"
-expected_version = "1.0.0"
-expected_core_revision = 33
+expected_vlnv = "panfpga.org:video:embedded_video_ip:2.0"
+expected_version = "1.1.0"
+expected_core_revision = 4
 ip_asset = "EmbeddedVideoIP-{package_version}-vivado-2025.2.1.zip"
 ps_asset = "EmbeddedVideoIP-PS-Zynq7000-{package_version}.zip"
 ip_prefix = "embedded-video-ip"
@@ -49,11 +49,11 @@ needs = ["import_canonical_release"]
 resources = ["python"]
 
 [[nodes]]
-name = "gba_rtl_regression"
+name = "gba_rtl_project"
 kind = "flow"
 project = "gba"
 action = "validate"
-suite = "rtl"
+suite = "rtl-project"
 needs = ["import_canonical_release"]
 resources = ["vivado"]
 
@@ -63,7 +63,7 @@ kind = "flow"
 project = "gba"
 action = "build"
 stage = "hardware"
-needs = ["gba_host_regression", "gba_rtl_regression"]
+needs = ["gba_host_regression", "gba_rtl_project"]
 resources = ["vivado"]
 
 [[nodes]]

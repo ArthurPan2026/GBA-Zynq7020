@@ -1,11 +1,13 @@
 `timescale 1ns/1ps
-// HDMI 1.4b AVI InfoFrame with active VIC and static 8-bit RGB/YCbCr 4:4:4 color profile.
+// HDMI 1.4b AVI InfoFrame with active VIC and 8-bit RGB/YCbCr 4:4:4 color profile.
 module hdmi_avi_infoframe #(
   parameter integer COLOR_MODE = 0,      // 0=RGB, 1=YCbCr 4:4:4
+  parameter bit DYNAMIC_COLOR_MODE = 1'b0,
   parameter integer COLORIMETRY = 0,     // YCbCr: 0=BT.601, 1=BT.709
   parameter integer YCC_RANGE = 0        // YCbCr: 0=limited, 1=full
 ) (
   input  logic [7:0]  video_vic,
+  input  logic        output_color_ycbcr,
   output logic [23:0] header,
   output logic [55:0] subpacket [0:3]
 );
@@ -13,6 +15,7 @@ module hdmi_avi_infoframe #(
   logic [7:0] checksum_sum;
   logic [1:0] picture_aspect_code;
   logic [1:0] colorimetry_code;
+  logic active_color_ycbcr;
   integer i;
 
   always_comb begin
@@ -25,7 +28,9 @@ module hdmi_avi_infoframe #(
       8'd4, 8'd16, 8'd34: picture_aspect_code = 2'b10; // 16:9
       default: picture_aspect_code = 2'b00;
     endcase
-    if (COLOR_MODE == 0) begin
+    active_color_ycbcr = DYNAMIC_COLOR_MODE ? output_color_ycbcr :
+                                               (COLOR_MODE != 0);
+    if (!active_color_ycbcr) begin
       colorimetry_code = 2'b00;
       payload[1] = 8'h10; // RGB, A0=1, no bar/scan flags.
       payload[3] = 8'h00; // Use the VIC default: full for VGA, limited for CEA.

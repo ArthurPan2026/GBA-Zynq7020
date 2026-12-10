@@ -1,7 +1,9 @@
 #include "Vdma/Inc/ps_hdmi_vdma.h"
 
 #include "xil_cache.h"
+#include "xparameters.h"
 #include "xil_printf.h"
+#include "sleep.h"
 #include <string.h>
 
 #include "Common/Inc/ps_project_config.h"
@@ -11,6 +13,33 @@
 #endif
 #ifndef PS_APP_FB_REGION_BYTES
 #define PS_APP_FB_REGION_BYTES (PS_APP_FB_FRAME_STORE_BYTES * PS_APP_FB_FRAME_COUNT)
+#endif
+
+#define PS_HDMI_VDMA_CFG_NN_SCALER_RESETN  (1U << 3)
+#define PS_HDMI_VDMA_CFG_SUBSET_RESETN     (1U << 4)
+
+#if defined(SDT)
+#if defined(XPAR_HDMI_VIDEO_CFG_GPIO_BASEADDR)
+#define PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(instance) \
+    XGpio_Initialize((instance), XPAR_HDMI_VIDEO_CFG_GPIO_BASEADDR)
+#elif defined(XPAR_HDMI_VIDEO_CFG_GPIO_0_BASEADDR)
+#define PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(instance) \
+    XGpio_Initialize((instance), XPAR_HDMI_VIDEO_CFG_GPIO_0_BASEADDR)
+#elif defined(XPAR_AXI_GPIO_0_BASEADDR)
+#define PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(instance) \
+    XGpio_Initialize((instance), XPAR_AXI_GPIO_0_BASEADDR)
+#endif
+#else
+#if defined(XPAR_HDMI_VIDEO_CFG_GPIO_DEVICE_ID)
+#define PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(instance) \
+    XGpio_Initialize((instance), XPAR_HDMI_VIDEO_CFG_GPIO_DEVICE_ID)
+#elif defined(XPAR_HDMI_VIDEO_CFG_GPIO_0_DEVICE_ID)
+#define PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(instance) \
+    XGpio_Initialize((instance), XPAR_HDMI_VIDEO_CFG_GPIO_0_DEVICE_ID)
+#elif defined(XPAR_AXI_GPIO_0_DEVICE_ID)
+#define PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(instance) \
+    XGpio_Initialize((instance), XPAR_AXI_GPIO_0_DEVICE_ID)
+#endif
 #endif
 
 static u8 PsHdmiVdma_FrameRangeFitsReservedRegion(UINTPTR frame0_addr,
@@ -69,6 +98,177 @@ static XStatus PsHdmiVdma_ValidateGeometry(const PsHdmiVdma *ctx) {
     return XST_SUCCESS;
 }
 
+static XStatus PsHdmiVdma_InitVideoSupport(PsHdmiVdma *ctx,
+                                           UINTPTR video_core_register_base) {
+    VideoOutIo io;
+    VideoEdidSelection safe_selection;
+    int status;
+
+#ifndef PS_APP_HDMI_VIDEO_CFG_GPIO_INIT
+    (void)ctx;
+    (void)video_core_register_base;
+    xil_printf("[HDMI] video configuration GPIO hardware ID is missing\r\n");
+    return XST_FAILURE;
+#else
+
+    status = VideoOutXilinx_Bind(&ctx->video_out, video_core_register_base);
+    if (status != 0) {
+        return XST_FAILURE;
+    }
+    io = VideoOutXilinx_GetIo(&ctx->video_out);
+    if (VideoOut_GetBuildCapabilities(&io, &ctx->build_capabilities) != 0) {
+        xil_printf("[HDMI] EVIP 1.1 build capabilities could not be read\r\n");
+        return XST_FAILURE;
+    }
+    memset(&safe_selection, 0, sizeof(safe_selection));
+    safe_selection.vic = 1U;
+    safe_selection.profile_index = PS_APP_VIDEO_MODE_VGA480;
+    safe_selection.link_protocol = VIDEO_EDID_LINK_DVI;
+    if (VideoOut_ConfigureMode(&io, &safe_selection,
+            &ctx->build_capabilities, 640U, 480U, VIDEO_OUT_COLOR_RGB,
+            0U, 1U, 0U) != 0) {
+        xil_printf("[HDMI] failed to stage disabled DVI-safe 480p state\r\n");
+        return XST_FAILURE;
+    }
+    ctx->selected_mode = safe_selection;
+    ctx->selection_valid = 1U;
+    ctx->output_mode_id = PS_APP_VIDEO_MODE_VGA480;
+    ctx->output_mode_valid = 1U;
+
+    /* XGpio_Initialize takes a BaseAddress in SDT BSPs and a DeviceId in
+     * legacy BSPs; select the generated XPAR value according to the BSP ABI. */
+    status = PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(&ctx->video_cfg_gpio);
+    if (status != XST_SUCCESS) {
+        xil_printf("[HDMI] video configuration GPIO initialization failed\r\n");
+        return status;
+    }
+    XGpio_SetDataDirection(&ctx->video_cfg_gpio, 1U, 0x0U);
+    /* Keep the GBA scaler reset until a source mode is selected. The
+     * Subset Converter is released so initial UI MM2S can start immediately. */
+    ctx->video_cfg_value = PS_HDMI_VDMA_CFG_SUBSET_RESETN;
+    XGpio_DiscreteWrite(&ctx->video_cfg_gpio, 1U, ctx->video_cfg_value);
+    usleep(10U);
+
+    ctx->video_cfg_gpio_ready = 1U;
+    ctx->source_mode = PS_HDMI_VDMA_SOURCE_UI;
+    ctx->audio_enabled = 0U;
+    ctx->audio_muted = 1U;
+    ctx->stream_enabled = 0U;
+    return XST_SUCCESS;
+#endif
+}
+
+
+static XStatus PsHdmiVdma_StopMm2s(PsHdmiVdma *ctx) {
+    u32 retry;
+
+    if ((ctx == NULL) || (ctx->is_ready == 0U)) return XST_INVALID_PARAM;
+    XAxiVdma_DmaStop(&ctx->vdma, XAXIVDMA_READ);
+    for (retry = 0U; retry < 100000U; ++retry) {
+        if (XAxiVdma_IsBusy(&ctx->vdma, XAXIVDMA_READ) == 0U)
+            return XST_SUCCESS;
+    }
+    XAxiVdma_Reset(&ctx->vdma, XAXIVDMA_READ);
+    for (retry = 0U; retry < 100000U; ++retry) {
+        if (XAxiVdma_ResetNotDone(&ctx->vdma, XAXIVDMA_READ) == 0U)
+            return XST_SUCCESS;
+    }
+    return XST_FAILURE;
+}
+
+static XStatus PsHdmiVdma_ConfigureGeometryStopped(PsHdmiVdma *ctx,
+                                                    u32 width,
+                                                    u32 height) {
+    XAxiVdma_DmaSetup setup;
+    UINTPTR frame_addrs[3];
+    u32 pitch_bytes;
+    u32 index;
+    XStatus status;
+
+    if ((ctx == NULL) || (ctx->is_ready == 0U) ||
+        (ctx->bytes_per_pixel != PS_APP_HDMI_BPP) ||
+        (width == 0U) || (height == 0U) ||
+        (width > PS_APP_HDMI_WIDTH) || (height > PS_APP_HDMI_HEIGHT) ||
+        (width > (0xFFFFFFFFU / PS_APP_HDMI_BPP)))
+        return XST_INVALID_PARAM;
+    pitch_bytes = width * PS_APP_HDMI_BPP;
+    if ((pitch_bytes > ctx->frame_buffer_span_bytes) ||
+        (height > (ctx->frame_buffer_span_bytes / pitch_bytes)))
+        return XST_INVALID_PARAM;
+
+    for (index = 0U; index < ctx->frame_count; ++index)
+        frame_addrs[index] = ctx->frame_addrs[index];
+    memset(&setup, 0, sizeof(setup));
+    setup.VertSizeInput = height;
+    setup.HoriSizeInput = pitch_bytes;
+    setup.Stride = pitch_bytes;
+    setup.EnableCircularBuf = 1U;
+    status = XAxiVdma_DmaConfig(&ctx->vdma, XAXIVDMA_READ, &setup);
+    if (status == XST_SUCCESS)
+        status = XAxiVdma_DmaSetBufferAddr(&ctx->vdma, XAXIVDMA_READ, frame_addrs);
+    if (status != XST_SUCCESS) return status;
+
+    ctx->width = width;
+    ctx->height = height;
+    ctx->frame_pitch_bytes = pitch_bytes;
+    ctx->line_stride_bytes = pitch_bytes;
+    ctx->frame_size_bytes = pitch_bytes * height;
+    return PsHdmiVdma_FillAllFrames(ctx, 0x00000000U);
+}
+
+static XStatus PsHdmiVdma_StartMm2s(PsHdmiVdma *ctx) {
+    XStatus status = XAxiVdma_DmaStart(&ctx->vdma, XAXIVDMA_READ);
+    if (status == XST_SUCCESS)
+        status = XAxiVdma_StartParking(&ctx->vdma, 0, XAXIVDMA_READ);
+    return status;
+}
+
+static XStatus PsHdmiVdma_SetScalerReset(PsHdmiVdma *ctx, u8 resetn) {
+    if ((ctx == NULL) || (ctx->video_cfg_gpio_ready == 0U) || (resetn > 1U))
+        return XST_INVALID_PARAM;
+    if ((ctx->is_ready != 0U) &&
+        (XAxiVdma_IsBusy(&ctx->vdma, XAXIVDMA_READ) != 0U))
+        return XST_DEVICE_BUSY;
+    if (resetn != 0U) ctx->video_cfg_value |= PS_HDMI_VDMA_CFG_NN_SCALER_RESETN;
+    else ctx->video_cfg_value &= ~PS_HDMI_VDMA_CFG_NN_SCALER_RESETN;
+    XGpio_DiscreteWrite(&ctx->video_cfg_gpio, 1U, ctx->video_cfg_value);
+    usleep(10U);
+    return XST_SUCCESS;
+}
+
+static XStatus PsHdmiVdma_SetSubsetConverterReset(PsHdmiVdma *ctx, u8 resetn) {
+    if ((ctx == NULL) || (ctx->video_cfg_gpio_ready == 0U) || (resetn > 1U))
+        return XST_INVALID_PARAM;
+    /* The AMD Subset Converter contains an AXI register slice. Stop MM2S
+     * before asserting its reset so no in-flight beat crosses source modes. */
+    if ((ctx->is_ready != 0U) &&
+        (XAxiVdma_IsBusy(&ctx->vdma, XAXIVDMA_READ) != 0U))
+        return XST_DEVICE_BUSY;
+    if (resetn != 0U) ctx->video_cfg_value |= PS_HDMI_VDMA_CFG_SUBSET_RESETN;
+    else ctx->video_cfg_value &= ~PS_HDMI_VDMA_CFG_SUBSET_RESETN;
+    XGpio_DiscreteWrite(&ctx->video_cfg_gpio, 1U, ctx->video_cfg_value);
+    usleep(10U);
+    return XST_SUCCESS;
+}
+
+static XStatus PsHdmiVdma_SetVideoConfig(PsHdmiVdma *ctx,
+                                         u8 mode_id,
+                                         u8 source_mode) {
+    if ((ctx == NULL) || (ctx->video_cfg_gpio_ready == 0U) ||
+        (mode_id >= PS_APP_VIDEO_MODE_COUNT) ||
+        (source_mode > PS_HDMI_VDMA_SOURCE_GAME))
+        return XST_INVALID_PARAM;
+    ctx->video_cfg_value = (ctx->video_cfg_value &
+                            (PS_HDMI_VDMA_CFG_NN_SCALER_RESETN |
+                             PS_HDMI_VDMA_CFG_SUBSET_RESETN)) |
+                           ((u32)mode_id & 3U) |
+                           ((source_mode == PS_HDMI_VDMA_SOURCE_GAME) ? 4U : 0U);
+    XGpio_DiscreteWrite(&ctx->video_cfg_gpio, 1U, ctx->video_cfg_value);
+    /* The route synchronizes source selection; scaler geometry is selected at SOF. */
+    usleep(10U);
+    return XST_SUCCESS;
+}
+
 XStatus PsHdmiVdma_Init(PsHdmiVdma *ctx,
                         u32 vdma_base_addr,
                         UINTPTR video_core_register_base,
@@ -78,50 +278,32 @@ XStatus PsHdmiVdma_Init(PsHdmiVdma *ctx,
                         u32 height,
                         u32 bytes_per_pixel) {
     XAxiVdma_Config *cfg;
-    VideoOutConfig video_config;
+    XAxiVdma_DmaSetup setup;
+    UINTPTR frame_addrs[3];
     u32 pitch_bytes;
-    u32 frame_count;
+    u32 frame_count = PS_APP_FB_FRAME_COUNT;
+    u32 index;
     XStatus status;
-    u8 native_input;
 
-    native_input = ((width == PS_APP_VIDEO_MODE_NATIVE_INPUT_WIDTH) &&
-                    (height == PS_APP_VIDEO_MODE_NATIVE_INPUT_HEIGHT)) ? 1U : 0U;
-    frame_count = PS_APP_FB_FRAME_COUNT;
-    if ((ctx == 0) ||
-        (video_core_register_base == 0U) ||
-        (frame_stride_bytes == 0U) ||
-        (frame_count == 0U) ||
-        (frame_count > (u32)(sizeof(ctx->frame_addrs) / sizeof(ctx->frame_addrs[0]))) ||
+    if ((ctx == NULL) || (video_core_register_base == 0U) ||
+        (frame_stride_bytes == 0U) || (frame_count == 0U) ||
+        (frame_count > 3U) ||
         (PsHdmiVdma_FrameRangeFitsReservedRegion(frame0_addr, frame_stride_bytes,
-                                                  frame_count) == 0U) ||
-        (((width != PS_APP_VIDEO_MODE_VGA_INPUT_WIDTH) ||
-          (height != PS_APP_VIDEO_MODE_VGA_INPUT_HEIGHT)) &&
-         (native_input == 0U)) ||
-        (bytes_per_pixel != 4U) ||
-        (width > (0xFFFFFFFFU / bytes_per_pixel))) {
+                                                 frame_count) == 0U) ||
+        (width == 0U) || (height == 0U) ||
+        (width > PS_APP_HDMI_WIDTH) || (height > PS_APP_HDMI_HEIGHT) ||
+        (bytes_per_pixel != PS_APP_HDMI_BPP) ||
+        (width > (0xFFFFFFFFU / bytes_per_pixel)) ||
+        ((width * bytes_per_pixel) > frame_stride_bytes) ||
+        ((height * width * bytes_per_pixel) > frame_stride_bytes))
         return XST_FAILURE;
-    }
 
+    memset(ctx, 0, sizeof(*ctx));
     pitch_bytes = width * bytes_per_pixel;
-    if ((pitch_bytes > frame_stride_bytes) ||
-        (height > (0xFFFFFFFFU / pitch_bytes)) ||
-        ((pitch_bytes * height) > frame_stride_bytes)) {
-        return XST_FAILURE;
-    }
-
     cfg = XAxiVdma_LookupConfig(vdma_base_addr);
-    if (cfg == 0) {
-        return XST_FAILURE;
-    }
-
+    if (cfg == NULL) return XST_FAILURE;
     status = XAxiVdma_CfgInitialize(&ctx->vdma, cfg, cfg->BaseAddress);
-    if (status != XST_SUCCESS) {
-        return status;
-    }
-
-    if (cfg->HasMm2S == 0U) {
-        return XST_FAILURE;
-    }
+    if (status != XST_SUCCESS || cfg->HasMm2S == 0U) return XST_FAILURE;
 
     ctx->width = width;
     ctx->height = height;
@@ -131,402 +313,187 @@ XStatus PsHdmiVdma_Init(PsHdmiVdma *ctx,
     ctx->line_stride_bytes = pitch_bytes;
     ctx->frame_size_bytes = pitch_bytes * height;
     ctx->frame_count = frame_count;
-    ctx->is_ready = 0U;
-
     ctx->frame_addrs[0] = frame0_addr;
     ctx->frame_addrs[1] = frame0_addr + frame_stride_bytes;
     ctx->frame_addrs[2] = frame0_addr + (2U * frame_stride_bytes);
 
-    status = VideoOutXilinx_Bind(&ctx->video_out, &ctx->vdma,
-                                 video_core_register_base, frame0_addr,
-                                 frame_stride_bytes, ctx->frame_count);
-    if (status != XST_SUCCESS) {
-        return XST_FAILURE;
-    }
+    status = PsHdmiVdma_InitVideoSupport(ctx, video_core_register_base);
+    if (status != XST_SUCCESS) return status;
 
-    video_config.source = VIDEO_OUT_SOURCE_VDMA;
-    video_config.format = VIDEO_OUT_PIX_XRGB8888;
-    video_config.width = (uint16_t)width;
-    video_config.height = (uint16_t)height;
-    video_config.stride_bytes = pitch_bytes;
-    video_config.scale = VIDEO_OUT_SCALE_BYPASS;
-    video_config.aspect = VIDEO_OUT_ASPECT_FIT;
-    video_config.enabled = 1U;
-    video_config.initial_frame_index = 0U;
-
-    if (native_input == 0U) {
-        /* Preserve the existing default 640x480 XRGB8888 low-load path. */
-        status = (XStatus)VideoOutXilinx_Configure(&ctx->video_out, &video_config,
-                                                   bytes_per_pixel);
-        if (status != XST_SUCCESS) {
-            xil_printf("[VIDEO] initial pipeline config failed: %d\r\n", (int)status);
-            return XST_FAILURE;
-        }
-        ctx->video_config = video_config;
-        ctx->is_ready = 1U;
-        return XST_SUCCESS;
-    }
-
-    /* Optional native 1280x720 input path. The shared VideoOut_Configure() API
-     * is pinned to a 640x480 output profile, so configure this consumer's MM2S
-     * channel directly and stage VGA-fit scaler geometry before starting VDMA. */
-    {
-        XAxiVdma_DmaSetup setup;
-        UINTPTR frame_addrs[VIDEO_OUT_XILINX_MAX_FRAMES];
-        VideoOutIo video_io;
-        PsAppVideoModeRegisterIo register_io;
-        PsAppVideoModeProfile initial_vga_profile;
-        u32 index;
-        int mode_result;
-
-        if (ctx->frame_count > VIDEO_OUT_XILINX_MAX_FRAMES) {
-            return XST_FAILURE;
-        }
-        for (index = 0U; index < ctx->frame_count; ++index) {
-            frame_addrs[index] = ctx->frame_addrs[index];
-        }
-
-        setup.VertSizeInput = height;
-        setup.HoriSizeInput = pitch_bytes;
-        setup.Stride = pitch_bytes;
-        setup.FrameDelay = 0U;
-        setup.EnableCircularBuf = 1U;
-        setup.EnableSync = 0U;
-        setup.PointNum = 0U;
-        setup.EnableFrameCounter = 0U;
-        setup.FixedFrameStoreAddr = 0U;
-        setup.GenLockRepeat = 0U;
-        setup.EnableVFlip = 0U;
-
-        status = XAxiVdma_DmaConfig(&ctx->vdma, XAXIVDMA_READ, &setup);
-        if (status != XST_SUCCESS) {
-            return status;
-        }
-        status = XAxiVdma_DmaSetBufferAddr(&ctx->vdma, XAXIVDMA_READ, frame_addrs);
-        if (status != XST_SUCCESS) {
-            return status;
-        }
-
-        /* This is a geometry-only VGA boot commit. The mode controller owns its
-         * startup lock/VSYNC sequence, so no mode-request pulse is sent here. */
-        video_io = VideoOutXilinx_GetIo(&ctx->video_out);
-        register_io.read_reg = video_io.read_reg;
-        register_io.write_reg = video_io.write_reg;
-        register_io.context = video_io.context;
-        mode_result = PsAppVideoMode_Compute(PS_APP_VIDEO_MODE_VGA480,
-                                             (u16)width, (u16)height,
-                                             &initial_vga_profile);
-        if (mode_result != PS_APP_VIDEO_MODE_OK) {
-            return XST_FAILURE;
-        }
-        mode_result = PsAppVideoMode_CommitScalerOnly(&register_io,
-                                                      &initial_vga_profile,
-                                                      (u16)width,
-                                                      (u16)height,
-                                                      pitch_bytes,
-                                                      (u32)frame0_addr);
-        if (mode_result != PS_APP_VIDEO_MODE_OK) {
-            return XST_FAILURE;
-        }
-
-        status = XAxiVdma_DmaStart(&ctx->vdma, XAXIVDMA_READ);
-        if (status != XST_SUCCESS) {
-            return status;
-        }
-        status = XAxiVdma_StartParking(&ctx->vdma, 0, XAXIVDMA_READ);
-        if (status != XST_SUCCESS) {
-            (void)XAxiVdma_DmaStop(&ctx->vdma, XAXIVDMA_READ);
-            return status;
-        }
-
-        ctx->video_out.is_ready = 1U;
-        ctx->video_config.scale = VIDEO_OUT_SCALE_NEAREST;
-        ctx->is_ready = 1U;
-    }
-    ctx->video_config = video_config;
-    ctx->video_config.scale = VIDEO_OUT_SCALE_NEAREST;
-    return XST_SUCCESS;
-}
-
-XStatus PsHdmiVdma_ConfigureVideo(PsHdmiVdma *ctx,
-                                  u32 width,
-                                  u32 height,
-                                  VideoOutScaleMode scale_mode) {
-    VideoOutConfig config;
-    int status;
-
-    if ((ctx == 0) || (ctx->is_ready == 0U) ||
-        (ctx->bytes_per_pixel == 0U) || (ctx->frame_pitch_bytes == 0U) ||
-        (width == 0U) || (height == 0U) ||
-        (width > VIDEO_OUT_MAX_INPUT_WIDTH) ||
-        (height > VIDEO_OUT_MAX_INPUT_HEIGHT) ||
-        (width > (0xFFFFFFFFU / ctx->bytes_per_pixel)) ||
-        ((width * ctx->bytes_per_pixel) > ctx->frame_pitch_bytes) ||
-        (height > (ctx->frame_buffer_span_bytes / ctx->frame_pitch_bytes)) ||
-        (height > (0xFFFFFFFFU / ctx->frame_pitch_bytes))) {
-        return XST_FAILURE;
-    }
-
-    config = ctx->video_config;
-    config.source = VIDEO_OUT_SOURCE_VDMA;
-    config.format = VIDEO_OUT_PIX_XRGB8888;
-    config.width = (uint16_t)width;
-    config.height = (uint16_t)height;
-    config.stride_bytes = ctx->frame_pitch_bytes;
-    config.scale = scale_mode;
-    config.aspect = VIDEO_OUT_ASPECT_FIT;
-    config.enabled = 1U;
-    status = VideoOutXilinx_Configure(&ctx->video_out, &config,
-                                      ctx->bytes_per_pixel);
-    if (status != 0) {
-        xil_printf("[VIDEO] configure %ux%u scale=%u failed\r\n",
-                   (unsigned int)width, (unsigned int)height,
-                   (unsigned int)scale_mode);
-        return XST_FAILURE;
-    }
-
-    ctx->video_config = config;
-    ctx->width = width;
-    ctx->height = height;
-    ctx->line_stride_bytes = config.stride_bytes;
-    ctx->frame_size_bytes = config.stride_bytes * height;
-    xil_printf("[VIDEO] configure %ux%u scale=%u stride=%u pass\r\n",
-               (unsigned int)width, (unsigned int)height,
-               (unsigned int)scale_mode, (unsigned int)config.stride_bytes);
-    return XST_SUCCESS;
-}
-
-
-/* Native mode geometry changes are serialized with the VDMA owner lock. */
-XStatus PsHdmiVdma_ConfigureSourceGeometry(PsHdmiVdma *ctx,
-                                              u32 width,
-                                              u32 height) {
-    XAxiVdma_DmaSetup setup;
-    UINTPTR frame_addrs[VIDEO_OUT_XILINX_MAX_FRAMES];
-    u32 pitch_bytes;
-    u32 index;
-    u32 retry;
-    XStatus status;
-
-    if ((ctx == NULL) || (ctx->is_ready == 0U) ||
-        (ctx->bytes_per_pixel != PS_APP_HDMI_BPP) ||
-        (width == 0U) ||
-        (ctx->frame_count == 0U) ||
-        (ctx->frame_count > VIDEO_OUT_XILINX_MAX_FRAMES) ||
-        (ctx->frame_buffer_span_bytes < (PS_APP_HDMI_WIDTH * PS_APP_HDMI_BPP)) ||
-        (height > (ctx->frame_buffer_span_bytes / (width * PS_APP_HDMI_BPP))) ||
-        !(((width == 240U) && (height == 160U)) ||
-          ((width == 640U) && (height == 480U)) ||
-          ((width == 1280U) && (height == 720U)) ||
-          ((width == 1920U) && (height == 1080U)))) {
-        return XST_INVALID_PARAM;
-    }
-    if ((width == ctx->width) && (height == ctx->height)) {
-        return XST_SUCCESS;
-    }
-
-    pitch_bytes = width * PS_APP_HDMI_BPP;
-    for (index = 0U; index < ctx->frame_count; ++index) {
+    for (index = 0U; index < frame_count; ++index)
         frame_addrs[index] = ctx->frame_addrs[index];
-    }
-
-    XAxiVdma_DmaStop(&ctx->vdma, XAXIVDMA_READ);
-    for (retry = 0U; retry < 100000U; ++retry) {
-        if (XAxiVdma_IsBusy(&ctx->vdma, XAXIVDMA_READ) == 0U) {
-            break;
-        }
-    }
-    if (retry == 100000U) {
-        XAxiVdma_Reset(&ctx->vdma, XAXIVDMA_READ);
-        for (retry = 0U; retry < 100000U; ++retry) {
-            if (XAxiVdma_ResetNotDone(&ctx->vdma, XAXIVDMA_READ) == 0U) {
-                break;
-            }
-        }
-        if (retry == 100000U) {
-            return XST_FAILURE;
-        }
-    }
-
     memset(&setup, 0, sizeof(setup));
     setup.VertSizeInput = height;
     setup.HoriSizeInput = pitch_bytes;
     setup.Stride = pitch_bytes;
     setup.EnableCircularBuf = 1U;
-
     status = XAxiVdma_DmaConfig(&ctx->vdma, XAXIVDMA_READ, &setup);
-    if (status == XST_SUCCESS) {
+    if (status == XST_SUCCESS)
         status = XAxiVdma_DmaSetBufferAddr(&ctx->vdma, XAXIVDMA_READ, frame_addrs);
-    }
-    if (status != XST_SUCCESS) {
-        return status;
-    }
+    if (status != XST_SUCCESS) return status;
 
-    ctx->width = width;
-    ctx->height = height;
-    ctx->frame_pitch_bytes = pitch_bytes;
-    ctx->line_stride_bytes = pitch_bytes;
-    ctx->frame_size_bytes = pitch_bytes * height;
-    ctx->video_out.width = width;
-    ctx->video_out.height = height;
-    ctx->video_out.stride_bytes = pitch_bytes;
-    ctx->video_config.width = (uint16_t)width;
-    ctx->video_config.height = (uint16_t)height;
-    ctx->video_config.stride_bytes = pitch_bytes;
-
+    ctx->is_ready = 1U;
     status = PsHdmiVdma_FillAllFrames(ctx, 0x00000000U);
+    if (status == XST_SUCCESS) status = PsHdmiVdma_StartMm2s(ctx);
     if (status != XST_SUCCESS) {
+        (void)XAxiVdma_DmaStop(&ctx->vdma, XAXIVDMA_READ);
+        ctx->is_ready = 0U;
         return status;
     }
-    status = XAxiVdma_DmaStart(&ctx->vdma, XAXIVDMA_READ);
-    if (status == XST_SUCCESS) {
-        status = XAxiVdma_StartParking(&ctx->vdma, 0, XAXIVDMA_READ);
-    }
-    if (status != XST_SUCCESS) {
-        xil_printf("[VDMA] native mode reconfigure failed %ux%u status=%d\r\n",
-                   (unsigned int)width,
-                   (unsigned int)height,
-                   (int)status);
-    }
-    return status;
-}
-static XStatus PsHdmiVdma_CommitSourceProfile(PsHdmiVdma *ctx,
-                                               u8 mode_id,
-                                               u32 source_width,
-                                               u32 source_height,
-                                               u8 request_output_mode) {
-    VideoOutIo video_io;
-    PsAppVideoModeRegisterIo register_io;
-    PsAppVideoModeProfile profile;
-    int result;
-    int commit_result;
-    XStatus geometry_status;
-
-    if ((ctx == NULL) || (ctx->is_ready == 0U) ||
-        (ctx->frame_count == 0U) || (ctx->frame_addrs[0] == 0U) ||
-        (source_width > 0xFFFFU) || (source_height > 0xFFFFU)) {
-        return XST_FAILURE;
-    }
-    result = PsAppVideoMode_Compute(mode_id, (u16)source_width,
-                                    (u16)source_height, &profile);
-    if (result != PS_APP_VIDEO_MODE_OK) return XST_INVALID_PARAM;
-
-    geometry_status = PsHdmiVdma_ConfigureSourceGeometry(ctx, source_width,
-                                                         source_height);
-    if (geometry_status != XST_SUCCESS) return geometry_status;
-    if ((ctx->line_stride_bytes < (ctx->width * ctx->bytes_per_pixel)) ||
-        (ctx->frame_pitch_bytes != ctx->line_stride_bytes)) {
-        return XST_FAILURE;
-    }
-
-    video_io = VideoOutXilinx_GetIo(&ctx->video_out);
-    register_io.read_reg = video_io.read_reg;
-    register_io.write_reg = video_io.write_reg;
-    register_io.context = video_io.context;
-    if (request_output_mode != 0U) {
-        commit_result = PsAppVideoMode_Commit(&register_io, &profile,
-                                               (u16)ctx->width, (u16)ctx->height,
-                                               ctx->line_stride_bytes,
-                                               (u32)ctx->frame_addrs[0]);
-    } else {
-        commit_result = PsAppVideoMode_CommitScalerOnly(&register_io, &profile,
-                                                         (u16)ctx->width, (u16)ctx->height,
-                                                         ctx->line_stride_bytes,
-                                                         (u32)ctx->frame_addrs[0]);
-    }
-    if (commit_result == PS_APP_VIDEO_MODE_ERR_BUSY) return XST_DEVICE_BUSY;
-    if (commit_result != PS_APP_VIDEO_MODE_OK) return XST_FAILURE;
-
-    ctx->video_config.source = VIDEO_OUT_SOURCE_VDMA;
-    ctx->video_config.format = VIDEO_OUT_PIX_XRGB8888;
-    ctx->video_config.width = (uint16_t)ctx->width;
-    ctx->video_config.height = (uint16_t)ctx->height;
-    ctx->video_config.stride_bytes = ctx->line_stride_bytes;
-    ctx->video_config.scale = VIDEO_OUT_SCALE_NEAREST;
-    ctx->video_config.aspect = VIDEO_OUT_ASPECT_FIT;
-    ctx->video_config.enabled = 1U;
     return XST_SUCCESS;
 }
 
 XStatus PsHdmiVdma_ApplyOutputMode(PsHdmiVdma *ctx,
-                                  const PsAppVideoModeProfile *profile) {
+                                   const PsAppVideoModeProfile *profile,
+                                   const VideoEdidSelection *selection) {
+    VideoOutIo io;
     u32 source_width;
     u32 source_height;
+    u8 audio_enable;
     XStatus status;
 
-    if ((ctx == NULL) || (ctx->is_ready == 0U) || (profile == NULL) ||
-        (ctx->bytes_per_pixel != PS_APP_HDMI_BPP)) {
-        return XST_FAILURE;
-    }
+    if ((ctx == NULL) || (profile == NULL) || (selection == NULL) ||
+        (ctx->is_ready == 0U) || (selection->vic != profile->vic))
+        return XST_INVALID_PARAM;
+    source_width = profile->output_width;
+    source_height = profile->output_height;
     if (ctx->source_mode == PS_HDMI_VDMA_SOURCE_GAME) {
         source_width = PS_APP_GBA_FRAME_WIDTH;
         source_height = PS_APP_GBA_FRAME_HEIGHT;
-    } else {
-        source_width = profile->output_width;
-        source_height = profile->output_height;
     }
-    status = PsHdmiVdma_CommitSourceProfile(ctx, profile->mode_id,
-                                            source_width, source_height, 1U);
-    if (status == XST_SUCCESS) {
-        ctx->output_mode_id = profile->mode_id;
-        ctx->output_mode_valid = 1U;
+
+    status = PsHdmiVdma_StopMm2s(ctx);
+    if (status != XST_SUCCESS) return status;
+    status = PsHdmiVdma_SetScalerReset(ctx, 0U);
+    if (status == XST_SUCCESS) status = PsHdmiVdma_SetSubsetConverterReset(ctx, 0U);
+    if (status != XST_SUCCESS) return status;
+    status = PsHdmiVdma_ConfigureGeometryStopped(ctx, source_width, source_height);
+    if (status != XST_SUCCESS) return status;
+    status = PsHdmiVdma_SetVideoConfig(ctx, profile->mode_id, ctx->source_mode);
+    if (status != XST_SUCCESS) return status;
+
+    audio_enable = (u8)((ctx->audio_enabled != 0U) &&
+                        (selection->link_protocol == VIDEO_EDID_LINK_HDMI) &&
+                        (ctx->build_capabilities.hdmi_audio_enabled != 0U) &&
+                        (selection->lpcm_channels_by_rate_size[2][2] >= 2U));
+    io = VideoOutXilinx_GetIo(&ctx->video_out);
+    if (VideoOut_ConfigureMode(&io, selection, &ctx->build_capabilities,
+            (u16)profile->output_width, (u16)profile->output_height,
+            VIDEO_OUT_COLOR_RGB, audio_enable, ctx->audio_muted, 1U) != 0)
+        return XST_FAILURE;
+
+    status = PsHdmiVdma_SetSubsetConverterReset(ctx, 1U);
+    if (status != XST_SUCCESS) goto commit_fail;
+    if (ctx->source_mode == PS_HDMI_VDMA_SOURCE_GAME) {
+        status = PsHdmiVdma_SetScalerReset(ctx, 1U);
+        if (status != XST_SUCCESS) goto commit_fail;
     }
+    status = PsHdmiVdma_StartMm2s(ctx);
+    if (status != XST_SUCCESS) goto commit_fail;
+
+    ctx->selected_mode = *selection;
+    ctx->selection_valid = 1U;
+    ctx->output_mode_id = profile->mode_id;
+    ctx->output_mode_valid = 1U;
+    ctx->stream_enabled = 1U;
+    return XST_SUCCESS;
+
+commit_fail:
+    /* The EVIP enable/commit was already written. Keep the stream quiet and
+     * clear that request if either reset release or MM2S restart fails. */
+    (void)PsHdmiVdma_StopMm2s(ctx);
+    (void)PsHdmiVdma_SetSubsetConverterReset(ctx, 0U);
+    (void)PsHdmiVdma_SetScalerReset(ctx, 0U);
+    (void)VideoOut_Disconnect(&io);
+    ctx->stream_enabled = 0U;
     return status;
 }
 
 XStatus PsHdmiVdma_SetSourceMode(PsHdmiVdma *ctx, u8 source_mode) {
+    PsAppVideoModeProfile profile;
     u32 source_width;
     u32 source_height;
+    XStatus status;
 
     if ((ctx == NULL) || (ctx->is_ready == 0U) ||
-        (ctx->bytes_per_pixel != PS_APP_HDMI_BPP) ||
-        (source_mode > PS_HDMI_VDMA_SOURCE_GAME)) {
+        (source_mode > PS_HDMI_VDMA_SOURCE_GAME) ||
+        (ctx->output_mode_valid == 0U))
         return XST_INVALID_PARAM;
-    }
-    if ((ctx->source_mode == source_mode) && (ctx->width != 0U) &&
-        (ctx->height != 0U)) {
-        return XST_SUCCESS;
-    }
-    if (ctx->output_mode_valid == 0U) return XST_FAILURE;
+    if (ctx->source_mode == source_mode) return XST_SUCCESS;
+    if (PsAppVideoMode_ComputeNative(ctx->output_mode_id, &profile) !=
+        PS_APP_VIDEO_MODE_OK)
+        return XST_FAILURE;
 
+    source_width = profile.output_width;
+    source_height = profile.output_height;
     if (source_mode == PS_HDMI_VDMA_SOURCE_GAME) {
         source_width = PS_APP_GBA_FRAME_WIDTH;
         source_height = PS_APP_GBA_FRAME_HEIGHT;
-    } else {
-        source_width = PS_APP_VIDEO_MODE_VGA_INPUT_WIDTH;
-        source_height = PS_APP_VIDEO_MODE_VGA_INPUT_HEIGHT;
-        switch (ctx->output_mode_id) {
-          case PS_APP_VIDEO_MODE_720P60:
-            source_width = 1280U; source_height = 720U; break;
-          case PS_APP_VIDEO_MODE_1080P30:
-          case PS_APP_VIDEO_MODE_1080P60:
-            source_width = 1920U; source_height = 1080U; break;
-          default:
-            break;
-        }
+        if (PsAppVideoMode_Compute(ctx->output_mode_id,
+                (u16)source_width, (u16)source_height, &profile) !=
+            PS_APP_VIDEO_MODE_OK)
+            return XST_FAILURE;
     }
-    if (PsHdmiVdma_CommitSourceProfile(ctx, ctx->output_mode_id,
-                                       source_width, source_height, 0U) != XST_SUCCESS) {
-        return XST_FAILURE;
+
+    status = PsHdmiVdma_StopMm2s(ctx);
+    if (status == XST_SUCCESS) status = PsHdmiVdma_SetScalerReset(ctx, 0U);
+    if (status == XST_SUCCESS) status = PsHdmiVdma_SetSubsetConverterReset(ctx, 0U);
+    if (status == XST_SUCCESS)
+        status = PsHdmiVdma_ConfigureGeometryStopped(ctx, source_width, source_height);
+    if (status == XST_SUCCESS)
+        status = PsHdmiVdma_SetVideoConfig(ctx, ctx->output_mode_id, source_mode);
+    if (status == XST_SUCCESS)
+        status = PsHdmiVdma_SetSubsetConverterReset(ctx, 1U);
+    if ((status == XST_SUCCESS) && (source_mode == PS_HDMI_VDMA_SOURCE_GAME))
+        status = PsHdmiVdma_SetScalerReset(ctx, 1U);
+    if (status == XST_SUCCESS) status = PsHdmiVdma_StartMm2s(ctx);
+    if (status == XST_SUCCESS) ctx->source_mode = source_mode;
+    else {
+        (void)PsHdmiVdma_StopMm2s(ctx);
+        (void)PsHdmiVdma_SetSubsetConverterReset(ctx, 0U);
+        (void)PsHdmiVdma_SetScalerReset(ctx, 0U);
     }
-    ctx->source_mode = source_mode;
-    return XST_SUCCESS;
+    return status;
 }
 
 XStatus PsHdmiVdma_ReadOutputModeStatus(PsHdmiVdma *ctx,
                                         PsAppVideoModeStatus *status) {
     VideoOutIo video_io;
-    PsAppVideoModeRegisterIo register_io;
+    VideoOutStatus hardware_status;
 
     if ((ctx == NULL) || (ctx->is_ready == 0U) || (status == NULL)) {
         return XST_FAILURE;
     }
     video_io = VideoOutXilinx_GetIo(&ctx->video_out);
-    register_io.read_reg = video_io.read_reg;
-    register_io.write_reg = video_io.write_reg;
-    register_io.context = video_io.context;
-    return (PsAppVideoMode_ReadStatus(&register_io, status) == PS_APP_VIDEO_MODE_OK) ?
-           XST_SUCCESS : XST_FAILURE;
+    if (VideoOut_GetStatus(&video_io, &hardware_status) != 0) return XST_FAILURE;
+    status->active_mode = hardware_status.active_mode;
+    status->busy = hardware_status.mode_busy;
+    status->error = hardware_status.mode_error;
+    return XST_SUCCESS;
+}
+
+XStatus PsHdmiVdma_GetBuildCapabilities(PsHdmiVdma *ctx,
+                                        VideoOutBuildCapabilities *capabilities) {
+    if ((ctx == NULL) || (ctx->is_ready == 0U) || (capabilities == NULL))
+        return XST_INVALID_PARAM;
+    *capabilities = ctx->build_capabilities;
+    return XST_SUCCESS;
+}
+
+XStatus PsHdmiVdma_Disconnect(PsHdmiVdma *ctx) {
+    VideoOutIo io;
+    if ((ctx == NULL) || (ctx->is_ready == 0U)) return XST_FAILURE;
+    io = VideoOutXilinx_GetIo(&ctx->video_out);
+    if (VideoOut_Disconnect(&io) != 0) return XST_FAILURE;
+    ctx->stream_enabled = 0U;
+    return XST_SUCCESS;
+}
+
+XStatus PsHdmiVdma_ForceDviSafe(PsHdmiVdma *ctx) {
+    VideoOutIo io;
+    if ((ctx == NULL) || (ctx->is_ready == 0U)) return XST_FAILURE;
+    io = VideoOutXilinx_GetIo(&ctx->video_out);
+    return (VideoOut_ForceDviSafe(&io) == 0) ? XST_SUCCESS : XST_FAILURE;
 }
 
 XStatus PsHdmiVdma_Park(PsHdmiVdma *ctx, u32 frame_idx) {
@@ -542,24 +509,58 @@ XStatus PsHdmiVdma_Park(PsHdmiVdma *ctx, u32 frame_idx) {
 }
 
 XStatus PsHdmiVdma_SetHdmiAudioEnabled(PsHdmiVdma *ctx, u8 enabled) {
+    VideoOutIo io;
+    PsAppVideoModeProfile profile;
     if ((ctx == 0) || (ctx->is_ready == 0U) || (enabled > 1U)) {
         return XST_FAILURE;
     }
-    return (XStatus)VideoOutXilinx_SetHdmiAudioEnabled(&ctx->video_out, enabled);
+    if ((enabled != 0U) && (ctx->build_capabilities.hdmi_audio_enabled == 0U))
+        return XST_FAILURE;
+    if ((ctx->output_mode_valid == 0U) || (ctx->selection_valid == 0U)) {
+        ctx->audio_enabled = enabled;
+        return XST_SUCCESS;
+    }
+    if ((enabled != 0U) &&
+        (ctx->selected_mode.link_protocol != VIDEO_EDID_LINK_HDMI ||
+         ctx->selected_mode.lpcm_channels_by_rate_size[2][2] < 2U)) {
+        if (ctx->stream_enabled == 0U) {
+            /* Preserve a pre-EDID HDMI-audio preference for the next Sink mode commit. */
+            ctx->audio_enabled = enabled;
+            return XST_SUCCESS;
+        }
+        return XST_FAILURE;
+    }
+    if (PsAppVideoMode_ComputeNative(ctx->output_mode_id, &profile) !=
+        PS_APP_VIDEO_MODE_OK) return XST_FAILURE;
+    io = VideoOutXilinx_GetIo(&ctx->video_out);
+    if (VideoOut_ConfigureMode(&io, &ctx->selected_mode,
+            &ctx->build_capabilities, profile.output_width, profile.output_height,
+            VIDEO_OUT_COLOR_RGB, enabled, ctx->audio_muted,
+            ctx->stream_enabled) != 0)
+        return XST_FAILURE;
+    ctx->audio_enabled = enabled;
+    return XST_SUCCESS;
 }
 
 XStatus PsHdmiVdma_SetAudioMute(PsHdmiVdma *ctx, u8 mute) {
+    VideoOutIo io;
     if ((ctx == 0) || (ctx->is_ready == 0U) || (mute > 1U)) {
         return XST_FAILURE;
     }
-    return (XStatus)VideoOutXilinx_SetAudioMute(&ctx->video_out, mute);
+    io = VideoOutXilinx_GetIo(&ctx->video_out);
+    if (VideoOut_SetAudioMute(&io, mute) != 0) return XST_FAILURE;
+    ctx->audio_muted = mute;
+    return XST_SUCCESS;
 }
 
 XStatus PsHdmiVdma_SetAudioGainQ15(PsHdmiVdma *ctx, u16 gain_q15) {
+    VideoOutIo io;
     if ((ctx == 0) || (ctx->is_ready == 0U) || (gain_q15 > 32768U)) {
         return XST_FAILURE;
     }
-    return (XStatus)VideoOutXilinx_SetAudioGainQ15(&ctx->video_out, gain_q15);
+    io = VideoOutXilinx_GetIo(&ctx->video_out);
+    return (VideoOut_SetAudioGainQ15(&io, gain_q15) == 0) ?
+           XST_SUCCESS : XST_FAILURE;
 }
 
 XStatus PsHdmiVdma_EnableCircular(PsHdmiVdma *ctx) {

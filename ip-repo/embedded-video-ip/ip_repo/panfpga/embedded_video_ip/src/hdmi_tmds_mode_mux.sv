@@ -1,11 +1,13 @@
 `timescale 1ns/1ps
 // 把HDMI前导、保护带和数据岛符号插入TMDS 视频编码输出。
 module hdmi_tmds_mode_mux #(
-  parameter integer ENCODER_LATENCY = 3
+  parameter integer ENCODER_LATENCY = 3,
+  parameter bit USE_DIRECT_PAYLOAD_ACTIVE = 1'b0
 ) (
   input  logic        pixel_clk,
   input  logic        aresetn,
   input  logic [2:0]  symbol_mode,
+  input  logic        symbol_payload_active,
   input  logic        hsync,
   input  logic        vsync,
   input  logic [8:0]  packet_data,
@@ -35,11 +37,18 @@ module hdmi_tmds_mode_mux #(
   logic [ENCODER_LATENCY-1:0] vsync_pipe;
   logic [ENCODER_LATENCY-1:0] payload_first_pipe;
   logic payload_active;
+  logic payload_active_input;
   logic [9:0] channel0_terc_symbol;
   logic [9:0] channel1_terc_symbol;
   logic [9:0] channel2_terc_symbol;
   logic [3:0] channel0_terc_nibble;
   integer stage;
+
+  always_comb begin
+    payload_active_input = USE_DIRECT_PAYLOAD_ACTIVE ?
+                           symbol_payload_active :
+                           (symbol_mode == MODE_DATA_PAYLOAD);
+  end
 
   always_ff @(posedge pixel_clk or negedge aresetn) begin
     if (!aresetn) begin
@@ -56,8 +65,8 @@ module hdmi_tmds_mode_mux #(
       packet_pipe[0] <= packet_data;
       hsync_pipe[0] <= hsync;
       vsync_pipe[0] <= vsync;
-      payload_first_pipe[0] <= (symbol_mode == MODE_DATA_PAYLOAD) && !payload_active;
-      payload_active <= (symbol_mode == MODE_DATA_PAYLOAD);
+      payload_first_pipe[0] <= payload_active_input && !payload_active;
+      payload_active <= payload_active_input;
       for (stage = 1; stage < ENCODER_LATENCY; stage = stage + 1) begin
         mode_pipe[stage] <= mode_pipe[stage-1];
         packet_pipe[stage] <= packet_pipe[stage-1];

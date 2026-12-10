@@ -858,6 +858,10 @@ VideoEdidStatus VideoEdid_SelectMode(const VideoEdidSinkCaps *sink,
         return VIDEO_EDID_STATUS_NO_COMMON_MODE;
     selection->link_protocol = use_hdmi != 0U ?
                                VIDEO_EDID_LINK_HDMI : VIDEO_EDID_LINK_DVI;
+    selection->rgb_supported = 1U;
+    selection->ycbcr444_supported =
+        (uint8_t)((selection->link_protocol == VIDEO_EDID_LINK_HDMI) &&
+                  (sink->ycbcr444_supported != 0U));
 
     max_tmds_khz = sink->max_tmds_clock_mhz == 0U ?
                    EDID_DVI_BASELINE_KHZ :

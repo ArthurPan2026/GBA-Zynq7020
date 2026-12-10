@@ -1,58 +1,38 @@
 {
   "schema": "xilinx.com:schema:json_instance:1.0",
   "ip_inst": {
-    "xci_name": "zynq_gba_system_hdmi_video_pipeline_0",
+    "xci_name": "zynq_gba_system_hdmi_video_pipeline_2",
     "cell_name": "hdmi_video_pipeline",
-    "component_reference": "panfpga.org:video:embedded_video_ip:1.0",
-    "ip_revision": "33",
-    "gen_directory": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0",
+    "component_reference": "panfpga.org:video:embedded_video_ip:2.0",
+    "ip_revision": "4",
+    "gen_directory": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2",
     "parameters": {
       "component_parameters": {
-        "MAX_INPUT_WIDTH": [ { "value": "1920", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "MAX_INPUT_HEIGHT": [ { "value": "1080", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "BRAM_ADDR_WIDTH": [ { "value": "18", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "MAX_INPUT_WIDTH": [ { "value": "1920", "resolve_type": "user", "format": "long", "enabled": false, "usage": "all" } ],
+        "MAX_INPUT_HEIGHT": [ { "value": "1080", "resolve_type": "user", "format": "long", "enabled": false, "usage": "all" } ],
         "AXI_ADDR_WIDTH": [ { "value": "6", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "ENABLE_BRAM_SOURCE": [ { "value": "0", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "ENABLE_HLS_SOURCE": [ { "value": "0", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "ENABLE_VDMA_SOURCE": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "SOURCE_SELECT_MODE": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "FIXED_SOURCE": [ { "value": "2", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "FORMAT_SELECT_MODE": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "FIXED_FORMAT": [ { "value": "2", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "MAX_SCALER_INPUT_WIDTH": [ { "value": "240", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "MAX_SCALER_INPUT_HEIGHT": [ { "value": "160", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "ENABLE_SCALER": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "LINE_BUFFER_IMPLEMENTATION": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "ENABLE_720P60": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "ENABLE_1080P30": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "ENABLE_1080P60": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "DVI_ONLY": [ { "value": "0", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "ENABLE_HDMI_AUDIO": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "AUDIO_SAMPLE_RATE_HZ": [ { "value": "48000", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "OUTPUT_COLOR_MODE": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "COLORIMETRY": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "YCC_RANGE": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "OUTPUT_COLOR_DEPTH": [ { "value": "8", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "Component_Name": [ { "value": "zynq_gba_system_hdmi_video_pipeline_0", "resolve_type": "user", "usage": "all" } ]
+        "AUDIO_SAMPLE_RATE_HZ": [ { "value": "48000", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "COLORIMETRY": [ { "value": "0", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "YCC_RANGE": [ { "value": "0", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "Component_Name": [ { "value": "zynq_gba_system_hdmi_video_pipeline_2", "resolve_type": "user", "usage": "all" } ]
       },
       "model_parameters": {
         "MAX_INPUT_WIDTH": [ { "value": "1920", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "MAX_INPUT_HEIGHT": [ { "value": "1080", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "BRAM_ADDR_WIDTH": [ { "value": "18", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "AXI_ADDR_WIDTH": [ { "value": "6", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "ENABLE_BRAM_SOURCE": [ { "value": "0", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "ENABLE_HLS_SOURCE": [ { "value": "0", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "ENABLE_VDMA_SOURCE": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "SOURCE_SELECT_MODE": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "FIXED_SOURCE": [ { "value": "2", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "FORMAT_SELECT_MODE": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "FIXED_FORMAT": [ { "value": "2", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "MAX_SCALER_INPUT_WIDTH": [ { "value": "240", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "MAX_SCALER_INPUT_HEIGHT": [ { "value": "160", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "ENABLE_SCALER": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "LINE_BUFFER_IMPLEMENTATION": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "ENABLE_720P60": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "ENABLE_1080P30": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "ENABLE_1080P60": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "DVI_ONLY": [ { "value": "0", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "ENABLE_HDMI_AUDIO": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "AUDIO_SAMPLE_RATE_HZ": [ { "value": "48000", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "OUTPUT_COLOR_MODE": [ { "value": "0", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "COLORIMETRY": [ { "value": "0", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "YCC_RANGE": [ { "value": "0", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "OUTPUT_COLOR_DEPTH": [ { "value": "8", "resolve_type": "generated", "format": "long", "usage": "all" } ]
+        "YCC_RANGE": [ { "value": "0", "resolve_type": "generated", "format": "long", "usage": "all" } ]
       },
       "project_parameters": {
         "ARCHITECTURE": [ { "value": "zynq", "resolve_type": "generated", "usage": "all" } ],
@@ -69,9 +49,9 @@
       },
       "runtime_parameters": {
         "IPCONTEXT": [ { "value": "IP_Integrator" } ],
-        "IPREVISION": [ { "value": "33" } ],
+        "IPREVISION": [ { "value": "4" } ],
         "MANAGED": [ { "value": "TRUE" } ],
-        "OUTPUTDIR": [ { "value": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0" } ],
+        "OUTPUTDIR": [ { "value": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
         "SHAREDDIR": [ { "value": "../../ipshared" } ],
         "SWVERSION": [ { "value": "2025.2.1" } ],
@@ -83,21 +63,11 @@
         "aclk": [ { "direction": "in" } ],
         "aresetn": [ { "direction": "in" } ],
         "hdmi_ref_clk": [ { "direction": "in" } ],
-        "s_axis_hls_tdata": [ { "direction": "in", "size_left": "31", "size_right": "0", "driver_value": "0" } ],
-        "s_axis_hls_tvalid": [ { "direction": "in" } ],
-        "s_axis_hls_tready": [ { "direction": "out" } ],
-        "s_axis_hls_tuser": [ { "direction": "in", "driver_value": "0" } ],
-        "s_axis_hls_tlast": [ { "direction": "in", "driver_value": "0" } ],
-        "s_axis_vdma_tdata": [ { "direction": "in", "size_left": "31", "size_right": "0", "driver_value": "0" } ],
-        "s_axis_vdma_tvalid": [ { "direction": "in" } ],
-        "s_axis_vdma_tready": [ { "direction": "out" } ],
-        "s_axis_vdma_tuser": [ { "direction": "in", "driver_value": "0" } ],
-        "s_axis_vdma_tlast": [ { "direction": "in", "driver_value": "0" } ],
-        "bram_en": [ { "direction": "out" } ],
-        "bram_addr": [ { "direction": "out", "size_left": "17", "size_right": "0" } ],
-        "bram_dout": [ { "direction": "in", "size_left": "31", "size_right": "0" } ],
-        "bram_busy": [ { "direction": "out" } ],
-        "bram_frame_done": [ { "direction": "out" } ],
+        "s_axis_video_tdata": [ { "direction": "in", "size_left": "23", "size_right": "0", "driver_value": "0" } ],
+        "s_axis_video_tvalid": [ { "direction": "in" } ],
+        "s_axis_video_tready": [ { "direction": "out" } ],
+        "s_axis_video_tuser": [ { "direction": "in", "driver_value": "0" } ],
+        "s_axis_video_tlast": [ { "direction": "in", "driver_value": "0" } ],
         "audio_pcm_clk": [ { "direction": "in" } ],
         "s_axis_audio_pcm_tdata": [ { "direction": "in", "size_left": "47", "size_right": "0", "driver_value": "0" } ],
         "s_axis_audio_pcm_tvalid": [ { "direction": "in" } ],
@@ -141,15 +111,15 @@
           "abstraction_type": "xilinx.com:interface:axis_rtl:1.0",
           "mode": "slave",
           "parameters": {
-            "TDATA_NUM_BYTES": [ { "value": "6", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TDATA_NUM_BYTES": [ { "value": "6", "value_src": "auto", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "TDEST_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "TID_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "TUSER_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "HAS_TREADY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "HAS_TREADY": [ { "value": "1", "value_src": "auto", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "HAS_TSTRB": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "HAS_TKEEP": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "HAS_TLAST": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "FREQ_HZ": [ { "value": "100000000", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "FREQ_HZ": [ { "value": "100000000", "value_src": "constant_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
             "CLK_DOMAIN": [ { "value": "zynq_gba_system_gba_pl_top_0_0_audio_pcm_clk", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
             "LAYERED_METADATA": [ { "value": "undef", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -161,12 +131,12 @@
             "TREADY": [ { "physical_name": "s_axis_audio_pcm_tready" } ]
           }
         },
-        "s_axis_hls": {
+        "s_axis_video": {
           "vlnv": "xilinx.com:interface:axis:1.0",
           "abstraction_type": "xilinx.com:interface:axis_rtl:1.0",
           "mode": "slave",
           "parameters": {
-            "TDATA_NUM_BYTES": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "TDATA_NUM_BYTES": [ { "value": "3", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "TDEST_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "TID_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "TUSER_WIDTH": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
@@ -174,45 +144,18 @@
             "HAS_TSTRB": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "HAS_TKEEP": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "HAS_TLAST": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "FREQ_HZ": [ { "value": "150000000", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "FREQ_HZ": [ { "value": "150000000", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
             "CLK_DOMAIN": [ { "value": "zynq_gba_system_ps_core_0_FCLK_CLK2", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
             "LAYERED_METADATA": [ { "value": "undef", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
             "INSERT_VIP": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "simulation.rtl", "is_ips_inferred": true, "is_static_object": false } ]
           },
           "port_maps": {
-            "TDATA": [ { "physical_name": "s_axis_hls_tdata" } ],
-            "TLAST": [ { "physical_name": "s_axis_hls_tlast" } ],
-            "TUSER": [ { "physical_name": "s_axis_hls_tuser" } ],
-            "TVALID": [ { "physical_name": "s_axis_hls_tvalid" } ],
-            "TREADY": [ { "physical_name": "s_axis_hls_tready" } ]
-          }
-        },
-        "s_axis_vdma": {
-          "vlnv": "xilinx.com:interface:axis:1.0",
-          "abstraction_type": "xilinx.com:interface:axis_rtl:1.0",
-          "mode": "slave",
-          "parameters": {
-            "TDATA_NUM_BYTES": [ { "value": "4", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "TDEST_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "TID_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "TUSER_WIDTH": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "HAS_TREADY": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "HAS_TSTRB": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "HAS_TKEEP": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "HAS_TLAST": [ { "value": "1", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "FREQ_HZ": [ { "value": "150000000", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
-            "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
-            "CLK_DOMAIN": [ { "value": "zynq_gba_system_ps_core_0_FCLK_CLK2", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "LAYERED_METADATA": [ { "value": "undef", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "INSERT_VIP": [ { "value": "0", "resolve_type": "user", "format": "long", "usage": "simulation.rtl", "is_ips_inferred": true, "is_static_object": false } ]
-          },
-          "port_maps": {
-            "TDATA": [ { "physical_name": "s_axis_vdma_tdata" } ],
-            "TLAST": [ { "physical_name": "s_axis_vdma_tlast" } ],
-            "TUSER": [ { "physical_name": "s_axis_vdma_tuser" } ],
-            "TVALID": [ { "physical_name": "s_axis_vdma_tvalid" } ],
-            "TREADY": [ { "physical_name": "s_axis_vdma_tready" } ]
+            "TDATA": [ { "physical_name": "s_axis_video_tdata" } ],
+            "TLAST": [ { "physical_name": "s_axis_video_tlast" } ],
+            "TUSER": [ { "physical_name": "s_axis_video_tuser" } ],
+            "TVALID": [ { "physical_name": "s_axis_video_tvalid" } ],
+            "TREADY": [ { "physical_name": "s_axis_video_tready" } ]
           }
         },
         "s_axi": {
@@ -223,7 +166,7 @@
           "parameters": {
             "DATA_WIDTH": [ { "value": "32", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "PROTOCOL": [ { "value": "AXI4LITE", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
-            "FREQ_HZ": [ { "value": "150000000", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
+            "FREQ_HZ": [ { "value": "150000000", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "ID_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "ADDR_WIDTH": [ { "value": "6", "value_src": "auto", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "AWUSER_WIDTH": [ { "value": "0", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
@@ -290,8 +233,8 @@
           "abstraction_type": "xilinx.com:signal:clock_rtl:1.0",
           "mode": "slave",
           "parameters": {
-            "ASSOCIATED_BUSIF": [ { "value": "S_AXI:S_AXIS_HLS:S_AXIS_VDMA", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
-            "FREQ_HZ": [ { "value": "150000000", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+            "ASSOCIATED_BUSIF": [ { "value": "S_AXI:S_AXIS_VIDEO", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
+            "FREQ_HZ": [ { "value": "150000000", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "user", "format": "long", "usage": "all" } ],
             "ASSOCIATED_RESET": [ { "value": "aresetn", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "FREQ_TOLERANCE_HZ": [ { "value": "0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
@@ -308,7 +251,7 @@
           "abstraction_type": "xilinx.com:signal:clock_rtl:1.0",
           "mode": "slave",
           "parameters": {
-            "FREQ_HZ": [ { "value": "100000000", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+            "FREQ_HZ": [ { "value": "100000000", "value_src": "constant_prop", "value_permission": "bd_and_user", "resolve_type": "user", "format": "long", "usage": "all" } ],
             "ASSOCIATED_BUSIF": [ { "value": "S_AXIS_AUDIO_PCM", "value_src": "constant", "value_permission": "bd_and_user", "usage": "all" } ],
             "FREQ_TOLERANCE_HZ": [ { "value": "0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
@@ -326,7 +269,7 @@
           "abstraction_type": "xilinx.com:signal:clock_rtl:1.0",
           "mode": "slave",
           "parameters": {
-            "FREQ_HZ": [ { "value": "50000000", "value_src": "constant", "value_permission": "bd_and_user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+            "FREQ_HZ": [ { "value": "50000000", "value_src": "user_prop", "value_permission": "bd_and_user", "resolve_type": "user", "format": "long", "usage": "all" } ],
             "FREQ_TOLERANCE_HZ": [ { "value": "0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "long", "is_ips_inferred": true, "is_static_object": false } ],
             "PHASE": [ { "value": "0.0", "value_permission": "bd_and_user", "resolve_type": "generated", "format": "float", "is_ips_inferred": true, "is_static_object": false } ],
             "CLK_DOMAIN": [ { "value": "zynq_gba_system_ps_core_0_FCLK_CLK0", "value_src": "default_prop", "value_permission": "bd_and_user", "resolve_type": "generated", "is_ips_inferred": true, "is_static_object": false } ],
@@ -355,5 +298,5 @@
       }
     }
   },
-  "checksum": "adb27311"
+  "checksum": "6e4be032"
 }

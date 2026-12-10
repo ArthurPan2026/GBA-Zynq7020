@@ -18,7 +18,8 @@ module embedded_video_ip_7series_tx #(
       (AUDIO_SAMPLE_RATE_HZ == 44_100) ? 6_272 :
       (AUDIO_SAMPLE_RATE_HZ == 96_000) ? 12_288 :
       (AUDIO_SAMPLE_RATE_HZ == 192_000) ? 24_576 : 6_144,
-  parameter integer OUTPUT_COLOR_MODE = 0, // 0=RGB, 1=YCbCr 4:4:4
+  parameter integer OUTPUT_COLOR_MODE = 0, // Static color mode unless DYNAMIC_COLOR_MODE is set.
+  parameter bit DYNAMIC_COLOR_MODE = 1'b0,
   parameter integer COLORIMETRY = 0,       // YCbCr: 0=BT.601, 1=BT.709
   parameter integer YCC_RANGE = 0,         // YCbCr: 0=limited, 1=full
   parameter integer OUTPUT_COLOR_DEPTH = 8 // Current TMDS clock profile supports 8 bpc only
@@ -29,6 +30,7 @@ module embedded_video_ip_7series_tx #(
   input  logic        audio_pcm_clk,
   input  logic        aresetn,
   input  logic        hdmi_mode_request,
+  input  logic        output_color_ycbcr,
   input  logic [23:0] video_rgb,
   input  logic        video_de,
   input  logic        hsync,
@@ -60,6 +62,7 @@ module embedded_video_ip_7series_tx #(
   logic hsync_pipe [0:VIDEO_LOOKAHEAD_CYCLES];
   logic vsync_pipe [0:VIDEO_LOOKAHEAD_CYCLES];
   logic [2:0] symbol_mode;
+  logic symbol_payload_active;
   logic hdmi_mode_active;
   logic packet_start;
   logic line_prepare, packet_cancel;
@@ -82,6 +85,8 @@ module embedded_video_ip_7series_tx #(
   logic [9:0] video_lane0, video_lane1, video_lane2;
   logic [9:0] tmds_lane0, tmds_lane1, tmds_lane2;
   logic [23:0] encoder_pixel_rbg;
+  logic [23:0] encoder_rgb_pixel_rbg, encoder_ycbcr_pixel_rbg;
+  (* ASYNC_REG = "TRUE" *) logic output_color_meta, output_color_sync;
   logic underflow_pixel, overflow_audio;
   integer pipe_index;
 
@@ -98,6 +103,15 @@ module embedded_video_ip_7series_tx #(
       tmds_release_pipe <= 3'b000;
     else
       tmds_release_pipe <= {tmds_release_pipe[1:0],1'b1};
+  end
+  always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+    if (!pixel_aresetn) begin
+      output_color_meta <= 1'b0;
+      output_color_sync <= 1'b0;
+    end else begin
+      output_color_meta <= output_color_ycbcr;
+      output_color_sync <= output_color_meta;
+    end
   end
   assign tmds_serializer_aresetn = pixel_aresetn && tmds_release_pipe[2];
 
@@ -187,7 +201,23 @@ module embedded_video_ip_7series_tx #(
     end
   endgenerate
   generate
-    if ((OUTPUT_COLOR_DEPTH == 8) && (OUTPUT_COLOR_MODE == 0)) begin : g_rgb_8bit
+    if (DYNAMIC_COLOR_MODE && (OUTPUT_COLOR_DEPTH == 8)) begin : g_runtime_color_mode
+      hdmi_rgb_quantization_pipeline #(.LATENCY(VIDEO_LOOKAHEAD_CYCLES)) u_rgb_pipeline (
+        .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
+        .video_vic(active_video_vic), .rgb_full_rbg(video_rgb),
+        .rgb_default_rbg(encoder_rgb_pixel_rbg)
+      );
+      hdmi_rgb_to_ycbcr444_pipeline #(
+        .COLORIMETRY(COLORIMETRY), .YCC_RANGE(YCC_RANGE),
+        .LATENCY(VIDEO_LOOKAHEAD_CYCLES)
+      ) u_ycbcr_pipeline (
+        .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
+        .rgb_rbg(video_rgb), .ycbcr_rbg(encoder_ycbcr_pixel_rbg)
+      );
+      always_comb
+        encoder_pixel_rbg = output_color_sync ? encoder_ycbcr_pixel_rbg :
+                                                encoder_rgb_pixel_rbg;
+    end else if ((OUTPUT_COLOR_DEPTH == 8) && (OUTPUT_COLOR_MODE == 0)) begin : g_rgb_8bit
       hdmi_rgb_quantization_pipeline #(.LATENCY(VIDEO_LOOKAHEAD_CYCLES)) u_color_pipeline (
         .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
         .video_vic(active_video_vic), .rgb_full_rbg(video_rgb),
@@ -238,12 +268,14 @@ module embedded_video_ip_7series_tx #(
     .USE_VIDEO_PROFILE_CLOCKS(USE_RUNTIME_VIDEO_PROFILE != 0),
     .VGA_PROFILE_CLOCK_HZ(VGA_PROFILE_CLOCK_HZ),
     .HD_PROFILE_CLOCK_HZ(HD_PROFILE_CLOCK_HZ),
+    .DYNAMIC_AVI_COLOR_MODE(DYNAMIC_COLOR_MODE),
     .AVI_COLOR_MODE(OUTPUT_COLOR_MODE),
     .AVI_COLORIMETRY(COLORIMETRY),
     .AVI_YCC_RANGE(YCC_RANGE)
   ) u_audio_packet_source (
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk),
     .pixel_clock_hz(active_pixel_clock_hz), .h_total(active_h_total), .video_vic(active_video_vic),
+    .output_color_ycbcr(output_color_sync),
     .pixel_aresetn(pixel_aresetn), .audio_pcm_aresetn(audio_pcm_aresetn),
     .hdmi_mode_active(hdmi_mode_active), .vsync(vsync_pipe[VIDEO_LOOKAHEAD_CYCLES]),
     .line_prepare(line_prepare),
@@ -292,7 +324,8 @@ module embedded_video_ip_7series_tx #(
     .line_prepare(line_prepare),
     .packet_prepare_second_window(packet_prepare_second_window),
     .packet_island_committed(packet_island_committed),
-    .symbol_mode(symbol_mode), .packet_start(packet_start)
+    .symbol_mode(symbol_mode), .symbol_payload_active(symbol_payload_active),
+    .packet_start(packet_start)
   );
 
   // Audio disable may cancel a not-yet-started audio packet. Preserve an AVI
@@ -313,8 +346,9 @@ module embedded_video_ip_7series_tx #(
     .lane2_red_symbol(video_lane2)
   );
 
-  hdmi_tmds_mode_mux #(.ENCODER_LATENCY(3)) u_hdmi_mode_mux (
+  hdmi_tmds_mode_mux #(.ENCODER_LATENCY(3), .USE_DIRECT_PAYLOAD_ACTIVE(1'b1)) u_hdmi_mode_mux (
     .pixel_clk(pixel_clk), .aresetn(pixel_aresetn), .symbol_mode(symbol_mode),
+    .symbol_payload_active(symbol_payload_active),
     .hsync(hsync_pipe[VIDEO_LOOKAHEAD_CYCLES]),
     .vsync(vsync_pipe[VIDEO_LOOKAHEAD_CYCLES]), .packet_data(packet_data),
     .video_lane0(video_lane0), .video_lane1(video_lane1), .video_lane2(video_lane2),

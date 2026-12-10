@@ -140,6 +140,8 @@ typedef struct {
     uint16_t profile_index;
     uint8_t vic;
     VideoEdidLinkProtocol link_protocol;
+    uint8_t rgb_supported;
+    uint8_t ycbcr444_supported;
     VideoEdidSelectionReason selection_reason;
     uint8_t lpcm_channels;
     uint8_t lpcm_sample_rates; /* Summary mask; use the matrix for exact pairs. */

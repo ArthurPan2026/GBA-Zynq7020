@@ -25,6 +25,7 @@ module hdmi_line_slot_scheduler #(
   output logic       packet_prepare_second_window,
   output logic       packet_island_committed,
   output logic [2:0] symbol_mode,
+  output logic       symbol_payload_active,
   output logic       packet_start
 );
   localparam logic [2:0] MODE_CONTROL         = 3'd0;
@@ -206,8 +207,11 @@ module hdmi_line_slot_scheduler #(
   // Extended Control Period (>32 TPIXEL) at least every 31.8 ms in the
   // slowest supported mode, within HDMI's 50 ms maximum.
   always_ff @(posedge pixel_clk or negedge aresetn) begin
-    if (!aresetn || !SPREAD_PACKET_SLOTS ||
-        profile_geometry_changed || !hdmi_mode_active) begin
+    if (!aresetn) begin
+      lines_since_ecp <= 10'd0;
+      skip_second_slot_line <= 1'b0;
+    end else if (!SPREAD_PACKET_SLOTS ||
+                 profile_geometry_changed || !hdmi_mode_active) begin
       lines_since_ecp <= 10'd0;
       skip_second_slot_line <= 1'b0;
     end else if (line_prepare) begin
@@ -380,6 +384,7 @@ module hdmi_line_slot_scheduler #(
 
   always_comb begin
     symbol_mode = MODE_CONTROL;
+    symbol_payload_active = 1'b0;
     packet_start = packet_start_phase_q && packet_loaded &&
                    packet_island_committed && hdmi_mode_active &&
                    timing_locked && phase_active && !video_de_delayed &&
@@ -406,8 +411,10 @@ module hdmi_line_slot_scheduler #(
           else if (phase_count < PREAMBLE_CYCLES + GUARD_CYCLES ||
                    phase_count >= PREAMBLE_CYCLES + GUARD_CYCLES + PACKET_CYCLES)
             symbol_mode = MODE_DATA_GUARD;
-          else
+          else begin
             symbol_mode = MODE_DATA_PAYLOAD;
+            symbol_payload_active = 1'b1;
+          end
 
         end else if ((phase_count >= second_island_start_count) &&
                      second_island_active) begin
@@ -417,8 +424,10 @@ module hdmi_line_slot_scheduler #(
                    phase_count >= second_island_start_count + 9'(PREAMBLE_CYCLES +
                                   GUARD_CYCLES + PACKET_CYCLES))
             symbol_mode = MODE_DATA_GUARD;
-          else
+          else begin
             symbol_mode = MODE_DATA_PAYLOAD;
+            symbol_payload_active = 1'b1;
+          end
 
         end else if ((phase_count >= third_island_start_count) &&
                      third_island_active) begin
@@ -428,8 +437,10 @@ module hdmi_line_slot_scheduler #(
                    phase_count >= third_island_start_count + 9'(PREAMBLE_CYCLES +
                                   GUARD_CYCLES + PACKET_CYCLES))
             symbol_mode = MODE_DATA_GUARD;
-          else
+          else begin
             symbol_mode = MODE_DATA_PAYLOAD;
+            symbol_payload_active = 1'b1;
+          end
 
         end
       end
