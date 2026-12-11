@@ -53,7 +53,7 @@ EmbeddedVideoIP 当前锁定 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:
 ## 验证与固化
 
 - **形式化验证与仿真**：覆盖系统 RTL 形式化属性（`tests/formal/rtl/`）、GBA 核心子模块形式化属性（`tests/formal/gba_core/`）及定向 RTL golden 仿真（`tests/rtl/`）。
-- **历史 QSPI Flash 固化记录**：此前的 `BOOT.BIN`（SHA-256 `6FC8DFA2CF6B84436453AD7765B9F79EB78E7BDE0E32FBB8B90407E66B41F14B`）已通过 `deploy_qspi_release`（`w25q128jv-qspi-x4-single`，offset `0`，开启 `blank-check` 与回读 `verify`）烧写并验证。v1.0.1 完成 JTAG 实板验收，QSPI 烧写未执行。
+- **QSPI Flash 固化**：v1.0.1 已在 Zybo Z7-20 完成 QSPI 烧录和整镜像回读校验。镜像校验和及烧录记录见[验证矩阵](docs/verification.md#v101-qspi-烧录记录)。
 
 ## 文档与许可
 
