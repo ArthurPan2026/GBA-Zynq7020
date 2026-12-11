@@ -6,7 +6,7 @@ GBA-Zynq7020 是基于 Digilent Zybo Z7-20 的开源 FPGA 掌机系统。PL 运�
 
 ![GBA 系统架构](docs/architecture/gba-overview.svg)
 
-图 1 PS 管理应用、输入和存储，PL 执行 GBA 核心与音视频输出。PS 将 SD 卡 ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 同时保存 LVGL 菜单画布与 VDMA 使用的 XRGB8888 游戏帧。PL Capture BRAM 暂存 240×160 RGB565 帧，PS 经 AXI 读取并转换后提交，VDMA 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.0 输出 HDMI 视频与 PCM 音频。帧交接见[架构说明](docs/architecture.md)。
+图 1 PS 管理应用、输入和存储，PL 执行 GBA 核心与音视频输出。PS 将 SD 卡 ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 同时保存 LVGL 菜单画布与 VDMA 使用的 XRGB8888 游戏帧。PL Capture BRAM 暂存 240×160 RGB565 帧，PS 经 AXI 读取并转换后提交，VDMA 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.2 输出 HDMI 视频与 PCM 音频。帧交接见[架构说明](docs/architecture.md)。
 
 ## 使用功能
 
@@ -48,12 +48,12 @@ GBA host/RTL 回归节点为可选项，使用 `--include-optional` 加入。环
 | `tests/` | 主机测试、RTL 仿真、GBA 核心与系统 RTL 形式化验证（SymbiYosys） |
 | `fpga-project.toml`、`fpga-workspace.toml` | 阶段、验证套件、依赖与跨项目工作流定义 |
 
-EmbeddedVideoIP 当前锁定 `1.1.0 / coreRevision 4`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。字体生成与维护流程见[维护说明](docs/fpga-flow-maintainer.md)。
+EmbeddedVideoIP 当前锁定 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。字体生成与维护流程见[维护说明](docs/fpga-flow-maintainer.md)。
 
 ## 验证与固化
 
 - **形式化验证与仿真**：覆盖系统 RTL 形式化属性（`tests/formal/rtl/`）、GBA 核心子模块形式化属性（`tests/formal/gba_core/`）及定向 RTL golden 仿真（`tests/rtl/`）。
-- **QSPI Flash 固化**：最新 `BOOT.BIN`（SHA-256 `6FC8DFA2CF6B84436453AD7765B9F79EB78E7BDE0E32FBB8B90407E66B41F14B`）已通过 `deploy_qspi_release`（`w25q128jv-qspi-x4-single`，offset `0`，开启 `blank-check` 与回读 `verify`）烧写并验证。
+- **历史 QSPI Flash 固化记录**：此前的 `BOOT.BIN`（SHA-256 `6FC8DFA2CF6B84436453AD7765B9F79EB78E7BDE0E32FBB8B90407E66B41F14B`）已通过 `deploy_qspi_release`（`w25q128jv-qspi-x4-single`，offset `0`，开启 `blank-check` 与回读 `verify`）烧写并验证。v1.0.1 完成 JTAG 实板验收，QSPI 烧写未执行。
 
 ## 文档与许可
 

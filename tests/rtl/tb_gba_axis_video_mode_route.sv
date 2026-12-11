@@ -99,7 +99,8 @@ module tb_gba_axis_video_mode_route;
 
   task automatic send_complete_frame(input [1:0] output_mode,
                                      input game_path,
-                                     input [23:0] data_base);
+                                     input [23:0] data_base,
+                                     input switch_mode_while_stalled);
     integer beat;
     reg accepted;
     reg toggle_before;
@@ -147,6 +148,10 @@ module tb_gba_axis_video_mode_route;
           end
         end
         if (beat == 1) begin
+          if (switch_mode_while_stalled) begin
+            @(negedge aclk);
+            cfg[1:0] = 2'd1;
+          end
           repeat (3) @(posedge aclk);
           #1;
           if (debug_status[22] !== toggle_before)
@@ -297,14 +302,20 @@ module tb_gba_axis_video_mode_route;
     aresetn = 1'b1;
     wait_route_sync();
 
-    send_complete_frame(2'd0, 1'b0, 24'h100000);
-    send_complete_frame(2'd0, 1'b1, 24'h200000);
-    send_complete_frame(2'd1, 1'b0, 24'h300000);
-    send_complete_frame(2'd1, 1'b1, 24'h400000);
-    send_complete_frame(2'd2, 1'b0, 24'h500000);
-    send_complete_frame(2'd2, 1'b1, 24'h600000);
-    send_complete_frame(2'd3, 1'b0, 24'h700000);
-    send_complete_frame(2'd3, 1'b1, 24'h800000);
+    send_complete_frame(2'd0, 1'b0, 24'h100000, 1'b0);
+    send_complete_frame(2'd0, 1'b1, 24'h200000, 1'b0);
+    send_complete_frame(2'd1, 1'b0, 24'h300000, 1'b0);
+    send_complete_frame(2'd1, 1'b1, 24'h400000, 1'b0);
+    send_complete_frame(2'd2, 1'b0, 24'h500000, 1'b0);
+    send_complete_frame(2'd2, 1'b1, 24'h600000, 1'b0);
+    send_complete_frame(2'd3, 1'b0, 24'h700000, 1'b0);
+    send_complete_frame(2'd3, 1'b1, 24'h800000, 1'b0);
+
+    // 帧首滞留在 FIFO 时更新模式，整个旧帧仍应按 480p 正常结束。
+    send_complete_frame(2'd0, 1'b0, 24'h900000, 1'b1);
+    if (debug_status[31])
+      $fatal(1, "Config update corrupted a queued frame");
+    send_complete_frame(2'd1, 1'b0, 24'hA00000, 1'b0);
 
     // A partial frame followed by stream flush must never be acknowledged as
     // complete; the monitor must retain an explicit protocol error instead.
@@ -336,7 +347,7 @@ module tb_gba_axis_video_mode_route;
         $fatal(1, "partial-frame flush was not reported or was acknowledged");
     end
 
-    $display("GBA_AXIS_VIDEO_MODE_ROUTE_PASS complete_frames=8 modes=4 partial_flush=1");
+    $display("GBA_AXIS_VIDEO_MODE_ROUTE_PASS complete_frames=10 modes=4 partial_flush=1 mode_update_stalled=1");
     $finish;
   end
 

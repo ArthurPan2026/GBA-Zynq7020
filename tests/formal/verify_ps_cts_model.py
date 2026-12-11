@@ -100,9 +100,10 @@ PROOFS: tuple[Proof, ...] = (
         "hardware-mode-mask",
         "harness_hardware_mode_mask_all_status_words",
         ("tests/formal/ps_cts/ps_cts_modes.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c",
+         "src/ps/app/src/Video/Lib/Src/video_out.c"),
         8,
-        "The production hardware-profile capability decoder implements the version-tagged register format for every 32-bit status word.",
+        "The production hardware-profile capability decoder decodes STATUS[9:6] and rejects capability masks without VIC 1.",
         "All 2^32 status-register values",
         defines=("PS_APP_NATIVE_720P_INPUT=1",),
     ),
@@ -110,20 +111,22 @@ PROOFS: tuple[Proof, ...] = (
         "mode-selection-capability-space",
         "harness_mode_selection_all_4bit_masks",
         ("tests/formal/ps_cts/ps_cts_modes.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c",
+         "src/ps/app/src/Video/Lib/Src/video_out.c"),
         8,
         "Every selected mode is common to Sink and hardware, within TMDS limits, and maximal by native-VIC then rank priority; no eligible profile is lost.",
-        "All 16 hardware masks, 4-bit VIC support, native subsets, HDMI/DVI, u16 Sink TMDS limits, and all u8 support-query values",
-        ("EDID capability bytes satisfy parser-produced boolean flags; VIC 1 is the production implicit baseline."),
+        "All 16 hardware masks, Sink VIC support and native subsets, HDMI/DVI Sink, DVI-only build, u16 Sink TMDS limits, and all u8 support-query values",
+        ("EDID capability fields obey parser constraints. VIC 1 is the implicit Sink baseline and is mandatory in the hardware mask for mode selection."),
         ("PS_APP_NATIVE_720P_INPUT=1",),
     ),
     Proof(
         "video-profile-geometry",
         "harness_video_profile_compute_all_inputs",
         ("tests/formal/ps_cts/ps_cts_modes.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c",
+         "src/ps/app/src/Video/Lib/Src/video_out.c"),
         8,
-        "Every accepted output/input pair has nonzero in-bounds centered geometry and exact DDA step/remainder values; unsupported inputs and modes reject.",
+        "Output geometry is centered, with the largest fitting integer scale for GBA and the largest fitting aspect-ratio scale rounded down for other inputs. Unsupported dimensions and modes reject.",
         "All u8 mode IDs and u16 input dimensions",
         defines=("PS_APP_NATIVE_720P_INPUT=1",),
     ),
@@ -131,7 +134,8 @@ PROOFS: tuple[Proof, ...] = (
         "native-profile-geometry",
         "harness_native_profile_compute_all_modes",
         ("tests/formal/ps_cts/ps_cts_modes.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c",
+         "src/ps/app/src/Video/Lib/Src/video_out.c"),
         8,
         "Each valid native mode maps to exact 1:1 centered geometry and invalid mode IDs reject.",
         "All u8 mode IDs",
@@ -141,7 +145,8 @@ PROOFS: tuple[Proof, ...] = (
         "preferred-dtd-clock",
         "harness_mode_preferred_dtd_clock_all_values",
         ("tests/formal/ps_cts/ps_cts_modes.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c",
+         "src/ps/app/src/Video/Lib/Src/video_out.c"),
         8,
         "Preferred DTD precedence follows the production +0.5%/-0.6% clock tolerance over the full u32 clock domain, including the shared 1080p30/60 geometry case.",
         "Four exact GBA profile geometries and all u32 DTD pixel-clock values",
@@ -151,7 +156,8 @@ PROOFS: tuple[Proof, ...] = (
         "audio-48k24-sad-intersection",
         "harness_audio_48k24_intersection_all_reachable_sads",
         ("tests/formal/ps_cts/ps_cts_modes.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c",
+         "src/ps/app/src/Video/Lib/Src/video_out.c"),
         42,
         "The GBA 48-kHz/24-bit selection matrix is the exact max channel intersection from one compatible SAD, with no cross-SAD capability synthesis.",
         "0..40 parser-valid SADs, arbitrary LPCM channel/rate/size combinations and Basic Audio",
@@ -179,42 +185,41 @@ PROOFS: tuple[Proof, ...] = (
     Proof(
         "video-mode-status-register",
         "harness_video_mode_register_status_all_words",
-        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c"),
+        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Lib/Src/video_out.c",
+         "src/ps/app/src/Video/Lib/Src/video_edid.c"),
         8,
-        "The production mode-status helper decodes active mode, busy, and error bits for every u32 status register value.",
-        "All 2^32 register values",
-        defines=("PS_APP_NATIVE_720P_INPUT=1",),
+        "VideoOut_GetStatus rejects invalid build capability encodings and otherwise decodes every status field without MMIO writes.",
+        "All u32 status, control, frame-count, frame-error and audio-status words",
+        ("Both status reads observe the same snapshot, including build capability bits.",),
     ),
     Proof(
         "video-mode-register-commit",
         "harness_video_mode_commit_atomic_register_protocol",
-        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
-        12,
-        "The production Commit and CommitScalerOnly paths write the exact eight geometry/VDMA registers followed by one CTRL commit, preserve HDMI_LINK, select the requested mode, and distinguish mode-busy rejection from a scaler-only commit.",
-        "All four modes, all five supported source geometries, valid strides and frame addresses, both request modes, every non-VDMA-busy status value",
-        ("The VDMA input is already idle (VIDEO_BUSY=0); the separate 1000000-read timeout/abort recovery loop is not part of this proof.",),
-        defines=("PS_APP_NATIVE_720P_INPUT=1",),
+        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Lib/Src/video_out.c",
+         "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+        8,
+        "VideoOut_ConfigureMode writes exactly INPUT_SIZE then CONTROL with a single COMMIT and the requested mode, enable, and effective HDMI, YCbCr, LPCM and mute policy.",
+        "All four output modes, valid build/selection fields and policy flags, arbitrary initial STATUS and CONTROL",
+        ("The caller has already selected the mode and configured the upstream route, scaler and VDMA. The production link service guards submission on MODE_BUSY.",),
     ),
     Proof(
-        "video-mode-invalid-profile-reject",
-        "harness_video_mode_commit_rejects_every_profile_field_corruption",
-        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+        "video-mode-invalid-request-reject",
+        "harness_video_mode_commit_rejects_invalid_request",
+        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Lib/Src/video_out.c",
+         "src/ps/app/src/Video/Lib/Src/video_edid.c"),
         8,
-        "Every one-field corruption of the computed profile is rejected before the production commit writes any register.",
-        "All four mode IDs, five supported source geometries, all 14 profile-field corruptions, all frame addresses",
-        defines=("PS_APP_NATIVE_720P_INPUT=1",),
+        "VideoOut_ConfigureMode rejects invalid IO/capabilities, VIC, output geometry or link/color/audio policy before any MMIO write.",
+        "All u16 width/height and u8 VIC/policy/capability fields, all 256 target-ABI encodings of each enum, all null input/callback combinations; at least one validation rule violated",
+        ("Vitis 2025.2.1 GCC 13.3.0 for Cortex-A9 encodes VideoOutColorMode and VideoEdidLinkProtocol as unsigned one-byte enums; the CBMC model supplies every value of that domain via u8 inputs.",),
     ),
     Proof(
-        "video-mode-short-stride-reject",
-        "harness_video_mode_commit_rejects_short_stride",
-        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Src/ps_app_video_mode_logic.c",
-         "src/ps/app/src/Hdmi/Src/ps_app_edid.c", "src/ps/app/src/Video/Lib/Src/video_edid.c"),
+        "video-mode-dvi-safe-and-disconnect",
+        "harness_video_mode_dvi_safe_and_disconnect",
+        ("tests/formal/ps_cts/ps_cts_mode_commit.c", "src/ps/app/src/Video/Lib/Src/video_out.c",
+         "src/ps/app/src/Video/Lib/Src/video_edid.c"),
         8,
-        "A stride one byte below source_width*4 is rejected before any register write for every supported input and output mode.",
-        "All four mode IDs, all supported source geometries, all frame addresses",
-        defines=("PS_APP_NATIVE_720P_INPUT=1",),
+        "DVI-safe fallback commits 640x480 VIC 1, and disconnect clears presentation enable. Both clear HDMI, YCbCr and audio enable and force mute with a single CONTROL commit.",
+        "All u32 initial CONTROL values and both recovery operations",
     ),
 
     Proof(
@@ -247,12 +252,50 @@ PROOFS: tuple[Proof, ...] = (
 
 def check_source_anchors() -> dict[str, int]:
     link = (APP / "Hdmi/Src/ps_app_hdmi_link.c").read_text(encoding="utf-8")
-    adapter = (APP / "Hdmi/Src/ps_app_edid.c").read_text(encoding="utf-8")
+    vdma = (APP / "Vdma/Src/ps_hdmi_vdma.c").read_text(encoding="utf-8")
+    app_video = (APP / "Video/Src/ps_app_video.c").read_text(encoding="utf-8")
+    def function_body(source: str, signature: str) -> str:
+        # 函数结束的大括号位于行首，限制锚点只能匹配目标函数。
+        _, found, body = source.partition("\n" + signature)
+        return body.split("\n}", 1)[0] if found else ""
+
+    service = function_body(link, "static void PsAppHdmiLink_ServiceVideoMode(")
+    status_reader = function_body(vdma, "XStatus PsHdmiVdma_ReadOutputModeStatus(")
+    mode_applier = function_body(vdma, "XStatus PsHdmiVdma_ApplyOutputMode(")
+    app_applier = function_body(app_video, "XStatus PsAppVideo_ApplyOutputMode(")
     required = {
         "edid_snapshot_guard_calls": (link.count("PsAppHdmiHpd_EdidSnapshotCurrent("), 3),
         "mode_request_guard_calls": (link.count("PsAppHdmiHpd_ModeRequestCurrent("), 3),
         "production_edid_reader_calls": (link.count("VideoEdid_ReadSink("), 1),
         "production_eddc_location_calls": (link.count("PsAppHdmiEdid_GetEddcLocation("), 1),
+        "mode_busy_defer_before_submit": (int(re.search(
+            r"status = PsHdmiVdma_ReadOutputModeStatus\(ctx->vdma, &mode_status\);"
+            r".*?if \(state->video_mode_commit_sent == 0U\) \{"
+            r"\s*if \(mode_status\.busy != 0U\) \{"
+            r"\s*if \(elapsed >= timeout_ticks\) \{[^}]*\}\s*return;\s*\}"
+            r".*?PsAppVideo_ApplyOutputMode\(.*?: PsHdmiVdma_ApplyOutputMode\(",
+            service, re.S) is not None), 1),
+        "mode_presentation_waits_for_completion": (int(re.search(
+            r"if \(\(mode_status\.busy == 0U\) &&\s*"
+            r"\(mode_status\.active_mode == state->video_mode_request\) &&\s*"
+            r"\(mode_status\.error == 0U\)\) \{.*?"
+            r"state->present_enable = state->video_mode_present_after;",
+            service, re.S) is not None), 1),
+        "vdma_mode_status_forwarding": (int(re.search(
+            r"VideoOut_GetStatus\(&video_io, &hardware_status\).*?;"
+            r"\s*status->active_mode = hardware_status\.active_mode;"
+            r"\s*status->busy = hardware_status\.mode_busy;"
+            r"\s*status->error = hardware_status\.mode_error;",
+            status_reader, re.S) is not None), 1),
+        "vdma_mode_commit_call": (int(re.search(
+            r"PsHdmiVdma_ConfigureGeometryStopped\(.*?PsHdmiVdma_SetVideoConfig\("
+            r".*?VideoOut_ConfigureMode\(&io, selection, &ctx->build_capabilities,\s*"
+            r"\(u16\)profile->output_width, \(u16\)profile->output_height,",
+            mode_applier, re.S) is not None), 1),
+        "app_video_mode_commit_forwarding": (int(re.search(
+            r"PsAppVideo_StopAtFrameBoundaryLocked\(ctx\);\s*if \(status == XST_SUCCESS\)"
+            r"\s*status = PsHdmiVdma_ApplyOutputMode\(ctx->vdma, profile, selection\);",
+            app_applier, re.S) is not None), 1),
     }
     bad = [f"{name}={actual} (required >= {minimum})"
            for name, (actual, minimum) in required.items() if actual < minimum]
@@ -315,7 +358,7 @@ def main() -> int:
                 "analog HPD voltage/load requirements",
                 "arbitrary EDID byte strings and extension counts outside the stated fixture/domain assumptions",
                 "internal behavior of XIicPs, GPIO, VDMA, and the FPGA hardware",
-                "the million-read VDMA busy timeout and abort-recovery path",
+                "VDMA stop/reconfiguration, busy polling and abort recovery on the Xilinx adapter",
             ],
         },
         "proofs": [],

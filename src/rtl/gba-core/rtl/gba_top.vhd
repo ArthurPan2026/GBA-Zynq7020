@@ -300,6 +300,7 @@ architecture arch of gba_top is
    signal GPIO_addr            : std_logic_vector(1 downto 0);
    
    signal gbaon                : std_logic := '0';
+   signal core_cycle_started   : std_logic := '0';
    
    signal dma_on         : std_logic;
    signal CPU_bus_idle   : std_logic;
@@ -1359,39 +1360,51 @@ begin
          
          new_missing     <= '0';
          new_exact_cycle <= '0';
-         
-         new_cycles_ahead := cycles_ahead;
-         if (new_cycles_valid = '1') then
-            new_cycles_ahead := new_cycles_ahead + to_integer(new_cycles);
-         end if;
-         
-         if (cycles_16_100 < (SPEEDDIV - 1)) then
-            cycles_16_100 <= cycles_16_100 + 1;
+
+         if (gbaon = '0' or reset = '1') then
+            -- 复位及显存清零期间同步复位分频器与首指令启动标志，避免首条指令取指填充被误计为欠拍。
+            core_cycle_started <= '0';
+            cycles_16_100      <= 0;
+            cycles_ahead       <= 0;
+            CyclesMissing      <= (others => '0');
          else
-            cycles_16_100   <= 0;
-            new_exact_cycle <= '1';
-            if (new_cycles_ahead > 0) then
-               new_cycles_ahead := new_cycles_ahead - 1;
-            else
-               new_missing <= '1';
+            new_cycles_ahead := cycles_ahead;
+            if (new_cycles_valid = '1') then
+               new_cycles_ahead   := new_cycles_ahead + to_integer(new_cycles);
+               core_cycle_started <= '1';
             end if;
-         end if;
-         if (GBA_lockspeed = '1') then
-            cycles_ahead <= new_cycles_ahead;
-         else
-            cycles_ahead <= 0;
+
+            if (core_cycle_started = '1') then
+               if (cycles_16_100 < (SPEEDDIV - 1)) then
+                  cycles_16_100 <= cycles_16_100 + 1;
+               else
+                  cycles_16_100   <= 0;
+                  new_exact_cycle <= '1';
+                  if (new_cycles_ahead > 0) then
+                     new_cycles_ahead := new_cycles_ahead - 1;
+                  else
+                     new_missing <= '1';
+                  end if;
+               end if;
+            end if;
+
+            if (GBA_lockspeed = '1') then
+               cycles_ahead <= new_cycles_ahead;
+            else
+               cycles_ahead <= 0;
+            end if;
+
+            if (GBA_lockspeed = '0') then
+               CyclesMissing <= (others => '0');
+            elsif (new_missing = '1') then
+               CyclesMissing <= std_logic_vector(unsigned(CyclesMissing) + 1);
+            end if;
          end if;
          
          gba_step <= '0';
          if (DEBUG_NOCPU = '0' and sleep_savestate = '0' and sleep_cheats = '0' and sleep_rewind = '0' and 
             (GBA_lockspeed = '0' or GBA_cputurbo = '1' or cycles_ahead < unsigned(CyclePrecalc))) then
             gba_step <= '1';
-         end if;
-      
-         if (GBA_lockspeed = '0' or gbaon = '0') then
-            CyclesMissing <= (others => '0');
-         elsif (new_missing = '1') then
-            CyclesMissing <= std_logic_vector(unsigned(CyclesMissing) + 1);
          end if;
          
          

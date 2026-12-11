@@ -125,11 +125,11 @@ module hdmi_line_slot_scheduler #(
         if (SPREAD_PACKET_SLOTS &&
             (h_total >= h_active_size + H_COUNT_WIDTH'(160))) begin
           // Three 44-TPIXEL islands fit in VGA blanking. At VIC 1 the first
-          // preamble starts six TPIXEL after active video, islands are 48
-          // TPIXEL apart, and the last island leaves six Control characters
+          // preamble starts four TPIXEL after active video, islands are 48
+          // TPIXEL apart, and the last island leaves eight Control characters
           // before the next eight-character video preamble. Wider porches add
           // more space between slots. H/V continue through Channel 0.
-          phase_start_x <= h_active_size + H_COUNT_WIDTH'(6);
+          phase_start_x <= h_active_size + H_COUNT_WIDTH'(4);
           third_island_start_count <=
               9'(h_total - h_active_size - H_COUNT_WIDTH'(64));
           second_island_start_count <=

@@ -46,7 +46,8 @@ module axis_route_formal (
   // 独立 2 项参考 FIFO 与代次标签，验证顺序不变与 flush 后不泄漏旧源像素
   reg f_past_valid = 1'b0;
   reg prev_valid = 1'b0;
-  reg [25:0] ref_fifo [0:1];
+  reg [27:0] ref_fifo [0:1];
+  reg [1:0]  ref_frame_mode = 2'd0;
   reg [3:0]  ref_epoch [0:1];
   reg        ref_wptr = 1'b0;
   reg        ref_rptr = 1'b0;
@@ -70,7 +71,7 @@ module axis_route_formal (
 
   wire in_fire = dut.output_fifo_input_fire;
   wire out_fire = dut.output_fifo_output_fire;
-  wire [25:0] in_word = dut.selected_input_word;
+  wire [27:0] in_word = {cfg[1:0], dut.selected_input_word};
 
   always @(posedge clk) begin
     f_past_valid <= 1'b1;
@@ -103,6 +104,12 @@ module axis_route_formal (
     if (f_past_valid && (cfg[2] != prev_cfg2))
       assume(!stream_flushn);
 
+    // 仅在接收帧首时采用该项入队时的模式。
+    if (!aresetn)
+      ref_frame_mode <= 2'd0;
+    else if (out_fire && ref_fifo[ref_rptr][25])
+      ref_frame_mode <= ref_fifo[ref_rptr][27:26];
+
     // 参考 FIFO 状态更新
     if (!aresetn || !stream_flushn) begin
       ref_wptr <= 1'b0;
@@ -130,6 +137,7 @@ module axis_route_formal (
       // 指针与占用的 1-归纳同步不变量
       assert(dut.output_count <= 2'd2);
       assert(dut.output_count == ref_count);
+      assert(dut.output_frame_mode == ref_frame_mode);
       assert(dut.output_write_ptr == ref_wptr);
       assert(dut.output_read_ptr == ref_rptr);
       assert((ref_count == 2'd1) == (ref_wptr != ref_rptr));
@@ -144,7 +152,7 @@ module axis_route_formal (
       assert(output_valid == (aresetn && stream_flushn && (ref_count != 2'd0)));
       if (ref_count != 2'd0) begin
         assert(dut.output_fifo[ref_rptr] == ref_fifo[ref_rptr]);
-        assert({output_user, output_last, output_data} == ref_fifo[ref_rptr]);
+        assert({output_user, output_last, output_data} == ref_fifo[ref_rptr][25:0]);
         // 绝不泄漏 flush 之前的旧像素
         assert(ref_epoch[ref_rptr] == flush_epoch);
       end

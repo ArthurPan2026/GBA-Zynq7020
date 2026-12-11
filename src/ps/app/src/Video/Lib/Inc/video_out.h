@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define VIDEO_OUT_VERSION "1.1.0"
+#define VIDEO_OUT_VERSION "1.1.2"
 
 #define VIDEO_OUT_MODE_VIC_1_MASK  (1U << 0)
 #define VIDEO_OUT_MODE_VIC_4_MASK  (1U << 1)
@@ -88,7 +88,7 @@ typedef struct {
 
 /*
  * Input dimensions must exactly match the selected output mode. The consumer
- * configures its source adapter/scaler first, then calls this function to commit
+ * configures its source adapter/VPSS first, then calls this function to commit
  * the output VIC and DVI/HDMI link settings atomically.
  */
 int VideoOut_ConfigureMode(const VideoOutIo *io,

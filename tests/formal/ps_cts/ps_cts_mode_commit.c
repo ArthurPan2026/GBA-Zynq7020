@@ -1,18 +1,30 @@
 #include <assert.h>
 #include <stdint.h>
-#include <string.h>
 
-#include "Video/Inc/ps_app_video_mode_logic.h"
+#include "video_out.h"
 
 extern uint8_t nondet_uchar(void);
 extern uint16_t nondet_ushort(void);
 extern uint32_t nondet_uint(void);
 
+/* 依据 AXI 寄存器映射独立定义预期偏移，捕获软件对地址或位域的误写。 */
+enum {
+    FORMAL_CONTROL = 0x00U,
+    FORMAL_INPUT_SIZE = 0x04U,
+    FORMAL_STATUS = 0x08U,
+    FORMAL_FRAME_COUNT = 0x0cU,
+    FORMAL_ERRORS = 0x10U,
+    FORMAL_AUDIO_STATUS = 0x18U
+};
+
 typedef struct {
     uint32_t status;
     uint32_t control;
-    uint32_t write_offsets[9];
-    uint32_t write_values[9];
+    uint32_t frame_count;
+    uint32_t frame_errors;
+    uint32_t audio_status;
+    uint32_t write_offsets[2];
+    uint32_t write_values[2];
     uint32_t write_count;
     uint8_t write_overflow;
 } FormalVideoIo;
@@ -20,17 +32,20 @@ typedef struct {
 static uint32_t formal_read_reg(void *context, uint32_t offset)
 {
     FormalVideoIo *io = (FormalVideoIo *)context;
-    if (offset == PS_APP_VIDEO_MODE_REG_STATUS)
-        return io->status;
-    if (offset == PS_APP_VIDEO_MODE_REG_CTRL)
-        return io->control;
-    return 0U;
+    switch (offset) {
+    case FORMAL_CONTROL: return io->control;
+    case FORMAL_STATUS: return io->status;
+    case FORMAL_FRAME_COUNT: return io->frame_count;
+    case FORMAL_ERRORS: return io->frame_errors;
+    case FORMAL_AUDIO_STATUS: return io->audio_status;
+    default: assert(0 && "unexpected MMIO read"); return 0U;
+    }
 }
 
 static void formal_write_reg(void *context, uint32_t offset, uint32_t value)
 {
     FormalVideoIo *io = (FormalVideoIo *)context;
-    if (io->write_count < 9U) {
+    if (io->write_count < 2U) {
         io->write_offsets[io->write_count] = offset;
         io->write_values[io->write_count] = value;
         io->write_count++;
@@ -39,194 +54,215 @@ static void formal_write_reg(void *context, uint32_t offset, uint32_t value)
     }
 }
 
-static void assume_supported_input(uint16_t width, uint16_t height)
-{
-    __CPROVER_assume(
-        ((width == 240U) && (height == 160U)) ||
-        ((width == 640U) && (height == 480U)) ||
-        ((width == 1280U) && (height == 720U)) ||
-        ((width == 1920U) && (height == 1080U)));
-}
-
-static void make_io(FormalVideoIo *fake, PsAppVideoModeRegisterIo *io)
-{
-    io->read_reg = formal_read_reg;
-    io->write_reg = formal_write_reg;
-    io->context = fake;
-}
-
 void harness_video_mode_register_status_all_words(void)
 {
-    FormalVideoIo fake;
-    PsAppVideoModeRegisterIo io;
-    PsAppVideoModeStatus decoded;
+    const uint32_t rates[] = {32000U, 44100U, 48000U, 96000U, 192000U};
+    FormalVideoIo fake = {0};
+    VideoOutIo io = {formal_read_reg, formal_write_reg, &fake};
+    VideoOutStatus decoded = {0};
     uint32_t value = nondet_uint();
+    uint32_t audio_capable = (value >> 21U) & 1U;
+    uint32_t rate_code = (value >> 22U) & 7U;
+    uint32_t dvi_only = (value >> 10U) & 1U;
+    uint32_t hdmi_link = (value >> 11U) & 1U;
+    uint32_t mode_mask = (value >> 6U) & 15U;
+    int result;
 
-    memset(&fake, 0, sizeof(fake));
     fake.status = value;
-    make_io(&fake, &io);
+    fake.control = nondet_uint();
+    fake.frame_count = nondet_uint();
+    fake.frame_errors = nondet_uint();
+    fake.audio_status = nondet_uint();
 
-    assert(PsAppVideoMode_ReadStatus(&io, &decoded) == PS_APP_VIDEO_MODE_OK);
-    assert(decoded.active_mode ==
-           (uint8_t)((value & PS_APP_VIDEO_MODE_STATUS_MODE_MASK) >>
-                     PS_APP_VIDEO_MODE_STATUS_MODE_SHIFT));
-    assert(decoded.busy ==
-           (((value & PS_APP_VIDEO_MODE_STATUS_MODE_BUSY) != 0U) ? 1U : 0U));
-    assert(decoded.error ==
-           (((value & PS_APP_VIDEO_MODE_STATUS_MODE_ERROR) != 0U) ? 1U : 0U));
+    result = VideoOut_GetStatus(&io, &decoded);
+    assert(fake.write_count == 0U);
+    assert(fake.write_overflow == 0U);
+    if ((mode_mask & 1U) == 0U ||
+        (audio_capable && (dvi_only || rate_code >= 5U))) {
+        assert(result == -1);
+        return;
+    }
+    assert(result == 0);
+    assert(decoded.enabled == (value & 1U));
+    assert(decoded.mode_busy == ((value >> 1U) & 1U));
+    assert(decoded.mode_error == ((value >> 2U) & 1U));
+    assert(decoded.active_mode == ((value >> 3U) & 3U));
+    assert(decoded.config_ready == ((value >> 5U) & 1U));
+    assert(decoded.output_mode_mask == mode_mask);
+    assert(decoded.dvi_only == dvi_only);
+    assert(decoded.hdmi_link_mode == hdmi_link);
+    assert(decoded.frame_count == fake.frame_count);
+    assert(decoded.frame_error_flags == fake.frame_errors);
+    assert(decoded.hdmi_audio_enabled == (fake.audio_status & 1U));
+    assert(decoded.hdmi_audio_capable == audio_capable);
+    assert(decoded.audio_sample_rate_hz ==
+           ((audio_capable && rate_code < 5U) ? rates[rate_code] : 0U));
+    assert(decoded.audio_muted ==
+           (((fake.control & 0x40U) != 0U) || !hdmi_link ||
+            (fake.audio_status & 1U) == 0U));
+    assert(decoded.hdmi_diag_status == ((value >> 13U) & 63U));
+    assert(decoded.phy_errors == ((value >> 19U) & 3U));
 }
+
+typedef struct {
+    uint8_t vic;
+    uint16_t width;
+    uint16_t height;
+} FormalMode;
+
+static const FormalMode modes[] = {
+    {1U, 640U, 480U}, {4U, 1280U, 720U},
+    {34U, 1920U, 1080U}, {16U, 1920U, 1080U}
+};
 
 void harness_video_mode_commit_atomic_register_protocol(void)
 {
-    FormalVideoIo fake;
-    PsAppVideoModeRegisterIo io;
-    PsAppVideoModeProfile profile;
+    FormalVideoIo fake = {0};
+    VideoOutIo io = {formal_read_reg, formal_write_reg, &fake};
+    VideoEdidSelection selection = {0};
+    VideoOutBuildCapabilities caps = {0};
     uint8_t mode = nondet_uchar();
-    uint8_t submit_mode = nondet_uchar();
-    uint16_t source_width = nondet_ushort();
-    uint16_t source_height = nondet_ushort();
-    uint32_t stride = nondet_uint();
-    uint32_t frame0 = nondet_uint();
+    uint8_t protocol = nondet_uchar();
+    uint8_t ycbcr = nondet_uchar();
+    uint8_t audio = nondet_uchar();
+    uint8_t muted = nondet_uchar();
+    uint8_t enabled = nondet_uchar();
+    uint8_t hdmi;
     uint32_t expected_control;
-    uint32_t minimum_stride;
-    uint32_t index;
-    int result;
 
-    __CPROVER_assume(mode < PS_APP_VIDEO_MODE_COUNT);
-    __CPROVER_assume(submit_mode <= 1U);
-    assume_supported_input(source_width, source_height);
-    minimum_stride = (uint32_t)source_width * 4U;
-    __CPROVER_assume(stride >= minimum_stride);
-    memset(&fake, 0, sizeof(fake));
+    __CPROVER_assume(mode < 4U && protocol <= 1U);
+    __CPROVER_assume(ycbcr <= 1U && audio <= 1U && muted <= 1U && enabled <= 1U);
     fake.status = nondet_uint();
-    __CPROVER_assume(
-        (fake.status & PS_APP_VIDEO_MODE_STATUS_VIDEO_BUSY) == 0U);
     fake.control = nondet_uint();
-    make_io(&fake, &io);
+    caps.output_mode_mask = nondet_uchar();
+    caps.dvi_only = nondet_uchar();
+    caps.hdmi_audio_enabled = nondet_uchar();
+    caps.lpcm_max_channels = nondet_uchar();
+    caps.lpcm_sample_rates = nondet_uchar();
+    caps.lpcm_sample_sizes = nondet_uchar();
+    selection.vic = modes[mode].vic;
+    selection.link_protocol = (VideoEdidLinkProtocol)protocol;
+    selection.ycbcr444_supported = nondet_uchar();
+    selection.lpcm_channels = nondet_uchar();
+    selection.lpcm_sample_rates = nondet_uchar();
+    selection.lpcm_sample_sizes = nondet_uchar();
+    hdmi = (uint8_t)(protocol == VIDEO_EDID_LINK_HDMI && !caps.dvi_only);
 
-    assert(PsAppVideoMode_Compute(mode, source_width, source_height,
-                                  &profile) == PS_APP_VIDEO_MODE_OK);
-    result = (submit_mode != 0U) ?
-        PsAppVideoMode_Commit(&io, &profile, source_width, source_height,
-                              stride, frame0) :
-        PsAppVideoMode_CommitScalerOnly(&io, &profile, source_width,
-                                        source_height, stride, frame0);
+    __CPROVER_assume((caps.output_mode_mask & 1U) != 0U &&
+                     (caps.output_mode_mask & (1U << mode)) != 0U &&
+                     caps.output_mode_mask <= 0x0fU);
+    __CPROVER_assume(caps.dvi_only <= 1U && caps.hdmi_audio_enabled <= 1U);
+    __CPROVER_assume(!caps.hdmi_audio_enabled ||
+                     (!caps.dvi_only && caps.lpcm_max_channels >= 2U &&
+                      caps.lpcm_sample_rates != 0U && caps.lpcm_sample_sizes != 0U));
+    __CPROVER_assume(!ycbcr || (hdmi && selection.ycbcr444_supported));
+    __CPROVER_assume(!audio ||
+                     (hdmi && caps.hdmi_audio_enabled && selection.lpcm_channels >= 2U &&
+                      (selection.lpcm_sample_rates & caps.lpcm_sample_rates) != 0U &&
+                      (selection.lpcm_sample_sizes & caps.lpcm_sample_sizes) != 0U));
 
-    if ((submit_mode != 0U) &&
-        ((fake.status & PS_APP_VIDEO_MODE_STATUS_MODE_BUSY) != 0U)) {
-        assert(result == PS_APP_VIDEO_MODE_ERR_BUSY);
-        assert(fake.write_count == 0U);
-    } else {
-        assert(result == PS_APP_VIDEO_MODE_OK);
-        assert(fake.write_count == 9U);
-        assert(fake.write_overflow == 0U);
-        assert(fake.write_offsets[0] == PS_APP_VIDEO_MODE_REG_SIZE);
-        assert(fake.write_values[0] ==
-               (((uint32_t)source_height << 16) | source_width));
-        assert(fake.write_offsets[1] == PS_APP_VIDEO_MODE_REG_STRIDE);
-        assert(fake.write_values[1] == stride);
-        assert(fake.write_offsets[2] == PS_APP_VIDEO_MODE_REG_BRAM_BASE);
-        assert(fake.write_values[2] == frame0);
-        assert(fake.write_offsets[3] == PS_APP_VIDEO_MODE_REG_ACTIVE_CFG);
-        assert(fake.write_values[3] ==
-               (((uint32_t)profile.active_height << 16) | profile.active_width));
-        assert(fake.write_offsets[4] == PS_APP_VIDEO_MODE_REG_OFFSETS);
-        assert(fake.write_values[4] ==
-               (((uint32_t)profile.y_offset << 16) | profile.x_offset));
-        assert(fake.write_offsets[5] == PS_APP_VIDEO_MODE_REG_SOURCE_ORIGIN);
-        assert(fake.write_values[5] ==
-               (((uint32_t)profile.source_y_origin << 16) |
-                profile.source_x_origin));
-        assert(fake.write_offsets[6] == PS_APP_VIDEO_MODE_REG_X_RATIO);
-        assert(fake.write_values[6] ==
-               (((uint32_t)profile.source_x_rem << 16) |
-                profile.source_x_step));
-        assert(fake.write_offsets[7] == PS_APP_VIDEO_MODE_REG_Y_RATIO);
-        assert(fake.write_values[7] ==
-               (((uint32_t)profile.source_y_rem << 16) |
-                profile.source_y_step));
-        assert(fake.write_offsets[8] == PS_APP_VIDEO_MODE_REG_CTRL);
-
-        expected_control = fake.control & PS_APP_VIDEO_MODE_CTRL_HDMI_LINK;
-        expected_control |= PS_APP_VIDEO_MODE_CTRL_ENABLE |
-                            PS_APP_VIDEO_MODE_CTRL_SOURCE_VDMA |
-                            PS_APP_VIDEO_MODE_CTRL_SCALE_NEAREST |
-                            PS_APP_VIDEO_MODE_CTRL_FORMAT_XRGB8888 |
-                            ((uint32_t)mode <<
-                             PS_APP_VIDEO_MODE_CTRL_MODE_SHIFT) |
-                            PS_APP_VIDEO_MODE_CTRL_CLEAR_ERRORS |
-                            PS_APP_VIDEO_MODE_CTRL_COMMIT;
-        if (submit_mode != 0U)
-            expected_control |= PS_APP_VIDEO_MODE_CTRL_MODE_COMMIT;
-        assert(fake.write_values[8] == expected_control);
-    }
+    assert(VideoOut_ConfigureMode(&io, &selection, &caps,
+                                  modes[mode].width, modes[mode].height,
+                                  (VideoOutColorMode)ycbcr, audio, muted, enabled) == 0);
+    assert(fake.write_count == 2U);
+    assert(fake.write_overflow == 0U);
+    assert(fake.write_offsets[0] == FORMAL_INPUT_SIZE);
+    assert(fake.write_values[0] ==
+           ((uint32_t)modes[mode].height << 16U) + modes[mode].width);
+    assert(fake.write_offsets[1] == FORMAL_CONTROL);
+    expected_control = 0x80U | ((uint32_t)mode << 1U) | enabled;
+    expected_control |= ((uint32_t)hdmi << 3U) | ((uint32_t)ycbcr << 4U);
+    expected_control |= ((uint32_t)audio << 5U) | ((uint32_t)(muted || !hdmi) << 6U);
+    assert(fake.write_values[1] == expected_control);
 }
 
-void harness_video_mode_commit_rejects_every_profile_field_corruption(void)
+void harness_video_mode_commit_rejects_invalid_request(void)
 {
-    FormalVideoIo fake;
-    PsAppVideoModeRegisterIo io;
-    PsAppVideoModeProfile profile;
-    uint8_t mode = nondet_uchar();
-    uint8_t corrupt_field = nondet_uchar();
-    uint16_t source_width = nondet_ushort();
-    uint16_t source_height = nondet_ushort();
-    uint32_t stride;
-    uint32_t frame0 = nondet_uint();
+    FormalVideoIo fake = {0};
+    VideoOutIo io = {formal_read_reg, formal_write_reg, &fake};
+    VideoEdidSelection selection = {0};
+    VideoOutBuildCapabilities caps = {0};
+    uint8_t vic = nondet_uchar();
+    /* Vitis Cortex-A9 GCC 将这两个枚举表示为单字节无符号整数。 */
+    uint8_t protocol = nondet_uchar();
+    uint8_t color = nondet_uchar();
+    uint8_t audio = nondet_uchar();
+    uint8_t muted = nondet_uchar();
+    uint8_t enabled = nondet_uchar();
+    uint8_t missing = nondet_uchar();
+    uint16_t width = nondet_ushort();
+    uint16_t height = nondet_ushort();
+    uint8_t mode_bit = 0U;
+    uint8_t geometry_valid = 0U;
+    uint8_t hdmi;
+    unsigned int index;
 
-    __CPROVER_assume(mode < PS_APP_VIDEO_MODE_COUNT);
-    __CPROVER_assume(corrupt_field <= 13U);
-    assume_supported_input(source_width, source_height);
-    stride = (uint32_t)source_width * 4U;
-    assert(PsAppVideoMode_Compute(mode, source_width, source_height,
-                                  &profile) == PS_APP_VIDEO_MODE_OK);
-
-    switch (corrupt_field) {
-    case 0U: profile.mode_id ^= 0x80U; break;
-    case 1U: profile.vic ^= 1U; break;
-    case 2U: profile.output_width ^= 1U; break;
-    case 3U: profile.output_height ^= 1U; break;
-    case 4U: profile.active_width ^= 1U; break;
-    case 5U: profile.active_height ^= 1U; break;
-    case 6U: profile.x_offset ^= 1U; break;
-    case 7U: profile.y_offset ^= 1U; break;
-    case 8U: profile.source_x_origin ^= 1U; break;
-    case 9U: profile.source_y_origin ^= 1U; break;
-    case 10U: profile.source_x_step ^= 1U; break;
-    case 11U: profile.source_x_rem ^= 1U; break;
-    case 12U: profile.source_y_step ^= 1U; break;
-    default: profile.source_y_rem ^= 1U; break;
+    selection.vic = vic;
+    selection.link_protocol = (VideoEdidLinkProtocol)protocol;
+    selection.ycbcr444_supported = nondet_uchar();
+    selection.lpcm_channels = nondet_uchar();
+    selection.lpcm_sample_rates = nondet_uchar();
+    selection.lpcm_sample_sizes = nondet_uchar();
+    caps.output_mode_mask = nondet_uchar();
+    caps.dvi_only = nondet_uchar();
+    caps.hdmi_audio_enabled = nondet_uchar();
+    caps.lpcm_max_channels = nondet_uchar();
+    caps.lpcm_sample_rates = nondet_uchar();
+    caps.lpcm_sample_sizes = nondet_uchar();
+    for (index = 0U; index < 4U; ++index) {
+        if (vic == modes[index].vic) {
+            mode_bit = (uint8_t)(1U << index);
+            geometry_valid = (uint8_t)(width == modes[index].width && height == modes[index].height);
+        }
     }
+    hdmi = (uint8_t)(protocol == VIDEO_EDID_LINK_HDMI && !caps.dvi_only);
+    if (missing & 2U)
+        io.read_reg = 0;
+    if (missing & 4U)
+        io.write_reg = 0;
 
-    memset(&fake, 0, sizeof(fake));
-    make_io(&fake, &io);
-    assert(PsAppVideoMode_Commit(&io, &profile, source_width, source_height,
-                                 stride, frame0) ==
-           PS_APP_VIDEO_MODE_ERR_ARGUMENT);
+    /* 任一约束失效即可构成无效请求，包括多个条件同时失效。 */
+    __CPROVER_assume((missing & 31U) != 0U || protocol > 1U ||
+                     !(caps.output_mode_mask & mode_bit) || !geometry_valid ||
+                     !(caps.output_mode_mask & 1U) || caps.output_mode_mask > 0x0fU ||
+                     caps.dvi_only > 1U || caps.hdmi_audio_enabled > 1U ||
+                     color > 1U || audio > 1U || muted > 1U || enabled > 1U ||
+                     (caps.hdmi_audio_enabled &&
+                      (caps.dvi_only || caps.lpcm_max_channels < 2U ||
+                       !caps.lpcm_sample_rates || !caps.lpcm_sample_sizes)) ||
+                     (color == 1U && (!hdmi || !selection.ycbcr444_supported)) ||
+                     (audio && (!hdmi || !caps.hdmi_audio_enabled ||
+                                selection.lpcm_channels < 2U ||
+                                !(selection.lpcm_sample_rates & caps.lpcm_sample_rates) ||
+                                !(selection.lpcm_sample_sizes & caps.lpcm_sample_sizes))));
+    assert(VideoOut_ConfigureMode((missing & 1U) ? 0 : &io,
+                                  (missing & 8U) ? 0 : &selection,
+                                  (missing & 16U) ? 0 : &caps,
+                                  width, height, (VideoOutColorMode)color,
+                                  audio, muted, enabled) == -1);
     assert(fake.write_count == 0U);
     assert(fake.write_overflow == 0U);
 }
 
-void harness_video_mode_commit_rejects_short_stride(void)
+void harness_video_mode_dvi_safe_and_disconnect(void)
 {
-    FormalVideoIo fake;
-    PsAppVideoModeRegisterIo io;
-    PsAppVideoModeProfile profile;
-    uint8_t mode = nondet_uchar();
-    uint16_t source_width = nondet_ushort();
-    uint16_t source_height = nondet_ushort();
-    uint32_t frame0 = nondet_uint();
-    uint32_t stride;
+    FormalVideoIo fake = {0};
+    VideoOutIo io = {formal_read_reg, formal_write_reg, &fake};
+    uint8_t disconnect = nondet_uchar();
 
-    __CPROVER_assume(mode < PS_APP_VIDEO_MODE_COUNT);
-    assume_supported_input(source_width, source_height);
-    stride = ((uint32_t)source_width * 4U) - 1U;
-    assert(PsAppVideoMode_Compute(mode, source_width, source_height,
-                                  &profile) == PS_APP_VIDEO_MODE_OK);
-    memset(&fake, 0, sizeof(fake));
-    make_io(&fake, &io);
-    assert(PsAppVideoMode_Commit(&io, &profile, source_width, source_height,
-                                 stride, frame0) ==
-           PS_APP_VIDEO_MODE_ERR_ARGUMENT);
-    assert(fake.write_count == 0U);
+    fake.control = nondet_uint();
+    if (disconnect != 0U) {
+        assert(VideoOut_Disconnect(&io) == 0);
+        assert(fake.write_count == 1U);
+        assert(fake.write_offsets[0] == FORMAL_CONTROL);
+        assert(fake.write_values[0] == ((fake.control & ~0xf9U) | 0xc0U));
+    } else {
+        assert(VideoOut_ForceDviSafe(&io) == 0);
+        assert(fake.write_count == 2U);
+        assert(fake.write_offsets[0] == FORMAL_INPUT_SIZE);
+        assert(fake.write_values[0] == ((480U << 16U) | 640U));
+        assert(fake.write_offsets[1] == FORMAL_CONTROL);
+        assert(fake.write_values[1] == ((fake.control & ~0xfeU) | 0xc0U));
+    }
+    assert(fake.write_overflow == 0U);
 }

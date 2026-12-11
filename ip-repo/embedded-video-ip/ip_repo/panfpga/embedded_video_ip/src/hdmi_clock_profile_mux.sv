@@ -177,8 +177,8 @@ module hdmi_four_mode_clocks (
  BUFG hd_reference_buf (.I(hd_ref_raw),.O(hd_ref));
  reg [1:0] applied_mode;
  reg [1:0] mode_request_q;
- wire reference_locked = (applied_mode==0) ? vga_locked : hd_locked;
- (* ASYNC_REG="TRUE" *) reg [1:0] lock_sync, ref_lock_sync;
+ (* ASYNC_REG="TRUE", SHREG_EXTRACT="NO" *) reg [1:0] lock_sync, vga_lock_sync, hd_lock_sync;
+ wire ref_locked_sync = (applied_mode==0) ? vga_lock_sync[1] : hd_lock_sync[1];
  wire mmcm_locked, mmcm_feedback, logic_pixel_raw, monitor_raw;
  wire [15:0] drp_do; wire drp_ready;
  reg [6:0] drp_addr; reg [15:0] drp_di; reg drp_en, drp_we;
@@ -206,7 +206,7 @@ module hdmi_four_mode_clocks (
   .I(raw_pixel), .CE(1'b1), .CLR(bufr_clear), .O(serdes_pixel_clk));
  BUFG logic_pixel_buffer (.I(logic_pixel_raw),.O(pixel_clk));
  BUFG serial_monitor_buffer (.I(monitor_raw),.O(serial_monitor_clk));
- assign locked=(state==0) && (mode_request_q==applied_mode) && lock_sync[1] && ref_lock_sync[1];
+ assign locked=(state==0) && (mode_request_q==applied_mode) && lock_sync[1] && ref_locked_sync;
  function automatic [6:0] reg_addr(input [2:0] i);
   case(i)
    0:reg_addr=7'h08; 1:reg_addr=7'h09;
@@ -215,14 +215,18 @@ module hdmi_four_mode_clocks (
   endcase
  endfunction
  always @(posedge ctrl_clk or negedge resetn) begin
-  if(!resetn) begin lock_sync<=0;ref_lock_sync<=0;end
-  else begin lock_sync<={lock_sync[0],mmcm_locked};ref_lock_sync<={ref_lock_sync[0],reference_locked};end
+  if(!resetn) begin lock_sync<=0;vga_lock_sync<=0;hd_lock_sync<=0;end
+  else begin
+   lock_sync<={lock_sync[0],mmcm_locked};
+   vga_lock_sync<={vga_lock_sync[0],vga_locked};
+   hd_lock_sync<={hd_lock_sync[0],hd_locked};
+  end
  end
  // Drive the BUFR asynchronous clear directly from a control-domain
  // register. Lock loss and MMCM reset clear the divided serializer clock.
  always @(posedge ctrl_clk or negedge resetn) begin
   if(!resetn) bufr_clear<=1'b1;
-  else if(mmcm_reset || !lock_sync[1] || !ref_lock_sync[1]) bufr_clear<=1'b1;
+  else if(mmcm_reset || !lock_sync[1] || !ref_locked_sync) bufr_clear<=1'b1;
   else bufr_clear<=1'b0;
  end
  // Only output dividers change. Feedback multiplier and loop filter stay M=5.
@@ -235,8 +239,8 @@ module hdmi_four_mode_clocks (
    mode_request_q<=mode;
    case(state)
     0:if(mode_request_q!=applied_mode)begin mmcm_reset<=1;settle<=0;state<=7;end
-      else if(!ref_lock_sync[1])begin mmcm_reset<=1;settle<=0;index<=0;state<=1;end
-    1:if(settle==31 && ref_lock_sync[1])begin index<=0;state<=2;end else if(settle!=31)settle<=settle+1'b1;
+      else if(!ref_locked_sync)begin mmcm_reset<=1;settle<=0;index<=0;state<=1;end
+    1:if(settle==31 && ref_locked_sync)begin index<=0;state<=2;end else if(settle!=31)settle<=settle+1'b1;
     2:begin drp_addr<=reg_addr(index);drp_en<=1;state<=3;end
     3:if(drp_ready)begin drp_old<=drp_do;state<=4;end
     4:begin
@@ -253,7 +257,7 @@ module hdmi_four_mode_clocks (
       if(index==5)begin mmcm_reset<=0;state<=6;settle<=0;end
       else begin index<=index+1'b1;state<=2;end
     end
-    6:if(!ref_lock_sync[1])begin mmcm_reset<=1;index<=0;settle<=0;state<=1;end
+    6:if(!ref_locked_sync)begin mmcm_reset<=1;index<=0;settle<=0;state<=1;end
       else if(lock_sync[1])begin
         if(settle==31)state<=0;else settle<=settle+1'b1;
       end else settle<=0;

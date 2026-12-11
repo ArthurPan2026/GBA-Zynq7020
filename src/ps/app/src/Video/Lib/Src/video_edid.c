@@ -186,13 +186,20 @@ static VideoEdidStatus VideoEdid_ParseVideoBlock(const uint8_t *payload,
         return VIDEO_EDID_STATUS_MALFORMED;
     for (offset = 0U; offset < length; ++offset) {
         uint8_t svd = payload[offset];
-        uint8_t vic = (uint8_t)(svd & 0x7fU);
-        if (vic == 0U)
+        uint8_t is_native;
+        uint8_t vic;
+        if ((svd == 0U) || (svd == 0x80U) || (svd >= 254U))
             return VIDEO_EDID_STATUS_MALFORMED;
+        /* CTA-861-G: 1..64 non-native, 129..192 native (VIC 1..64),
+         * 65..127 non-native, 193..253 non-native high VICs (>127). */
+        if (svd >= 193U)
+            continue;
+        is_native = (uint8_t)((svd >= 129U) && (svd <= 192U));
+        vic = is_native ? (uint8_t)(svd & 0x7fU) : svd;
         if (sink != 0) {
             sink->supported_vic[vic] = 1U;
             sink->explicitly_advertised_vic[vic] = 1U;
-            if ((svd & CTA_SVD_NATIVE_BIT) != 0U)
+            if (is_native != 0U)
                 sink->native_vic[vic] = 1U;
         }
     }

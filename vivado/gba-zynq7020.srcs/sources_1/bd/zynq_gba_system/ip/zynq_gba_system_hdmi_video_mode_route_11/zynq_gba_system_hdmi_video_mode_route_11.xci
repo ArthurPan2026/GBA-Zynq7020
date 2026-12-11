@@ -1,14 +1,14 @@
 {
   "schema": "xilinx.com:schema:json_instance:1.0",
   "ip_inst": {
-    "xci_name": "zynq_gba_system_hdmi_video_mode_route_8",
+    "xci_name": "zynq_gba_system_hdmi_video_mode_route_11",
     "cell_name": "hdmi_video_mode_route",
     "component_reference": "xilinx.com:module_ref:gba_axis_video_mode_route_bd:1.0",
     "ip_revision": "1",
-    "gen_directory": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_mode_route_8",
+    "gen_directory": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_mode_route_11",
     "parameters": {
       "component_parameters": {
-        "Component_Name": [ { "value": "zynq_gba_system_hdmi_video_mode_route_8", "resolve_type": "user", "usage": "all" } ]
+        "Component_Name": [ { "value": "zynq_gba_system_hdmi_video_mode_route_11", "resolve_type": "user", "usage": "all" } ]
       },
       "project_parameters": {
         "ARCHITECTURE": [ { "value": "zynq", "resolve_type": "generated", "usage": "all" } ],
@@ -27,7 +27,7 @@
         "IPCONTEXT": [ { "value": "IP_Integrator" } ],
         "IPREVISION": [ { "value": "1" } ],
         "MANAGED": [ { "value": "TRUE" } ],
-        "OUTPUTDIR": [ { "value": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_mode_route_8" } ],
+        "OUTPUTDIR": [ { "value": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_mode_route_11" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
         "SHAREDDIR": [ { "value": "../../ipshared" } ],
         "SWVERSION": [ { "value": "2025.2.1" } ],
@@ -215,5 +215,5 @@
       }
     }
   },
-  "checksum": "3e52ad7a"
+  "checksum": "ed4322bc"
 }

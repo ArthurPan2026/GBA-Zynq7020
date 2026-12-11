@@ -6,7 +6,7 @@
 
 图 1 Zynq-7000 PS 运行 FreeRTOS 应用，PL 运行 GBA 核心、帧采集、PCM 和显示接口。PS 将 SD ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布与 VDMA 帧缓冲。PL Capture BRAM 保存 240×160 RGB565 游戏帧快照。
 
-PS 应用管理 SD ROM、存档、USB 手柄和中文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.0 输出 HDMI 视频流。
+PS 应用管理 SD ROM、存档、USB 手柄和中文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.2 输出 HDMI 视频流。
 
 PL 的 GBA 核心产生游戏像素与 PCM。音频封装将 16-bit PCM 放入 24-bit 槽位，低位补 8 个零，送入 HDMI 双声道 AXI 流。音频路由支持 HDMI 与 I²S。
 
@@ -32,4 +32,4 @@ EmbeddedVideoIP 使用 MMCM、BUFIO、BUFR 和 OSERDESE2 输出 TMDS。GBA 保�
 
 Vivado 入口为 `vivado/gba-zynq7020.xpr`。FPGAFlow 使用项目清单构建 hardware、platform、app 和 boot，输入未变时按哈希复用。IP 更新使用相邻 canonical 仓库和 `fpga-workspace.toml`。运行档案保存于 `build/fpga-flow/runs/`。
 
-当前 EmbeddedVideoIP 版本为 `1.1.0 / coreRevision 4`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），GBA 核心运行于 16.78 MHz 并内置 MIT 协议 Cult-of-GBA Open BIOS。历史四模式采集见[2026-12-03 dev28 验证记录](validation-2026-12-03-dev28.md)，近期核心与 BIOS 验证见[2026-12-10 BIOS 与时序排查](investigation-2026-12-10-bios-and-cputurbo-fixes.md)。
+当前 EmbeddedVideoIP 版本为 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），GBA 核心运行于 16.78 MHz 并内置 MIT 协议 Cult-of-GBA Open BIOS。历史四模式采集见[2026-12-03 dev28 验证记录](validation-2026-12-03-dev28.md)，近期核心与 BIOS 验证见[2026-12-10 BIOS 与时序排查](investigation-2026-12-10-bios-and-cputurbo-fixes.md)。

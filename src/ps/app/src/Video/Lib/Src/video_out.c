@@ -389,9 +389,10 @@ int VideoOut_ForceDviSafe(const VideoOutIo *io)
     uint32_t control;
     if (!VideoOut_ValidIo(io))
         return -1;
+    io->write_reg(io->context, REG_INPUT_SIZE, (480U << 16) | 640U);
     control = VideoOut_ReadControl(io);
-    control &= ~(CTRL_COMMIT | CTRL_HDMI_LINK | CTRL_YCBCR |
-                 CTRL_HDMI_AUDIO | CTRL_AUDIO_MUTE);
+    control &= ~(CTRL_COMMIT | (3U << CTRL_MODE_SHIFT) | CTRL_HDMI_LINK |
+                 CTRL_YCBCR | CTRL_HDMI_AUDIO | CTRL_AUDIO_MUTE);
     control |= CTRL_AUDIO_MUTE | CTRL_COMMIT;
     return VideoOut_WriteControl(io, control);
 }

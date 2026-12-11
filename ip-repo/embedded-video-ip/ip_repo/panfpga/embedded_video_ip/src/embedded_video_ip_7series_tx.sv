@@ -76,7 +76,7 @@ module embedded_video_ip_7series_tx #(
   logic [23:0] packet_header;
   logic [55:0] packet_sub0, packet_sub1, packet_sub2, packet_sub3;
   logic [31:0] active_pixel_clock_hz;
-  logic [1:0] mode_profile_meta, mode_profile_sync;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic [1:0] mode_profile_meta, mode_profile_sync;
   logic [31:0] active_h_total, active_h_active_size, active_h_sync_start;
   logic active_hsync_active_level;
   logic [7:0] active_video_vic;
@@ -86,7 +86,7 @@ module embedded_video_ip_7series_tx #(
   logic [9:0] tmds_lane0, tmds_lane1, tmds_lane2;
   logic [23:0] encoder_pixel_rbg;
   logic [23:0] encoder_rgb_pixel_rbg, encoder_ycbcr_pixel_rbg;
-  (* ASYNC_REG = "TRUE" *) logic output_color_meta, output_color_sync;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic output_color_meta, output_color_sync;
   logic underflow_pixel, overflow_audio;
   integer pipe_index;
 
@@ -200,11 +200,13 @@ module embedded_video_ip_7series_tx #(
       end
     end
   endgenerate
+  // DVI 使用全范围 RGB。量化选择与像素一起进入流水线。
+  wire [7:0] rgb_quantization_vic = hdmi_mode_active ? active_video_vic : 8'd1;
   generate
     if (DYNAMIC_COLOR_MODE && (OUTPUT_COLOR_DEPTH == 8)) begin : g_runtime_color_mode
       hdmi_rgb_quantization_pipeline #(.LATENCY(VIDEO_LOOKAHEAD_CYCLES)) u_rgb_pipeline (
         .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
-        .video_vic(active_video_vic), .rgb_full_rbg(video_rgb),
+        .video_vic(rgb_quantization_vic), .rgb_full_rbg(video_rgb),
         .rgb_default_rbg(encoder_rgb_pixel_rbg)
       );
       hdmi_rgb_to_ycbcr444_pipeline #(
@@ -215,22 +217,29 @@ module embedded_video_ip_7series_tx #(
         .rgb_rbg(video_rgb), .ycbcr_rbg(encoder_ycbcr_pixel_rbg)
       );
       always_comb
-        encoder_pixel_rbg = output_color_sync ? encoder_ycbcr_pixel_rbg :
-                                                encoder_rgb_pixel_rbg;
+        encoder_pixel_rbg = hdmi_mode_active && output_color_sync ? encoder_ycbcr_pixel_rbg :
+                                                                    encoder_rgb_pixel_rbg;
     end else if ((OUTPUT_COLOR_DEPTH == 8) && (OUTPUT_COLOR_MODE == 0)) begin : g_rgb_8bit
       hdmi_rgb_quantization_pipeline #(.LATENCY(VIDEO_LOOKAHEAD_CYCLES)) u_color_pipeline (
         .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
-        .video_vic(active_video_vic), .rgb_full_rbg(video_rgb),
+        .video_vic(rgb_quantization_vic), .rgb_full_rbg(video_rgb),
         .rgb_default_rbg(encoder_pixel_rbg)
       );
     end else if ((OUTPUT_COLOR_DEPTH == 8) && (OUTPUT_COLOR_MODE == 1)) begin : g_ycbcr444_8bit
+      hdmi_rgb_quantization_pipeline #(.LATENCY(VIDEO_LOOKAHEAD_CYCLES)) u_dvi_rgb_pipeline (
+        .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
+        .video_vic(8'd1), .rgb_full_rbg(video_rgb),
+        .rgb_default_rbg(encoder_rgb_pixel_rbg)
+      );
       hdmi_rgb_to_ycbcr444_pipeline #(
         .COLORIMETRY(COLORIMETRY), .YCC_RANGE(YCC_RANGE),
         .LATENCY(VIDEO_LOOKAHEAD_CYCLES)
       ) u_color_pipeline (
         .pixel_clk(pixel_clk), .resetn(pixel_aresetn),
-        .rgb_rbg(video_rgb), .ycbcr_rbg(encoder_pixel_rbg)
+        .rgb_rbg(video_rgb), .ycbcr_rbg(encoder_ycbcr_pixel_rbg)
       );
+      always_comb
+        encoder_pixel_rbg = hdmi_mode_active ? encoder_ycbcr_pixel_rbg : encoder_rgb_pixel_rbg;
     end else begin : g_unsupported_color_profile
       // Fail closed in hardware and stop simulation: 10-bit Deep Color needs
       // HDMI pixel-group packing and a 1.25x TMDS clock profile that this TX

@@ -53,13 +53,13 @@ module hdmi_mode_transition_ctrl #(
   state_t state;
   logic [1:0] pending_mode;
 
-  (* ASYNC_REG = "TRUE" *) logic pixel_vsync_meta;
-  (* ASYNC_REG = "TRUE" *) logic pixel_vsync_sync;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic pixel_vsync_meta;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic pixel_vsync_sync;
   logic pixel_vsync_prev;
   logic pixel_vsync_rise;
 
-  logic [1:0] clock_locked_pipe;
-  logic [1:0] clock_locked_sync;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic [1:0] clock_locked_meta;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic [1:0] clock_locked_sync;
 
   logic [LOCK_STABLE_WIDTH-1:0] lock_stable_count;
   logic [LOCK_TIMER_WIDTH-1:0] lock_timer;
@@ -101,14 +101,14 @@ module hdmi_mode_transition_ctrl #(
       pixel_vsync_meta <= 1'b0;
       pixel_vsync_sync <= 1'b0;
       pixel_vsync_prev <= 1'b0;
-      clock_locked_pipe <= 2'b00;
+      clock_locked_meta <= 2'b00;
       clock_locked_sync <= 2'b00;
     end else begin
       pixel_vsync_meta <= pixel_vsync_async;
       pixel_vsync_sync <= pixel_vsync_meta;
       pixel_vsync_prev <= pixel_vsync_sync;
-      clock_locked_pipe <= clock_locked;
-      clock_locked_sync <= clock_locked_pipe;
+      clock_locked_meta <= clock_locked;
+      clock_locked_sync <= clock_locked_meta;
     end
   end
 

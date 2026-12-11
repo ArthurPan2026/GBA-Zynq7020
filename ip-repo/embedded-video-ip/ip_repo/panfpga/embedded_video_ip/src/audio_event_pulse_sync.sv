@@ -8,8 +8,8 @@ module audio_event_pulse_sync (
   output logic dst_pulse
 );
   logic src_toggle;
-  (* ASYNC_REG = "TRUE" *) logic dst_sync_meta;
-  (* ASYNC_REG = "TRUE" *) logic dst_sync;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic dst_sync_meta;
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) logic dst_sync;
   logic dst_sync_delayed;
 
   // 用翻转状态跨域传递单拍事件；音频欠载/溢出事件远慢于同步器延迟。

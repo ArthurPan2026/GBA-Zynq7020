@@ -4025,7 +4025,7 @@
       },
       "hdmi_video_pipeline": {
         "vlnv": "panfpga.org:video:embedded_video_ip:2.0",
-        "ip_revision": "4",
+        "ip_revision": "5",
         "xci_name": "zynq_gba_system_hdmi_video_pipeline_2",
         "xci_path": "ip/zynq_gba_system_hdmi_video_pipeline_2/zynq_gba_system_hdmi_video_pipeline_2.xci",
         "inst_hier_path": "hdmi_video_pipeline",
@@ -4961,8 +4961,8 @@
       "hdmi_video_mode_route": {
         "vlnv": "xilinx.com:module_ref:gba_axis_video_mode_route_bd:1.0",
         "ip_revision": "1",
-        "xci_name": "zynq_gba_system_hdmi_video_mode_route_8",
-        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_8/zynq_gba_system_hdmi_video_mode_route_8.xci",
+        "xci_name": "zynq_gba_system_hdmi_video_mode_route_11",
+        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_11/zynq_gba_system_hdmi_video_mode_route_11.xci",
         "inst_hier_path": "hdmi_video_mode_route",
         "has_run_ip_tcl": "true",
         "reference_info": {
@@ -5582,7 +5582,7 @@
           "hdmi_gba_nn_canvas/aresetn"
         ]
       },
-      "hdmi_video_mode_route_debug_status": {
+      "hdmi_video_mode_route_debug_status1": {
         "ports": [
           "hdmi_video_mode_route/debug_status",
           "hdmi_video_cfg_gpio/gpio2_io_i"

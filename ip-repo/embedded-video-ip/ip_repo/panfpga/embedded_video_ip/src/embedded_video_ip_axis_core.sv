@@ -92,6 +92,7 @@ module embedded_video_ip_axis_core #(
   logic [11:0] pixels_in_line;
   logic [11:0] lines_in_frame;
   logic frame_active;
+  logic [31:0] frame_input_size;
   logic stream_fire;
   logic [31:0] status_value;
 
@@ -291,9 +292,9 @@ module embedded_video_ip_axis_core #(
                   ((candidate_control[2:1] != control_reg[2:1]) ||
                    video_mode_error))
                 video_mode_commit <= 1'b1;
+              if (write_strb[1] && write_data[8])
+                video_mode_error_clear <= 1'b1;
             end
-            if (write_strb[1] && write_data[8])
-              video_mode_error_clear <= 1'b1;
           end
           REG_INPUT_SIZE: begin
             logic [31:0] merged_size;
@@ -342,6 +343,7 @@ module embedded_video_ip_axis_core #(
       pixels_in_line <= 12'd0;
       lines_in_frame <= 12'd0;
       frame_active <= 1'b0;
+      frame_input_size <= 32'd0;
       frame_count <= 32'd0;
       frame_error_flags <= 32'd0;
     end else if (stream_fire) begin
@@ -350,9 +352,11 @@ module embedded_video_ip_axis_core #(
         if (frame_active) begin
           if (pixels_in_line != 0)
             frame_error_flags[0] <= 1'b1;
-          if (lines_in_frame != input_size_reg[31:16])
+          if (lines_in_frame != frame_input_size[31:16])
             frame_error_flags[1] <= 1'b1;
         end
+        // 帧首锁存尺寸，切换分辨率后仍用旧尺寸核验上一帧。
+        frame_input_size <= input_size_reg;
         frame_active <= 1'b1;
         frame_count <= frame_count + 1'b1;
         pixels_in_line <= 12'd1;
@@ -366,10 +370,13 @@ module embedded_video_ip_axis_core #(
       end else if (!frame_active) begin
         frame_error_flags[2] <= 1'b1;
       end else if (s_axis_video_tlast) begin
-        if (next_line_pixels != input_size_reg[15:0])
+        if (next_line_pixels != frame_input_size[15:0])
           frame_error_flags[0] <= 1'b1;
         pixels_in_line <= 12'd0;
         lines_in_frame <= lines_in_frame + 1'b1;
+      end else if (next_line_pixels[12]) begin
+        pixels_in_line <= 12'hfff;
+        frame_error_flags[0] <= 1'b1;
       end else begin
         pixels_in_line <= next_line_pixels[11:0];
       end

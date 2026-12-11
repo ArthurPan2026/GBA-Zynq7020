@@ -75,7 +75,7 @@ module gba_axis_video_mode_route #(
 );
   (* ASYNC_REG = "TRUE" *) reg [1:0] game_mode_sync;
   wire game_path_active = game_mode_sync[1];
-  reg [25:0] output_fifo [0:1];
+  reg [27:0] output_fifo [0:1];
   reg output_write_ptr;
   reg output_read_ptr;
   reg [1:0] output_count;
@@ -104,6 +104,7 @@ module gba_axis_video_mode_route #(
   reg [11:0] output_lines_in_frame;
   reg output_frame_active;
   reg output_frame_valid;
+  reg [1:0] output_frame_mode;
   reg output_frame_complete_toggle;
   reg output_frame_protocol_error_sticky;
 
@@ -129,8 +130,8 @@ module gba_axis_video_mode_route #(
     end
   endfunction
 
-  wire [11:0] configured_frame_width = expected_output_width(cfg[1:0]);
-  wire [11:0] configured_frame_height = expected_output_height(cfg[1:0]);
+  wire [11:0] frame_width = expected_output_width(output_frame_mode);
+  wire [11:0] frame_height = expected_output_height(output_frame_mode);
   wire [12:0] next_output_pixels = {1'b0, output_pixels_in_line} + 13'd1;
   wire [12:0] next_output_lines = {1'b0, output_lines_in_frame} + 13'd1;
 
@@ -162,6 +163,7 @@ module gba_axis_video_mode_route #(
       output_lines_in_frame <= 12'd0;
       output_frame_active <= 1'b0;
       output_frame_valid <= 1'b0;
+      output_frame_mode <= 2'd0;
       output_frame_complete_toggle <= 1'b0;
       output_frame_protocol_error_sticky <= 1'b0;
     end else if (!stream_flushn) begin
@@ -173,6 +175,8 @@ module gba_axis_video_mode_route #(
       output_frame_valid <= 1'b0;
     end else if (output_fifo_output_fire) begin
       if (m_axis_tuser) begin
+        // 使用帧首入队时的模式，配置更新不改变在途帧的校验尺寸。
+        output_frame_mode <= output_fifo[output_read_ptr][27:26];
         if (output_frame_active)
           output_frame_protocol_error_sticky <= 1'b1;
         output_pixels_in_line <= 12'd1;
@@ -187,10 +191,10 @@ module gba_axis_video_mode_route #(
       end else if (!output_frame_active) begin
         output_frame_protocol_error_sticky <= 1'b1;
       end else if (m_axis_tlast) begin
-        if (next_output_pixels != configured_frame_width)
+        if (next_output_pixels != frame_width)
           output_frame_protocol_error_sticky <= 1'b1;
-        if (next_output_lines == configured_frame_height) begin
-          if ((next_output_pixels == configured_frame_width) &&
+        if (next_output_lines == frame_height) begin
+          if ((next_output_pixels == frame_width) &&
               output_frame_valid) begin
             output_frame_complete_toggle <= ~output_frame_complete_toggle;
           end else begin
@@ -200,10 +204,10 @@ module gba_axis_video_mode_route #(
           output_lines_in_frame <= 12'd0;
           output_frame_active <= 1'b0;
           output_frame_valid <= 1'b0;
-        end else if (next_output_lines < configured_frame_height) begin
+        end else if (next_output_lines < frame_height) begin
           output_pixels_in_line <= 12'd0;
           output_lines_in_frame <= next_output_lines[11:0];
-          if (next_output_pixels != configured_frame_width)
+          if (next_output_pixels != frame_width)
             output_frame_valid <= 1'b0;
         end else begin
           output_frame_protocol_error_sticky <= 1'b1;
@@ -214,7 +218,7 @@ module gba_axis_video_mode_route #(
         end
       end else begin
         output_pixels_in_line <= next_output_pixels[11:0];
-        if (next_output_pixels >= configured_frame_width) begin
+        if (next_output_pixels >= frame_width) begin
           output_frame_protocol_error_sticky <= 1'b1;
           output_frame_valid <= 1'b0;
         end
@@ -262,7 +266,7 @@ module gba_axis_video_mode_route #(
         output_count <= 2'd0;
       end else begin
         if (output_fifo_input_fire) begin
-          output_fifo[output_write_ptr] <= selected_input_word;
+          output_fifo[output_write_ptr] <= {cfg[1:0], selected_input_word};
           output_write_ptr <= ~output_write_ptr;
         end
         if (output_fifo_output_fire)
