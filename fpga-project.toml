@@ -240,7 +240,7 @@ description = "Migrated FPGA project"
 id = "gba-zynq7020"
 name = "GBA-Zynq7020"
 profile = "custom"
-version = "1.0.1"
+version = "1.1.0"
 
 [release]
 optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "rtl-legacy-unit", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]

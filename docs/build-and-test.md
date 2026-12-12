@@ -53,7 +53,7 @@ Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用
 
 ## QSPI
 
-以下内容仅供正式发布维护使用。主分支候选版本尚未完成 QSPI 验收。日常验证使用 JTAG。
+以下内容仅供正式发布维护使用。v1.1.0 的镜像校验值和启动记录见[验证矩阵](verification.md#v110-qspi-烧录记录)。日常验证使用 JTAG。
 
 ```sh
 fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi --allow-destructive --allow-side-effects

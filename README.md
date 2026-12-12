@@ -4,7 +4,7 @@ GBA-Zynq7020 在 Digilent Zybo Z7-20 上运行 Game Boy Advance 游戏。FPGA �
 
 ## 版本状态
 
-当前正式版为 [v1.0.1](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.0.1)。主分支正在准备 v1.1.0，已在 Zybo Z7-20 上通过四档 HDMI 的 JTAG 回归。新版 QSPI 烧录和断电冷启动尚待验证。
+当前正式版为 [v1.1.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.0)。Zybo Z7-20 启动镜像已通过 QSPI 写入、读回校验和断电冷启动验证。
 
 ## 主要功能
 

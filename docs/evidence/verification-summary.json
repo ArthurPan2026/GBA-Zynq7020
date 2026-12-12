@@ -1,4 +1,11 @@
 {
+  "release": {
+    "version": "1.1.0",
+    "app_run": "20261212T103702Z-671abd5908",
+    "boot_sha256": "ad636b09ffaa3025bef8e218f1b585ab6334b0a5452fa4529aced9ee36c8ac6e",
+    "qspi_verify": true,
+    "power_cycle": "operator_confirmed"
+  },
   "schema_version": 1,
   "board": "Zybo Z7-20",
   "date": "2026-12-12",
