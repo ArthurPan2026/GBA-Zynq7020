@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "board": "Zybo Z7-20",
+  "date": "2026-12-12",
+  "toolchain": "Vivado / Vitis 2025.2.1",
+  "baseline": "53a637e284f76e134fedf6d59bcda7673109b483",
+  "source_state": "基线叠加未提交的性能修复，输入以阶段指纹标识",
+  "hardware": {
+    "run": "20261212T065936Z-c4653a6a64",
+    "fingerprint": "ab19931280e6222bc87cdcc6c92f8dd71390973d7c259e819fba18562fa8e69f",
+    "bit_sha256": "fa35fc0fd51594e7a506cffa647c56d270b4852ef6ab2ce0a5c7c964eef6427f",
+    "xsa_sha256": "441118548ec334d7fd262bfd13d4e29c46eb9d7c87acf1fefb733b15f6efaf60",
+    "wns_ns": 0.522,
+    "whs_ns": 0.204,
+    "drc_errors": 0,
+    "oserdes_exceptions": 8
+  },
+  "measured_app": {
+    "run": "20261212T095944Z-fffb5792d5",
+    "fingerprint": "f74701b97eed14bd5ac0a21f9d33424e27588f24d9419a2189d28cfdee458d8a",
+    "elf_sha256": "012504a895c6b6453b0ea2c011450cd01bf0c00d023ebb60aab57ab0692ae358",
+    "jtag": "20261212T100023Z-e3e9da20df"
+  },
+  "about_page_only": {
+    "run": "20261212T103702Z-671abd5908",
+    "elf_sha256": "ab7d1d0c48d495098590091168e86c2af288377fd46664ae3f1d75cf63a93ca9",
+    "jtag": "20261212T103748Z-a8592698c1",
+    "display": "v1.1.0",
+    "performance_regression": false
+  },
+  "criteria": {
+    "cold_missing": 0,
+    "min_window_ms": 10000,
+    "fps": [
+      58,
+      60.5
+    ],
+    "evip_tolerance_fps": 1,
+    "ppm_exclusive": 600,
+    "gap_ms_exclusive": 100
+  },
+  "historical": [
+    {
+      "date": "2026-11-18",
+      "boot_sha256": "04130d9438ca0dd051f4a3c58604f695e191db98d12bcda8cf47b365bd3504dc"
+    },
+    {
+      "date": "2026-11-19",
+      "wns_ns": 0.111,
+      "whs_ns": 0.015,
+      "hdmi_audio_capture_seconds": 12
+    }
+  ],
+  "windows": [
+    {"series":"games","mode":"1080p60","game":"MechPlatoon","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000961,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":57392,"cycles_missing_delta":57392,"target_cycles_delta":166670256,"cycles_missing_ppm":344,"peak_miss":8,"cap_gap_ms":20,"submit_gap_ms":30,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"MechPlatoon","window":2,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":57392,"miss_end":57392,"cycles_missing_delta":0,"target_cycles_delta":166670281,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"MechPlatoon","window":3,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":60,"miss_start":57392,"miss_end":57392,"cycles_missing_delta":0,"target_cycles_delta":166670322,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"我们的太阳","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000969,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"我们的太阳","window":1,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670239,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"我们的太阳","window":2,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670232,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"我们的太阳","window":3,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670305,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"电梯大战 - 旧&新","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000967,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"电梯大战 - 旧&新","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670233,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"电梯大战 - 旧&新","window":2,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670266,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"电梯大战 - 旧&新","window":3,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670241,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"精灵宝可梦 - 白金光","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000951,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"精灵宝可梦 - 白金光","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670266,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"精灵宝可梦 - 白金光","window":2,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670269,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"精灵宝可梦 - 白金光","window":3,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670251,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"赛尔达传说 - 缩小帽","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000963,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"赛尔达传说 - 缩小帽","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670234,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"赛尔达传说 - 缩小帽","window":2,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670238,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"赛尔达传说 - 缩小帽","window":3,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670313,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"黄金太阳 - 失落的时代","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000966,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"黄金太阳 - 失落的时代","window":1,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670374,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"黄金太阳 - 失落的时代","window":2,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670427,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"games","mode":"1080p60","game":"黄金太阳 - 失落的时代","window":3,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166670321,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"480p60","game":"MechPlatoon","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000963,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"480p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":57655,"cycles_missing_delta":57655,"target_cycles_delta":166670250,"cycles_missing_ppm":345,"peak_miss":9,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"480p60","game":"MechPlatoon","window":2,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":57655,"miss_end":57655,"cycles_missing_delta":0,"target_cycles_delta":166670229,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"480p60","game":"MechPlatoon","window":3,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":57655,"miss_end":57655,"cycles_missing_delta":0,"target_cycles_delta":166670221,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"720p60","game":"MechPlatoon","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000945,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"720p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":57653,"cycles_missing_delta":57653,"target_cycles_delta":166670393,"cycles_missing_ppm":345,"peak_miss":9,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"720p60","game":"MechPlatoon","window":2,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":57653,"miss_end":57653,"cycles_missing_delta":0,"target_cycles_delta":166670245,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"720p60","game":"MechPlatoon","window":3,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":57653,"miss_end":57653,"cycles_missing_delta":0,"target_cycles_delta":166670219,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p30","game":"MechPlatoon","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":30,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50001039,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p30","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":30,"miss_start":0,"miss_end":57629,"cycles_missing_delta":57629,"target_cycles_delta":166670225,"cycles_missing_ppm":345,"peak_miss":9,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p30","game":"MechPlatoon","window":2,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":30,"miss_start":57629,"miss_end":57629,"cycles_missing_delta":0,"target_cycles_delta":166670319,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p30","game":"MechPlatoon","window":3,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":30,"miss_start":57629,"miss_end":57629,"cycles_missing_delta":0,"target_cycles_delta":166670277,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p60","game":"MechPlatoon","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000962,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":57632,"cycles_missing_delta":57632,"target_cycles_delta":166670263,"cycles_missing_ppm":345,"peak_miss":9,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p60","game":"MechPlatoon","window":2,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":60,"miss_start":57632,"miss_end":57632,"cycles_missing_delta":0,"target_cycles_delta":166670312,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"modes","mode":"1080p60","game":"MechPlatoon","window":3,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":57632,"miss_end":57632,"cycles_missing_delta":0,"target_cycles_delta":166670245,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"20261212T100110Z-286817fff8","mode":"1080p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.2,"evip_input_sof_fps":60,"miss_start":0,"miss_end":57392,"cycles_missing_delta":57392,"target_cycles_delta":166533267,"cycles_missing_ppm":344,"peak_miss":8,"cap_gap_ms":30,"submit_gap_ms":30,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"20261212T100201Z-b7bb4d6b33","mode":"480p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.2,"evip_input_sof_fps":59.8,"miss_start":0,"miss_end":57467,"cycles_missing_delta":57467,"target_cycles_delta":166585516,"cycles_missing_ppm":344,"peak_miss":9,"cap_gap_ms":20,"submit_gap_ms":30,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"20261212T100303Z-765bf5aa24","mode":"720p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":0,"miss_end":57519,"cycles_missing_delta":57519,"target_cycles_delta":166585751,"cycles_missing_ppm":345,"peak_miss":9,"cap_gap_ms":20,"submit_gap_ms":30,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"20261212T100409Z-f26107513d","mode":"1080p30","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.1,"evip_input_sof_fps":30,"miss_start":0,"miss_end":57631,"cycles_missing_delta":57631,"target_cycles_delta":166670656,"cycles_missing_ppm":345,"peak_miss":8,"cap_gap_ms":20,"submit_gap_ms":40,"faults":0,"dma_errors":0,"passed":true},
+    {"series":"20261212T100520Z-5ba1f4a89e","mode":"1080p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.2,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":0,"miss_end":57583,"cycles_missing_delta":57583,"target_cycles_delta":166582354,"cycles_missing_ppm":345,"peak_miss":9,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true}
+  ]
+}

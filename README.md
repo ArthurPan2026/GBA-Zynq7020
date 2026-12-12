@@ -1,41 +1,32 @@
 # GBA-Zynq7020
 
-GBA-Zynq7020 是基于 Digilent Zybo Z7-20 的开源 FPGA 掌机系统。PL 运行 16.78 MHz GBA 核心、内置 Cult-of-GBA Open BIOS 与音视频输出管线，PS 运行 FreeRTOS 应用，提供中文 LVGL 菜单、USB 手柄、SD 卡 ROM 与存档管理。硬件使用 Vivado 2025.2.1，软件使用 Vitis 2025.2.1，构建与验证由 FPGAFlow 1.1.0 编排。
+GBA-Zynq7020 在 Digilent Zybo Z7-20 上运行 Game Boy Advance 游戏。FPGA 逻辑执行 GBA 核心并输出音视频，ARM 处理器运行 FreeRTOS，负责中文菜单、USB 手柄、SD 卡和存档管理。
+
+## 版本状态
+
+当前正式版为 [v1.0.1](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.0.1)。主分支正在准备 v1.1.0，已在 Zybo Z7-20 上通过四档 HDMI 的 JTAG 回归。新版 QSPI 烧录和断电冷启动尚待验证。
+
+## 主要功能
+
+- 内置 MIT 许可的 Cult-of-GBA Open BIOS，支持 SD 卡加载游戏和管理存档。
+- 中文 LVGL 菜单提供游戏列表、卡带详情和系统设置，支持 USB 手柄和板载按键。
+- 支持 480p60、720p60、1080p30 和 1080p60，提供 EDID 协商、模式预览和 DVI 恢复。
+- 支持 HDMI 双声道 PCM、板载音频和 UART 性能诊断。
 
 ## 系统架构
 
 ![GBA 系统架构](docs/architecture/gba-overview.svg)
 
-图 1 PS 管理应用、输入和存储，PL 执行 GBA 核心与音视频输出。PS 将 SD 卡 ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 同时保存 LVGL 菜单画布与 VDMA 使用的 XRGB8888 游戏帧。PL Capture BRAM 暂存 240×160 RGB565 帧，PS 经 AXI 读取并转换后提交，VDMA 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.2 输出 HDMI 视频与 PCM 音频。帧交接见[架构说明](docs/architecture.md)。
+PS 将游戏装入 DDR。PL 捕获 240×160 帧，PS 检查帧银行并转换像素。VDMA 送出选定帧，画布模块完成缩放，EmbeddedVideoIP 负责显示输出。
 
-## 使用功能
+## 快速开始
 
-- 中文 LVGL 复古像素菜单、卡带详情、系统设置、关于与免责声明页，支持长路径水平滚动。
-- SD 卡 ROM 加载、多类型存档自动识别与串口诊断，USB 手柄（XInput）及板载按键操作。
-- 内置 MIT 协议 Cult-of-GBA Open BIOS，16.78 MHz 周期精确 GBA 核心运行。
-- 480p60、720p60、1080p30 和 1080p60 输出，支持 EDID 协商、模式预览倒计时与 DVI 兼容恢复。
-- HDMI 双声道 PCM 与板载 I²S 音频路由，菜单与游戏共享帧缓冲的首帧确认交接。
-
-最新硬件签核（1080p60 在 XC7Z020-1 上使用超频串行化配置）：全局 post-route setup WNS 为 `+0.559 ns`，hold WHS 为 `+0.228 ns`，TNS/THS 为 `0`，DRC Error 为 `0`。历史四模式采集与资源明细见[2026-12-03 dev28 验证记录](docs/validation-2026-12-03-dev28.md)，近期核心与 BIOS 专项排查见[2026-12-10 核心排查](docs/investigation-2026-12-10-boktai-core-fixes.md)与[2026-12-10 BIOS 与时序排查](docs/investigation-2026-12-10-bios-and-cputurbo-fixes.md)。
-
-## 开始构建
-
-克隆本仓库，安装 [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow)（`v1.1.0`），配置 Vivado/Vitis 路径与开发板连接后运行：
+安装 Vivado/Vitis 2025.2.1、Python 3.15 和 [FPGAFlow v1.2.0](https://github.com/ArthurPan2026/FPGAFlow)。按[开始使用](docs/getting-started.md)配置工具和板卡，在仓库根目录运行以下命令。
 
 ```sh
 fpga-flow --project fpga-project.toml plan --target zybo_z7_20
-fpga-flow --project fpga-project.toml build --stage boot --with-deps
-fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_jtag --allow-destructive
+fpga-flow --project fpga-project.toml build --stage app --with-deps
 ```
-
-仓库附带锁定版本的 EmbeddedVideoIP。更新 IP 时，在相邻目录克隆 [EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP)，通过 workspace 完成验证、打包和导入：
-
-```sh
-fpga-flow --workspace fpga-workspace.toml plan --json
-fpga-flow --workspace fpga-workspace.toml run --allow-side-effects --allow-destructive
-```
-
-GBA host/RTL 回归节点为可选项，使用 `--include-optional` 加入。环境准备见[开始开发](docs/getting-started.md)，阶段、缓存、验证与烧录见[构建和部署](docs/build-and-test.md)。
 
 ## 工程与依赖
 
@@ -48,20 +39,28 @@ GBA host/RTL 回归节点为可选项，使用 `--include-optional` 加入。环
 | `tests/` | 主机测试、RTL 仿真、GBA 核心与系统 RTL 形式化验证（SymbiYosys） |
 | `fpga-project.toml`、`fpga-workspace.toml` | 阶段、验证套件、依赖与跨项目工作流定义 |
 
-EmbeddedVideoIP 当前锁定 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。字体生成与维护流程见[维护说明](docs/fpga-flow-maintainer.md)。
+EmbeddedVideoIP 当前锁定 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。
 
-## 验证与固化
+## 验证范围
 
-- **形式化验证与仿真**：覆盖系统 RTL 形式化属性（`tests/formal/rtl/`）、GBA 核心子模块形式化属性（`tests/formal/gba_core/`）及定向 RTL golden 仿真（`tests/rtl/`）。
-- **QSPI Flash 固化**：v1.0.1 已在 Zybo Z7-20 完成 QSPI 烧录和整镜像回读校验。镜像校验和及烧录记录见[验证矩阵](docs/verification.md#v101-qspi-烧录记录)。
+主分支已完成 Zybo Z7-20 的 JTAG 板级验证，覆盖游戏加载、输入、返回菜单、四档 HDMI 输出及性能测量。1080p60 使用实验性串行化配置，已知时序限制、测试场景及测量数据见[验证说明](docs/verification.md)。
 
-## 文档与许可
+## 文档导航
 
-[系统架构](docs/architecture.md) · [构建和部署](docs/build-and-test.md) · [验证矩阵](docs/verification.md) · [2026-12-10 核心与 BIOS 排查](docs/investigation-2026-12-10-bios-and-cputurbo-fixes.md) · [维护说明](docs/fpga-flow-maintainer.md)
+| 任务 | 文档 |
+|---|---|
+| 配置开发环境、首次下载 | [开始使用](docs/getting-started.md) |
+| 理解 PL、PS 和显示链路 | [系统架构](docs/architecture.md) · [PS 软件架构](docs/software-architecture.md) |
+| 接入或调试手柄 | [输入与 USB Host](docs/input.md) |
+| 更新依赖、编译、仿真及部署 | [构建与测试](docs/build-and-test.md) |
+| 测量帧率和欠拍、核对结果 | [性能测量](docs/performance.md) · [验证说明](docs/verification.md) |
+| 查询版本变化 | [更新日志](CHANGELOG.md) |
+
+## 许可与免责声明
 
 自有 RTL 使用 CERN-OHL-W-2.0，自有 PS 应用使用 Apache-2.0，文档使用 CC-BY-4.0。GBA 核心、开源 BIOS、字体与第三方组件的许可归属见[许可范围](LICENSES/README.md)。
 
-## 免责声明 / Legal Notice
+### 免责声明 / Legal Notice
 
 1. **非官方项目与商标声明**：本项目为个人开源 FPGA 学习与技术研究项目，与 Nintendo Co., Ltd. 无任何隶属、授权或赞助关系。Game Boy Advance / GBA 为 Nintendo Co., Ltd. 的注册商标。
 2. **无版权 ROM 与专有 BIOS**：本仓库及发布固件不包含任何商业游戏 ROM 或官方专有 BIOS（仅内置 MIT 协议开源 Cult-of-GBA BIOS）。使用者须自行确保所用 ROM 镜像来源合法。

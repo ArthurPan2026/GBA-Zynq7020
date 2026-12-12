@@ -32,4 +32,10 @@ EmbeddedVideoIP 使用 MMCM、BUFIO、BUFR 和 OSERDESE2 输出 TMDS。GBA 保�
 
 Vivado 入口为 `vivado/gba-zynq7020.xpr`。FPGAFlow 使用项目清单构建 hardware、platform、app 和 boot，输入未变时按哈希复用。IP 更新使用相邻 canonical 仓库和 `fpga-workspace.toml`。运行档案保存于 `build/fpga-flow/runs/`。
 
-当前 EmbeddedVideoIP 版本为 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），GBA 核心运行于 16.78 MHz 并内置 MIT 协议 Cult-of-GBA Open BIOS。历史四模式采集见[2026-12-03 dev28 验证记录](validation-2026-12-03-dev28.md)，近期核心与 BIOS 验证见[2026-12-10 BIOS 与时序排查](investigation-2026-12-10-bios-and-cputurbo-fixes.md)。
+当前 EmbeddedVideoIP 版本为 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`）。内置 Cult-of-GBA Open BIOS，默认关闭 CPU Turbo。核心按目标周期调度，性能测量采用实际目标事件计数。
+
+## 外部工作内存与观测
+
+Zynq 的 EWRAM 写路径在 gba_memorymux 中对齐数据，ddram_mux 将四位字节掩码放到目标 64 位总线的相应半部。直接和排队请求均携带掩码。非原生字节选通实例仍支持读改写。游戏代码、工作内存和存档的访问语义分别处理。
+
+性能快照和视频帧快照各自使用独立邮箱。PS 通过[硬件契约](../config/ps-pl-contract.json)定义的序号与翻转位请求一致数据。参阅[性能测量](performance.md)和[软件架构](software-architecture.md)。

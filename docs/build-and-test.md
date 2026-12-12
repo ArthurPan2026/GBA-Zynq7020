@@ -2,7 +2,7 @@
 
 ## FPGAFlow 构建
 
-安装 FPGAFlow 1.1.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
+安装 FPGAFlow 1.2.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
 
 ```sh
 fpga-flow --project fpga-project.toml doctor --stage hardware
@@ -21,7 +21,7 @@ fpga-flow --workspace fpga-workspace.toml plan --json
 fpga-flow --workspace fpga-workspace.toml run --allow-side-effects --allow-destructive
 ```
 
-GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。四种模式的 workspace 验证节点在每种模式结束后返回 LVGL 主菜单，再开始下一次模式切换。导入器同步硬件 IP、PS 库及依赖锁，保存 ZIP 和目录树哈希。完成四种模式的采集卡与串口核对后，执行 [QSPI 写入](#qspi)。具体阶段见[维护说明](fpga-flow-maintainer.md)。
+GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。四种模式的 workspace 验证节点在每种模式结束后返回 LVGL 主菜单，再开始下一次模式切换。导入器同步硬件 IP、PS 库及依赖锁，保存 ZIP 和目录树哈希。重新导入前核实版本、发布包哈希及本地差异。
 
 ## Vivado/Vitis GUI
 
@@ -53,6 +53,8 @@ Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用
 
 ## QSPI
 
+以下内容仅供正式发布维护使用。主分支候选版本尚未完成 QSPI 验收。日常验证使用 JTAG。
+
 ```sh
 fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi --allow-destructive --allow-side-effects
 ```
@@ -74,3 +76,47 @@ fpga-flow --project fpga-project.toml validate --suite board-runtime --target zy
 `board-runtime` 检查 UART 返回的时钟、HDMI、VDMA 和音频路由状态。`gameplay-audio-signal` 是独立的 Linux ALSA 采集套件，设置 `FPGA_CAPTURE_FORMAT=alsa` 与 `FPGA_CAPTURE_INPUT` 后运行。Windows DirectShow 采集归档在板级验证记录中。
 
 主机逻辑、RTL、最终时序、板端诊断、图像采集和人工验收的记录方式见[验证矩阵](verification.md)。
+
+## Vitis 增量编译
+
+
+修改应用源码后运行：
+
+```sh
+fpga-flow --project fpga-project.toml build --stage app --with-deps
+```
+
+需要更新启动镜像时运行：
+
+```sh
+fpga-flow --project fpga-project.toml build --stage boot --with-deps
+```
+
+`--with-deps` 会核验前置产物。硬件与 platform 输入未变时，Flow 复用已成功且哈希匹配的产物。应用使用固定的 CMake/Ninja 工作区，保留对象文件与依赖记录。普通 C/C++ 源文件变化只重编受影响的编译单元，然后链接 ELF。共享头文件、编译选项或工具链变化可能触发更多文件重编。
+
+可复用工作区位于 `build/fpga-flow/cache/vitis-app/<key>/`，按 platform、工具链路径、应用模板和 domain 隔离。platform 缓存位于 `build/fpga-flow/cache/vitis-platform/<key>/`，按 XSA 内容、Vitis 版本、FatFs 配置脚本和 FreeRTOS heap 配置隔离。复制到新 run 的相同 XSA 不会仅因路径变化而强制新建 platform。
+
+每次应用构建把 ELF、配置日志和编译日志复制到该 run 的 `work/vitis-result/`，再发布到该 run 的 `work/artifacts/`。后续增量构建不会覆盖历史交付副本。`backend/app.json` 记录实际编译单元数量、是否链接、耗时与增量工作区。
+
+首次建立某个缓存需要完整编译。删除 `cache/` 后，下一次会重新建立缓存。日常修改源码时保留缓存，不使用清理命令。
+
+## 状态与证据
+
+```sh
+fpga-flow --project fpga-project.toml status --stage app
+fpga-flow --project fpga-project.toml history --stage app
+fpga-flow --project fpga-project.toml watch --run-id RUN_ID --follow
+```
+
+Flow 的输入锁与短索引保存在仓库外。完整命令、输入哈希、输出哈希和执行结果保存在 `build/fpga-flow/runs/<run-id>/run.json`。应用增量缓存用于加速编译，验收与部署仍以对应 run 的产物和哈希为准。
+
+## 中文字体
+
+菜单使用 Fusion Pixel Font 的 12、18 和 24 像素字库。字体来源与 SIL OFL 1.1 位于 `src/ps/app/src/third-party/fonts/fusion-pixel-font/`，生成的 C 源码保留字体归属。准备 `fonttools` 和 `lv_font_conv` 后运行以下命令。
+
+```sh
+python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 18 --lv-font-name ps_ui_font_fusion_18 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_18.c
+python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 24 --lv-font-name ps_ui_font_fusion_24 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_24.c
+```
+
+源字库完整字符集参与生成，C 文件随应用编译。调整字号时同步检查 LVGL 配置、菜单布局和链接内存。
