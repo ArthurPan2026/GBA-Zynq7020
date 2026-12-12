@@ -21,6 +21,7 @@ use work.pReg_savestates.all;
 entity gba_memorymux is
    generic
    (
+      native_wram_be : boolean := false;
       is_simu : std_logic;
       Softmap_GBA_Gamerom_ADDR : integer; -- count: 8388608  -- 32 Mbyte Data for GameRom   
       Softmap_GBA_WRam_ADDR    : integer; -- count:   65536  -- 256 Kbyte Data for GBA WRam Large
@@ -41,6 +42,7 @@ entity gba_memorymux is
       sdram_read_data      : in     std_logic_vector(31 downto 0);
       sdram_second_dword   : in     std_logic_vector(31 downto 0);
                                     
+      bus_out_be           : out std_logic_vector(3 downto 0) := "1111";
       bus_out_Din          : out    std_logic_vector(31 downto 0) := (others => '0');
       bus_out_Dout         : in     std_logic_vector(31 downto 0);
       bus_out_Adr          : out    std_logic_vector(25 downto 0) := (others => '0'); -- all addresses are DWORD addresses!
@@ -522,6 +524,7 @@ begin
 
          -- default pulse regs
          bus_out_ena      <= '0';
+         bus_out_be       <= "1111";
          gb_bus_out.ena   <= '0';
          
          save_eeprom      <= '0';
@@ -782,7 +785,7 @@ begin
                      
                         case (mem_bus_Adr(27 downto 24)) is
                            when x"2" => 
-                              if (mem_bus_acc = ACCESS_32BIT) then
+                              if native_wram_be or (mem_bus_acc = ACCESS_32BIT) then
                                  state <= WRITE_WRAMLARGE;
                               else
                                  bus_out_Adr  <= std_logic_vector(to_unsigned(Softmap_GBA_WRam_ADDR, busadr_bits) + unsigned(mem_bus_Adr(17 downto 2)));
@@ -1094,6 +1097,18 @@ begin
                end if;
             
             when WRITE_WRAMLARGE =>
+               -- Data was already aligned to the destination lane at dispatch.
+               if native_wram_be then
+                  if acc_save = ACCESS_8BIT then
+                     bus_out_be <= std_logic_vector(shift_left(to_unsigned(1, 4), to_integer(unsigned(adr_save(1 downto 0)))));
+                  elsif acc_save = ACCESS_16BIT then
+                     if adr_save(1) = '1' then
+                        bus_out_be <= "1100";
+                     else
+                        bus_out_be <= "0011";
+                     end if;
+                  end if;
+               end if;
                bus_out_Din  <= rotate_writedata;
                bus_out_Adr  <= std_logic_vector(to_unsigned(Softmap_GBA_WRam_ADDR, busadr_bits) + unsigned(adr_save(17 downto 2)));
                bus_out_rnw  <= '0';

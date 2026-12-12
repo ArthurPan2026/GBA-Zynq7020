@@ -83,6 +83,7 @@ architecture sim of tb_comprehensive_ddr is
    signal ch1_rnw      : std_logic := '1';
    signal ch1_ready    : std_logic;
 
+   signal ch2_be       : std_logic_vector(3 downto 0);
    signal ch2_addr     : std_logic_vector(27 downto 1) := (others => '0');
    signal ch2_dout     : std_logic_vector(31 downto 0);
    signal ch2_din      : std_logic_vector(31 downto 0) := (others => '0');
@@ -294,6 +295,7 @@ architecture sim of tb_comprehensive_ddr is
          ch1_ready        : out std_logic;
          ch2_addr         : in  std_logic_vector(27 downto 1);
          ch2_dout         : out std_logic_vector(31 downto 0);
+         ch2_be           : in std_logic_vector(3 downto 0);
          ch2_din          : in  std_logic_vector(31 downto 0);
          ch2_req          : in  std_logic;
          ch2_rnw          : in  std_logic;
@@ -466,6 +468,7 @@ begin
          ch1_rnw  => ch1_rnw,
          ch1_ready => ch1_ready,
          ch2_addr => ch2_addr,  ch2_dout => ch2_dout,
+         ch2_be   => ch2_be,
          ch2_din  => ch2_din,   ch2_req  => ch2_req,
          ch2_rnw  => ch2_rnw,   ch2_ready => ch2_ready,
          ch3_addr => ch3_addr,  ch3_dout => ch3_dout,
@@ -485,6 +488,24 @@ begin
    -- ch1_addr maps 27:1 from the 25-bit DWORD sdram_read_addr
    -- ============================================================
    ch1_addr <= "00" & sdram_read_addr(24 downto 1) & "0";
+   ch2_addr <= bus_out_Adr & '0';
+   ch2_req <= bus_out_ena;
+   ch2_din <= bus_out_Din;
+   ch2_rnw <= bus_out_rnw;
+   bus_out_done <= ch2_ready;
+   bus_out_Dout <= ch2_dout;
+   M_AXI_AWREADY <= '1';
+   M_AXI_WREADY <= '1';
+   process(clk)
+   begin
+      if rising_edge(clk) then
+         if M_AXI_WVALID = '1' then
+            M_AXI_BVALID <= '1';
+         elsif M_AXI_BREADY = '1' then
+            M_AXI_BVALID <= '0';
+         end if;
+      end if;
+   end process;
    ch1_req  <= sdram_read_ena;
    ch1_rnw  <= '1';  -- always read for gamepak
 
@@ -511,6 +532,7 @@ begin
    -- ============================================================
    i_memorymux: entity work.gba_memorymux
       generic map (
+         native_wram_be => true,
          is_simu => '1',
          Softmap_GBA_Gamerom_ADDR => 0,
          Softmap_GBA_WRam_ADDR => 0,
@@ -525,6 +547,7 @@ begin
          sdram_read_addr => sdram_read_addr,
          sdram_read_data => sdram_read_data,
          sdram_second_dword => sdram_second_dword,
+         bus_out_be => ch2_be,
          bus_out_Din => bus_out_Din,  bus_out_Dout => bus_out_Dout,
          bus_out_Adr => bus_out_Adr,  bus_out_rnw => bus_out_rnw,
          bus_out_ena => bus_out_ena,  bus_out_done => bus_out_done,
@@ -648,6 +671,30 @@ begin
       procedure wait_cycles(n : natural) is
       begin
          for i in 1 to n loop wait for CLK_PERIOD; end loop;
+      end procedure;
+
+      procedure check_store(offset : natural; width : std_logic_vector(1 downto 0);
+                            lanes : natural; value : natural) is
+         variable seen : boolean := false;
+      begin
+         mem_bus_Adr <= std_logic_vector(to_unsigned(16#02000000# + offset, 32));
+         mem_bus_rnw <= '0';
+         mem_bus_acc <= width;
+         mem_bus_dout <= x"12345678";
+         mem_bus_ena <= '1';
+         wait_cycles(1);
+         mem_bus_ena <= '0';
+         for i in 1 to 100 loop
+            wait_cycles(1);
+            assert M_AXI_ARVALID = '0' report "unexpected read-modify-write" severity failure;
+            if M_AXI_WVALID = '1' then
+               assert not seen and unsigned(M_AXI_WSTRB) = lanes report "wrong AXI lanes" severity failure;
+               assert unsigned(M_AXI_WDATA(offset*8 + value - 1 downto offset*8)) =
+                      to_unsigned(16#12345678#, 32)(value-1 downto 0) report "wrong payload" severity failure;
+               seen := true;
+            end if;
+         end loop;
+         assert seen report "missing AXI write" severity failure;
       end procedure;
 
       -- Expected data: ddr_axi_backend maps sdram_dword*2 to AXI mem index
@@ -841,6 +888,15 @@ begin
       wait for 50 us;  -- CLEARCACHE ~4096 cycles = ~41us, 50us has margin
 
       -- ==============================================
+      for lane in 0 to 7 loop
+         check_store(lane, ACCESS_8BIT, 2**lane, 8);
+      end loop;
+      for lane in 0 to 3 loop
+         check_store(lane*2, ACCESS_16BIT, 3*4**lane, 16);
+      end loop;
+      check_store(0, ACCESS_32BIT, 15, 32);
+      check_store(4, ACCESS_32BIT, 240, 32);
+
       -- T1: Cache miss -> DDR fill (addr 0)
       -- ==============================================
       do_rom_read_verify(16#0000#, "T1_miss_addr0");

@@ -381,6 +381,7 @@ module zynq_gba_top #(
   wire [24:0] sdram_read_addr;
   wire [31:0] sdram_read_data, sdram_second_dword;
 
+  wire [3:0] bus_out_be;
   wire [31:0] bus_out_din, bus_out_dout;
   wire [25:0] bus_out_adr;
   wire        bus_out_rnw, bus_out_ena, bus_out_done;
@@ -1636,6 +1637,7 @@ module zynq_gba_top #(
     .sdram_second_dword    (sdram_second_dword),
 
     // 总线通道 2 (Generic Bus)
+    .bus_out_be            (bus_out_be),
     .bus_out_Din           (bus_out_din),
     .bus_out_Dout          (bus_out_dout),
     .bus_out_Adr           (bus_out_adr),
@@ -1960,7 +1962,7 @@ module zynq_gba_top #(
     .MEM_ERROR_ADDR   (mem_error_addr_core),
     .ROM_EPOCH        (rom_epoch_core),
     .ch1_addr(ch1_addr), .ch1_dout(ch1_dout), .ch1_din(ch1_din[15:0]), .ch1_req(ch1_req), .ch1_rnw(ch1_rnw), .ch1_ready(sdram_read_done),
-    .ch2_addr(ch2_addr), .ch2_dout(ch2_dout),     .ch2_din(ch2_din[31:0]), .ch2_req(ch2_req), .ch2_rnw(ch2_rnw), .ch2_ready(bus_out_done),
+    .ch2_addr(ch2_addr), .ch2_dout(ch2_dout),     .ch2_be(bus_out_be), .ch2_din(ch2_din[31:0]), .ch2_req(ch2_req), .ch2_rnw(ch2_rnw), .ch2_ready(bus_out_done),
     .ch3_addr(ch3_addr), .ch3_dout(ch3_dout_unused), .ch3_din(ch3_din), .ch3_req(ch3_req), .ch3_rnw(ch3_rnw), .ch3_ready(ch3_ready_unused),
     .ch4_addr(ch4_addr), .ch4_dout(ch4_dout), .ch4_din(ch4_din), .ch4_req(ch4_req), .ch4_rnw(ch4_rnw), .ch4_be(ch4_be), .ch4_ready(save_out_done),
     .ch5_addr(27'd0), .ch5_dout(), .ch5_din(64'd0), .ch5_req(1'b0), .ch5_rnw(1'b1), .ch5_ready()

@@ -57,6 +57,7 @@ module ddram_mux (
     input  logic [27:1]  ch2_addr,
     output logic [31:0]  ch2_dout,
     input  logic [31:0]  ch2_din,
+    input  logic [3:0]   ch2_be,
     input  logic         ch2_req,
     input  logic         ch2_rnw,
     output logic         ch2_ready,
@@ -210,7 +211,7 @@ module ddram_mux (
     assign cur_din[5] = ch_rq[5] ? rq_din[5] : ch5_din;
 
     assign cur_be[1]  = ch_rq[1] ? rq_be[1] : (8'h03 << {ch1_addr[2:1], 1'b0});
-    assign cur_be[2]  = ch_rq[2] ? rq_be[2] : (ch2_addr[2] ? 8'hF0 : 8'h0F);
+    assign cur_be[2]  = ch_rq[2] ? rq_be[2] : (ch2_addr[2] ? {ch2_be, 4'b0} : {4'b0, ch2_be});
     assign cur_be[3]  = ch_rq[3] ? rq_be[3] : 8'hFF;
     assign cur_be[4]  = ch_rq[4] ? rq_be[4] : ch4_be;
     assign cur_be[5]  = ch_rq[5] ? rq_be[5] : 8'hFF;
@@ -441,7 +442,7 @@ module ddram_mux (
         if (accept_new_requests && ch2_req && !ch_rq[2]) begin
             rq_addr[2] <= ch2_addr;
             rq_din[2]  <= {2{ch2_din}};
-            rq_be[2]   <= ch2_addr[2] ? 8'hF0 : 8'h0F;
+            rq_be[2]   <= ch2_addr[2] ? {ch2_be, 4'b0} : {4'b0, ch2_be};
             rq_rnw[2]  <= ch2_rnw;
         end
         if (accept_new_requests && ch3_req && !ch_rq[3]) begin

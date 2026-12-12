@@ -142,7 +142,7 @@ module tb_ddram_mux_epoch_fairness;
     .MEM_ERROR_ADDR(MEM_ERROR_ADDR), .ROM_EPOCH(ROM_EPOCH),
     .ch1_addr(ch1_addr), .ch1_dout(ch1_dout), .ch1_din(ch1_din),
     .ch1_req(ch1_req), .ch1_rnw(ch1_rnw), .ch1_ready(ch1_ready),
-    .ch2_addr(ch2_addr), .ch2_dout(ch2_dout), .ch2_din(ch2_din),
+    .ch2_addr(ch2_addr), .ch2_dout(ch2_dout), .ch2_din(ch2_din), .ch2_be(4'hf),
     .ch2_req(ch2_req), .ch2_rnw(ch2_rnw), .ch2_ready(ch2_ready),
     .ch3_addr(ch3_addr), .ch3_dout(ch3_dout), .ch3_din(ch3_din),
     .ch3_req(ch3_req), .ch3_rnw(ch3_rnw), .ch3_ready(ch3_ready),

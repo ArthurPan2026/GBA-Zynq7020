@@ -21,6 +21,7 @@ use work.pReg_savestates.all;
 entity gba_top is
    generic
    (
+      native_wram_be : boolean := false;
       Softmap_GBA_Gamerom_ADDR : integer; -- count: 8388608    -- 32 Mbyte Data for GameRom
       Softmap_GBA_WRam_ADDR    : integer; -- count:   65536    -- 256 Kbyte Data for GBA WRam Large
       Softmap_GBA_FLASH_ADDR   : integer; -- count:  131072    -- 128/512 Kbyte Data for GBA Flash
@@ -83,6 +84,7 @@ entity gba_top is
       sdram_read_data       : in     std_logic_vector(31 downto 0); -- data from last request, valid when done = 1
       sdram_second_dword    : in     std_logic_vector(31 downto 0); -- second dword to be read for buffering/prefetch. Must be valid 1 cycle after done = 1
       -- other Memories           
+      bus_out_be            : out std_logic_vector(3 downto 0) := "1111";
       bus_out_Din           : out    std_logic_vector(31 downto 0); -- data read from WRam Large, SRAM/Flash/EEPROM
       bus_out_Dout          : in     std_logic_vector(31 downto 0); -- data written to WRam Large, SRAM/Flash/EEPROM
       bus_out_Adr           : out    std_logic_vector(25 downto 0); -- all addresses are DWORD addresses!
@@ -747,6 +749,7 @@ begin
    igba_memorymux : entity work.gba_memorymux
    generic map
    (
+      native_wram_be => native_wram_be,
       is_simu                  => is_simu,
       Softmap_GBA_Gamerom_ADDR => Softmap_GBA_Gamerom_ADDR,
       Softmap_GBA_WRam_ADDR    => Softmap_GBA_WRam_ADDR,
@@ -770,6 +773,7 @@ begin
       sdram_read_data      => sdram_read_data,   
       sdram_second_dword   => sdram_second_dword,
       
+      bus_out_be            => bus_out_be,
       bus_out_Din          => bus_out_Din,  
       bus_out_Dout         => bus_out_Dout,
       bus_out_Adr          => bus_out_Adr,  
@@ -1655,6 +1659,7 @@ entity gba_top_zynq is
       sdram_read_addr       : out    std_logic_vector(24 downto 0);
       sdram_read_data       : in     std_logic_vector(31 downto 0);
       sdram_second_dword    : in     std_logic_vector(31 downto 0);
+      bus_out_be            : out std_logic_vector(3 downto 0) := "1111";
       bus_out_Din           : out    std_logic_vector(31 downto 0);
       bus_out_Dout          : in     std_logic_vector(31 downto 0);
       bus_out_Adr           : out    std_logic_vector(25 downto 0);
@@ -1775,6 +1780,7 @@ begin
 
    u_gba_top : entity work.gba_top
       generic map (
+         native_wram_be => true,
          Softmap_GBA_Gamerom_ADDR => Softmap_GBA_Gamerom_ADDR,
          Softmap_GBA_WRam_ADDR    => Softmap_GBA_WRam_ADDR,
          Softmap_GBA_FLASH_ADDR   => Softmap_GBA_FLASH_ADDR,
@@ -1831,6 +1837,7 @@ begin
          sdram_read_addr       => sdram_read_addr,
          sdram_read_data       => sdram_read_data,
          sdram_second_dword    => sdram_second_dword,
+         bus_out_be            => bus_out_be,
          bus_out_Din           => bus_out_Din,
          bus_out_Dout          => bus_out_Dout,
          bus_out_Adr           => bus_out_Adr,
