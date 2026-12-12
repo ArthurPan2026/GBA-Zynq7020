@@ -8,6 +8,9 @@
 extern "C" {
 #endif
 
+/* Firmware version shown in the system menu. */
+#define PS_APP_VERSION                  "1.1.0"
+
 #define PS_APP_FB_REGION_BASE_ADDR      0x18000000U
 #define PS_APP_FB_FRAME_COUNT           3U
 #define PS_APP_HDMI_BPP                 4U

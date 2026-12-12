@@ -1864,9 +1864,9 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
         (void)snprintf(side, sizeof(side), "HDMI\nI2S CODEC");
         (void)snprintf(hint, sizeof(hint), "A TOGGLE OUTPUT  B BACK");
     } else if (s_ps_app_ui_runtime.system_page == 3U) {
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "PIXEL GBA / ABOUT");
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "PIXEL GBA / ABOUT    v" PS_APP_VERSION);
         (void)snprintf(body, sizeof(body),
-                       "Core:  MiSTer GBA / 16.78 MHz\n"
+                       "Core:  MiSTer GBA\n"
                        "BIOS:  Cult-of-GBA Open BIOS\n"
                        "Video: HDMI 480p-1080p / I2S");
         (void)snprintf(side, sizeof(side),
