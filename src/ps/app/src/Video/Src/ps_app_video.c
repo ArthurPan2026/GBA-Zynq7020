@@ -418,8 +418,8 @@ static void PsAppVideo_LoadCaptureShadowFromBram(u32 buf_idx) {
 
 static u32 PsAppVideo_TicksToUs(u64 ticks) {
 #if defined(COUNTS_PER_SECOND) && (COUNTS_PER_SECOND != 0)
-    u64 scaled = (ticks * 1000000ULL) + ((u64)COUNTS_PER_SECOND / 2ULL);
-    return (u32)(scaled / (u64)COUNTS_PER_SECOND);
+    u64 scaled = (ticks * 1000000ULL) + ((u64)(COUNTS_PER_SECOND) / 2ULL);
+    return (u32)(scaled / (u64)(COUNTS_PER_SECOND));
 #else
     return (u32)ticks;
 #endif
@@ -435,18 +435,23 @@ static void PsAppVideo_UpdateBlitStats(PsAppVideoContext *ctx,
         return;
     }
 
-    if (ctx->state->blit_count < 0xFFFFFFFFU) {
-        ctx->state->blit_count++;
+    if (!ctx->state->blit_count) ctx->state->blit_total_us = 0U;
+    ++ctx->state->blit_count;
+    ctx->state->window_copy_us += blit_us;
+    ctx->state->blit_consecutive = 0U;
+    if (ctx->state->perf_monitor) {
+        u32 now = xTaskGetTickCount();
+        u32 gap = now - ctx->state->blit_last_tick;
+        if (gap > ctx->state->blit_max_gap_ticks) ctx->state->blit_max_gap_ticks = gap;
+        ctx->state->blit_last_tick = now;
     }
     ctx->state->blit_last_us = blit_us;
     if (blit_us > ctx->state->blit_max_us) {
         ctx->state->blit_max_us = blit_us;
     }
-    if ((0xFFFFFFFFU - ctx->state->blit_total_us) < blit_us) {
-        ctx->state->blit_total_us = 0xFFFFFFFFU;
-    } else {
-        ctx->state->blit_total_us += blit_us;
-    }
+    ctx->state->blit_total_us += blit_us;
+    ctx->state->blit_average_us = ctx->state->blit_count ?
+        (u32)(ctx->state->blit_total_us / ctx->state->blit_count) : 0U;
 
     if ((prev_frame_seq != 0U) && (frame_seq > prev_frame_seq)) {
         seq_gap = frame_seq - prev_frame_seq;
@@ -480,17 +485,20 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
         (ctx->vdma->width != PS_APP_GBA_FRAME_WIDTH) ||
         (ctx->vdma->height != PS_APP_GBA_FRAME_HEIGHT) ||
         (ctx->vdma->line_stride_bytes < (PS_APP_GBA_FRAME_WIDTH * sizeof(u32)))) {
+        if (ctx && ctx->state) ctx->state->blit_fault[5]++;
         return XST_FAILURE;
     }
 
     if (((before->status & GBA_FRAME_STATUS_VALID) == 0U) ||
         ((before->status & GBA_FRAME_STATUS_PARTIAL) != 0U) ||
         ((before->status & GBA_FRAME_STATUS_ERROR) != 0U)) {
+        ctx->state->blit_fault[5]++;
         return XST_FAILURE;
     }
     bank = ((before->status & GBA_FRAME_STATUS_PUBLISHED_BANK1) != 0U) ? 1U : 0U;
     if (((bank == 0U) && ((before->status & GBA_FRAME_STATUS_BANK0_WRITING) != 0U)) ||
         ((bank == 1U) && ((before->status & GBA_FRAME_STATUS_BANK1_WRITING) != 0U))) {
+        ctx->state->blit_fault[4]++;
         return XST_FAILURE;
     }
     frame_seq = before->sequence;
@@ -507,6 +515,7 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
     target_frame = PsAppVideo_SelectSafeFrame(ctx, current_frame);
     if ((target_frame >= ctx->vdma->frame_count) ||
         (target_frame == current_frame)) {
+        ctx->state->blit_fault[0]++;
         return XST_FAILURE;
     }
 
@@ -521,6 +530,7 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
                                     after_seq,
                                     PS_APP_VIDEO_FRAME_SNAPSHOT_TIMEOUT_MS,
                                     &after) != XST_SUCCESS) {
+        ctx->state->blit_fault[1]++;
         return XST_FAILURE;
     }
     {
@@ -532,6 +542,10 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
             (after.bank_generation[bank] != before->bank_generation[bank]) ||
             (after.rom_epoch != before->rom_epoch) ||
             ((after.status & writer_mask) != 0U)) {
+            unsigned cause = after.rom_epoch != before->rom_epoch ? 3U :
+                after.bank_generation[bank] != before->bank_generation[bank] ? 2U :
+                (after.status & writer_mask) ? 4U : 5U;
+            ctx->state->blit_fault[cause]++;
             return XST_FAILURE;
         }
     }
@@ -554,9 +568,11 @@ static XStatus PsAppVideo_BlitCapturedFrameToHdmi(PsAppVideoContext *ctx,
 
     if ((ctx->rom->is_loading != 0U) ||
         (ctx->rom->generation != rom_generation)) {
+        ctx->state->blit_fault[3]++;
         return XST_FAILURE;
     }
     if (PsAppVideo_RequestFrameLocked(ctx, target_frame) != XST_SUCCESS) {
+        ctx->state->blit_fault[6]++;
         return XST_FAILURE;
     }
 
@@ -1131,6 +1147,7 @@ void PsAppVideo_PresentCapturedFrameIfReady(PsAppVideoContext *ctx) {
                                     request_sequence,
                                     PS_APP_VIDEO_FRAME_SNAPSHOT_TIMEOUT_MS,
                                     &snapshot) != XST_SUCCESS) {
+        ctx->state->blit_fault[1]++;
         PsAppVideo_GiveVdmaOwnerLock();
         return;
     }
@@ -1148,6 +1165,7 @@ void PsAppVideo_PresentCapturedFrameIfReady(PsAppVideoContext *ctx) {
         ((snapshot.status & GBA_FRAME_STATUS_VALID) == 0U) ||
         ((snapshot.status & GBA_FRAME_STATUS_PARTIAL) != 0U) ||
         ((snapshot.status & GBA_FRAME_STATUS_ERROR) != 0U)) {
+        if (snapshot.sequence != 0U) ctx->state->blit_fault[5]++;
         PsAppVideo_GiveVdmaOwnerLock();
         return;
     }
@@ -1165,6 +1183,8 @@ void PsAppVideo_PresentCapturedFrameIfReady(PsAppVideoContext *ctx) {
     }
 
     if (PsAppVideo_BlitCapturedFrameToHdmi(ctx, &snapshot) != XST_SUCCESS) {
+        if (ctx->state->perf_monitor && ++ctx->state->blit_consecutive > ctx->state->blit_peak_fail)
+            ctx->state->blit_peak_fail = ctx->state->blit_consecutive;
         if (s_ps_app_video_blit_fail_log_count < 5U) {
             xil_printf("[BLIT] fail seq=%u buf=%u\r\n",
                        (unsigned int)snapshot.sequence,

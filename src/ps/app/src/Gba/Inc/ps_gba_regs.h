@@ -14,6 +14,17 @@ typedef struct PsGbaRegs {
     UINTPTR base_addr;
 } PsGbaRegs;
 
+typedef struct {
+    u32 status, epoch, missing, target, peak, frame, rom_epoch, ahead;
+} PsGbaPerf;
+
+XStatus PsGbaRegs_Perf(PsGbaRegs *ctx, u32 begin, PsGbaPerf *out);
+u32 PsGbaRegs_Missing(PsGbaRegs *ctx);
+
+static inline int PsGbaPerf_WithinLimit(u32 missing, u32 target) {
+    return target && (unsigned long long)missing * 10000ULL < (unsigned long long)target * 6ULL;
+}
+
 enum {
     GBA_REG_CTRL          = 0x000,
     GBA_REG_KEYS          = 0x004,

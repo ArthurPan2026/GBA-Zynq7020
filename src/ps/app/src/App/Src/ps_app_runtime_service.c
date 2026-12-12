@@ -212,7 +212,7 @@ static void PsAppRuntime_ServicePcGuard(PsAppRuntimeContext *ctx,
                (unsigned int)dbg_mem,
                (unsigned int)dbg_dma,
                (unsigned int)(status1 & 0x3U),
-               (unsigned int)((status1 >> 2) & 0x3FFFU),
+               (unsigned int)PsGbaRegs_Missing(ctx->regs),
                (unsigned int)PS_APP_PC_GUARD_TRIGGER_SAMPLES);
     PsAppDiag_PrintRuntimeSample(ctx->diag_ctx, "runaway_pre");
     PsAppDiag_PrintDdrLogSnapshot(ctx->diag_ctx, "runaway_pre");
@@ -429,7 +429,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
                                  &vdma_errs) != XST_SUCCESS) {
         return;
     }
-    cycles_missing = (status1 >> 2) & 0x3FFFU;
+    cycles_missing = PsGbaRegs_Missing(ctx->regs);
     physical_keys = status0 & 0x3FFU;
 
     PsAppRuntime_ServicePcGuard(ctx, status1, dbg_pc, dbg_mem, dbg_dma);
@@ -561,13 +561,9 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
             ddr_safe_needed = 1U;
         }
 
-        if (ctx->diag->miss_last_cycles == 0U) {
-            miss_delta = 0U;
-        } else if (cycles_missing >= ctx->diag->miss_last_cycles) {
-            miss_delta = cycles_missing - ctx->diag->miss_last_cycles;
-        } else {
-            miss_delta = (0x4000U - ctx->diag->miss_last_cycles) + cycles_missing;
-        }
+        miss_delta = ctx->diag->miss_last_valid ?
+            cycles_missing - ctx->diag->miss_last_cycles : 0U;
+        ctx->diag->miss_last_valid = 1U;
         ctx->diag->miss_last_cycles = cycles_missing;
 
         if (miss_delta > miss_delta_threshold) {
@@ -621,18 +617,10 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
                    (unsigned int)vdma_status);
     }
 
-    if (ctx->rom->loaded && ctx->diag->delayed_chain_printed < 2U) {
+    /* Verbose chain dumps run only on the explicit chain command. A full
+     * synchronous UART dump here blocked the video service for ~150 ms. */
+    if (ctx->rom->loaded && ctx->diag->delayed_chain_tick < 1500U)
         ctx->diag->delayed_chain_tick++;
-        if ((ctx->diag->delayed_chain_printed == 0U && ctx->diag->delayed_chain_tick >= 500U) ||
-            (ctx->diag->delayed_chain_printed == 1U && ctx->diag->delayed_chain_tick >= 1500U)) {
-            xil_printf("[AUTO] delayed chain snapshot @tick=%u\r\n",
-                       (unsigned int)ctx->diag->delayed_chain_tick);
-            PsAppDiag_PrintRuntimeSample(ctx->diag_ctx, "delayed");
-            PsAppDiag_PrintChainSnapshot(ctx->diag_ctx, "delayed");
-            PsAppDiag_PrintConfigReadback(ctx->diag_ctx, "delayed");
-            ctx->diag->delayed_chain_printed++;
-        }
-    }
 
     if (ctx->rom->loaded &&
         (ctx->diag->log_fbscan_auto_enable != 0U) &&

@@ -124,8 +124,8 @@ static void PsAppConsole_RunPowerMeasurement(void) {
 
 static u32 PsAppConsole_TicksToMs(u64 ticks) {
 #if defined(COUNTS_PER_SECOND) && (COUNTS_PER_SECOND != 0)
-    u64 scaled = (ticks * 1000ULL) + ((u64)COUNTS_PER_SECOND / 2ULL);
-    return (u32)(scaled / (u64)COUNTS_PER_SECOND);
+    u64 scaled = (ticks * 1000ULL) + ((u64)(COUNTS_PER_SECOND) / 2ULL);
+    return (u32)(scaled / (u64)(COUNTS_PER_SECOND));
 #else
     return (u32)ticks;
 #endif
@@ -361,7 +361,7 @@ static void PsAppConsole_RunVramProbe(PsAppConsoleContext *ctx,
         u32 vblk = (mem >> 24) & 0xFU;
         u32 vnz = (mem >> 31) & 0x1U;
         u32 frame = status1 & 0x3U;
-        u32 miss = (status1 >> 2) & 0x3FFFU;
+        u32 miss = PsGbaRegs_Missing(app->regs);
         u32 vsync = (status1 >> 16) & 0xFFFFU;
         u32 sw_in_window = ((pc >= PS_APP_CPUSET_PC_START) && (pc <= PS_APP_CPUSET_PC_END)) ? 1U : 0U;
         u32 hw_in_window = (cpuset >> 17) & 0x1U;
@@ -574,13 +574,23 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
         return;
     }
 
+    PsGbaPerf first, last;
+    static struct { u32 ms, miss, pc, dma, mem, addr, meta; } burst[24];
+    u32 nburst = 0;
+    u32 generation = app->rom->generation, game = app->rom->loaded;
+    u32 mode = app->hdmi->video_mode_request_generation, hpd = app->hdmi->hpd_edge_generation;
+    u32 start_dma_errors = app->video->vdma_err_count;
+    u32 faults[7], cap_gap = 0U, submit_gap, prev_frame;
+    TickType_t last_frame_tick;
+    if (PsGbaRegs_Perf(app->regs, 1U, &first) != XST_SUCCESS) goto timeout;
+    for (unsigned i = 0; i < 7; i++) faults[i] = app->video->blit_fault[i];
     start_status1 = PsGbaRegs_Read(app->regs, GBA_REG_STATUS1);
-    start_miss = (start_status1 >> 2) & 0x3FFFU;
+    start_miss = first.missing;
     start_vsync = (start_status1 >> 16) & 0xFFFFU;
     start_ctrl = PsGbaRegs_Read(app->regs, GBA_REG_CTRL);
-    start_cap_seq = PsGbaRegs_Read(app->regs, GBA_REG_FB_CAP_SEQ);
+    start_cap_seq = first.frame;
     start_blit_count = app->video->blit_count;
-    start_blit_total_us = app->video->blit_total_us;
+    start_blit_total_us = app->video->window_copy_us;
     /* EVIP FRAME_COUNT increments when it accepts a new input SOF. */
     evip_io = VideoOutXilinx_GetIo(&app->vdma->video_out);
     if (VideoOut_GetStatus(&evip_io, &evip_status) != 0) {
@@ -592,6 +602,13 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
     start_blit_shadow_hash_change_count = app->video->blit_shadow_hash_change_count;
     start_display_frame = PsAppConsole_ReadDisplayFrameIdx(app);
     start_tick = xTaskGetTickCount();
+    prev_frame = first.frame;
+    last_frame_tick = start_tick;
+    app->video->blit_last_tick = start_tick;
+    app->video->blit_consecutive = 0U;
+    app->video->blit_peak_fail = 0U;
+    app->video->blit_max_gap_ticks = 0U;
+    app->video->perf_monitor = 1U;
     XTime_GetTime(&xtime_begin);
 
     duration_ticks = PsAppTime_MsToTicksCeil(duration_ms);
@@ -602,6 +619,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
     if (sample_ticks == 0U) {
         sample_ticks = 1U;
     }
+    if (sample_ticks > PsAppTime_MsToTicksCeil(10U)) sample_ticks = PsAppTime_MsToTicksCeil(10U);
     effective_sample_ms = PsAppTime_TicksToMsFloor(sample_ticks);
     if (effective_sample_ms == 0U) {
         effective_sample_ms = sample_ms;
@@ -615,18 +633,58 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
     do {
         vTaskDelay(sample_ticks);
         current_tick = xTaskGetTickCount();
+        u32 seq = PsGbaRegs_Read(app->regs, GBA_REG_FB_CAP_SEQ);
+        u32 gap = (u32)(current_tick - last_frame_tick);
+        if (gap > cap_gap) cap_gap = gap;
+        if (seq != prev_frame) {
+            last_frame_tick = current_tick;
+            prev_frame = seq;
+        }
+        if (game && nburst < 24U) {
+            PsGbaPerf probe;
+            if (PsGbaRegs_Perf(app->regs, 0U, &probe) != XST_SUCCESS) {
+                app->video->perf_monitor = 0;
+                goto timeout;
+            }
+            if (probe.missing != (nburst ? burst[nburst-1].miss : first.missing)) {
+                burst[nburst].ms = PsAppTime_TicksToMsFloor(current_tick - start_tick);
+                burst[nburst].miss = probe.missing;
+                burst[nburst].pc = PsGbaRegs_Read(app->regs, GBA_REG_DEBUG_CPU_PC);
+                burst[nburst].dma = PsGbaRegs_Read(app->regs, GBA_REG_DEBUG_DMA);
+                burst[nburst].mem = PsGbaRegs_Read(app->regs, GBA_REG_DEBUG_MEM);
+                burst[nburst].addr = PsGbaRegs_Read(app->regs, GBA_REG_DBG_DDR_LAST_ADDR);
+                burst[nburst].meta = PsGbaRegs_Read(app->regs, GBA_REG_DBG_DDR_LAST_META);
+                nburst++;
+            }
+        }
+        if (generation != app->rom->generation || game != app->rom->loaded ||
+            mode != app->hdmi->video_mode_request_generation || hpd != app->hdmi->hpd_edge_generation)
+            goto invalid;
         /* Cast through TickType_t so subtraction remains correct across tick wrap. */
         tick_delta = (u32)(TickType_t)(current_tick - start_tick);
 
     } while (tick_delta < (u32)duration_ticks);
 
+    app->video->perf_monitor = 0U;
+    u32 peak_fail = app->video->blit_peak_fail;
+    u32 dma_errors = app->video->vdma_err_count - start_dma_errors;
+    submit_gap = current_tick - app->video->blit_last_tick;
+    if (submit_gap < app->video->blit_max_gap_ticks) submit_gap = app->video->blit_max_gap_ticks;
+    if (PsGbaRegs_Perf(app->regs, 0U, &last) != XST_SUCCESS) goto timeout;
+    u32 target = last.target - first.target;
+    u32 missing = last.missing - first.missing;
+    if (last.epoch != first.epoch || last.rom_epoch != first.rom_epoch ||
+        generation != app->rom->generation || game != app->rom->loaded ||
+        mode != app->hdmi->video_mode_request_generation || hpd != app->hdmi->hpd_edge_generation ||
+        (game && (!(first.status & last.status & 8U) || !target || missing > target))) goto invalid;
+    for (unsigned i = 0; i < 7; i++) faults[i] = app->video->blit_fault[i] - faults[i];
     end_status1 = PsGbaRegs_Read(app->regs, GBA_REG_STATUS1);
-    end_miss = (end_status1 >> 2) & 0x3FFFU;
+    end_miss = last.missing;
     end_vsync = (end_status1 >> 16) & 0xFFFFU;
     end_ctrl = PsGbaRegs_Read(app->regs, GBA_REG_CTRL);
-    end_cap_seq = PsGbaRegs_Read(app->regs, GBA_REG_FB_CAP_SEQ);
+    end_cap_seq = last.frame;
     end_blit_count = app->video->blit_count;
-    end_blit_total_us = app->video->blit_total_us;
+    end_blit_total_us = app->video->window_copy_us;
     if (VideoOut_GetStatus(&evip_io, &evip_status) != 0) {
         xil_printf("[FPS] EVIP status unavailable; frame rate not measured\r\n");
         return;
@@ -700,7 +758,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
                (unsigned int)end_vsync,
                (unsigned int)start_miss,
                (unsigned int)end_miss,
-               (unsigned int)PsAppConsole_DeltaMasked(start_miss, end_miss, 0x3FFFU));
+               (unsigned int)missing);
     xil_printf("[FPS] park_idx_poll_hz=%u.%02u capture_seq_fps=%u.%02u ps_frame_submit_fps=%u.%02u evip_input_sof_fps=%u.%02u blit_capture_ratio=%u.%1u%% source_copy_avg_us=%u seq_gap_max=%u\r\n",
                (unsigned int)(fb_flip_fps_x100 / 100U),
                (unsigned int)(fb_flip_fps_x100 % 100U),
@@ -718,6 +776,37 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
                (unsigned int)delta_blit_shadow_hash_change_count,
                (unsigned int)(blit_shadow_hash_change_hz_x100 / 100U),
                (unsigned int)(blit_shadow_hash_change_hz_x100 % 100U));
+    xil_printf("[BLIT_WINDOW] unsafe=%u timeout=%u bank=%u rom=%u writer=%u descriptor=%u submit=%u consecutive=%u\r\n",
+               faults[0], faults[1], faults[2], faults[3], faults[4], faults[5], faults[6],
+               peak_fail);
+    if (last.peak > 16666U || (game && !PsGbaPerf_WithinLimit(missing, target))) {
+        for (unsigned i=0; i<nburst; i++)
+            xil_printf("[MISS] ms=%u total=%u pc=%08x dma=%08x mem=%08x addr=%08x meta=%08x\r\n",
+                       burst[i].ms,burst[i].miss,burst[i].pc,burst[i].dma,burst[i].mem,burst[i].addr,burst[i].meta);
+    }
+    /* Serialize only the final record, leaving interrupts enabled. */
+    vTaskSuspendAll();
+    xil_printf("\r\n[FPS_RESULT] valid=1 game=%u elapsed_ms=%u capture_seq_fps=%u.%02u ps_frame_submit_fps=%u.%02u evip_input_sof_fps=%u.%02u "
+               "miss_start=%u miss_end=%u cycles_missing_delta=%u target_cycles_delta=%u cycles_missing_ppm=%u budget_ok=%u "
+               "peak_miss=%u cap_gap_ms=%u submit_gap_ms=%u faults=%u ahead=%u dma_errors=%u consecutive=%u\r\n",
+               game, elapsed_ms, cap_fps_x100/100U, cap_fps_x100%100U,
+               blit_fps_x100/100U, blit_fps_x100%100U, evip_input_sof_fps_x100/100U, evip_input_sof_fps_x100%100U,
+               start_miss, end_miss, missing, target, target ? (u32)((u64)missing*1000000ULL/target) : 0U,
+               (unsigned)PsGbaPerf_WithinLimit(missing, target), last.peak,
+               PsAppTime_TicksToMsFloor(cap_gap), PsAppTime_TicksToMsFloor(submit_gap),
+               faults[1]+faults[5]+faults[6]+dma_errors, last.ahead, dma_errors, peak_fail);
+    (void)xTaskResumeAll();
+    return;
+invalid:
+    app->video->perf_monitor = 0U;
+    vTaskSuspendAll();
+    xil_printf("\r\n[FPS_RESULT] valid=0 reason=runtime_changed\r\n");
+    (void)xTaskResumeAll();
+    return;
+timeout:
+    vTaskSuspendAll();
+    xil_printf("\r\n[FPS_RESULT] valid=0 reason=snapshot_timeout\r\n");
+    (void)xTaskResumeAll();
 }
 
 #define CACHEPROF_BITMAP_WORDS 256U  /* 256*32 = 8192 bits */
@@ -754,7 +843,7 @@ static void PsAppConsole_RunCacheProf(PsAppConsoleContext *ctx, u32 duration_ms)
             other_samples++;
         }
         XTime_GetTime(&tick_end);
-        elapsed_us = ((tick_end - tick_start) * 1000000ULL) / (u64)COUNTS_PER_SECOND;
+        elapsed_us = ((tick_end - tick_start) * 1000000ULL) / (u64)(COUNTS_PER_SECOND);
     } while (elapsed_us < (u64)duration_ms * 1000ULL);
 
     for (u32 i = 0U; i < CACHEPROF_BITMAP_WORDS; i++) {

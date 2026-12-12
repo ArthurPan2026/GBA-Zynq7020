@@ -3885,6 +3885,24 @@ static void PsAppUi_PrintFramebufferDiagnostics(PsAppUiContext *ctx) {
                (unsigned int)bright_samples,
                (unsigned int)sample_count);
 }
+XStatus PsAppUi_GamePath(u32 index, char *path, u32 capacity) {
+    PsAppUiContext *ctx = s_ps_app_ui_runtime.ctx;
+    if (!ctx || !ctx->state || !path || !capacity) return XST_FAILURE;
+    XStatus rc = XST_FAILURE;
+    taskENTER_CRITICAL();
+    if (!ctx->state->refresh_requested && index < ctx->state->game_count &&
+        index < PS_APP_UI_MAX_GAMES) {
+        const char *src = s_ps_app_ui_runtime.games[index].path;
+        size_t n = strlen(src);
+        if (n && n < capacity) {
+            memcpy(path, src, n+1);
+            rc = XST_SUCCESS;
+        }
+    }
+    taskEXIT_CRITICAL();
+    return rc;
+}
+
 void PsAppUi_PrintDiagnostics(void) {
     PsAppUiContext *ctx = s_ps_app_ui_runtime.ctx;
     PsAppUiState *state = (ctx != NULL) ? ctx->state : NULL;

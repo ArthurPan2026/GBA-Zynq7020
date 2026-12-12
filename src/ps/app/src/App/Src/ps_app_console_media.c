@@ -22,7 +22,7 @@ void PsAppConsole_PrintMediaHelp(void) {
     xil_printf("  audio fmt <sample_rate_hz> <bits>\r\n");
     xil_printf("  rom status\r\n");
     xil_printf("  rom probe\r\n");
-    xil_printf("  rom load [path]\r\n");
+    xil_printf("  rom list | rom load [path] | rom index <n>\r\n");
     xil_printf("  video mode list|status|set auto|480p60|720p60|1080p30|1080p60\r\n");
     xil_printf("  hdmi diag\r\n");
     xil_printf("  hdmi park <0|1|2>\r\n");
@@ -239,6 +239,27 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
 
         if ((arg1 != NULL) && (strcmp(arg1, "probe") == 0)) {
             PsAppDiag_PrintRomProbe(diag);
+            return 1U;
+        }
+
+        if (arg1 && !strcmp(arg1, "list")) {
+            char path[PS_APP_ROM_PATH_MAX_CHARS];
+            u32 i = 0;
+            while (PsAppUi_GamePath(i, path, sizeof(path)) == XST_SUCCESS) {
+                xil_printf("[ROM_FILE] index=%u path=%s\r\n", i, path);
+                i++;
+            }
+            xil_printf("[ROM_LIST] count=%u\r\n", i);
+            return 1U;
+        }
+        if (arg1 && !strcmp(arg1, "index")) {
+            char path[PS_APP_ROM_PATH_MAX_CHARS];
+            u32 idx;
+            if (arg2 && !PsAppConsole_ParseU32Value(arg2, &idx) &&
+                PsAppUi_GamePath(idx, path, sizeof(path)) == XST_SUCCESS &&
+                PsAppRuntime_LoadRomFromSd(app, path) == XST_SUCCESS)
+                xil_printf("[CMD] rom load ok\r\n");
+            else xil_printf("[CMD] rom load failed\r\n");
             return 1U;
         }
 

@@ -11,6 +11,7 @@ extern "C" {
 
 XStatus PsAppUi_Init(PsAppUiContext *ctx);
 void PsAppUi_RequestRefresh(PsAppUiContext *ctx);
+XStatus PsAppUi_GamePath(u32 index, char *path, u32 capacity);
 void PsAppUi_PrintDiagnostics(void);
 void PsAppUiTask(void *arg);
 

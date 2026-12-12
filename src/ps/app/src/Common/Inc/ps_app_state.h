@@ -113,10 +113,18 @@ typedef struct {
     volatile u32 vdma_err_count;
     volatile u32 vdma_last_intr_mask;
     volatile u32 vdma_last_err_mask;
-    u32 blit_count;
+    volatile u32 blit_count;
     u32 blit_last_us;
     u32 blit_max_us;
-    u32 blit_total_us;
+    u64 blit_total_us; /* video task owns the accumulator */
+    volatile u32 blit_average_us; /* publish one aligned word to diagnostics */
+    volatile u32 window_copy_us; /* unsigned modular sum, never saturates */
+    volatile u32 blit_fault[7]; /* unsafe, timeout, bank, rom, writer, descriptor, submit */
+    volatile u32 blit_consecutive;
+    volatile u32 blit_peak_fail;
+    volatile u32 blit_last_tick;
+    volatile u32 blit_max_gap_ticks;
+    volatile u8 perf_monitor;
     u32 blit_seq_gap_max;
     u32 blit_seq_glitch_drop;
     u32 blit_shadow_hash_last;
@@ -375,6 +383,7 @@ typedef struct {
     u8  rom_ddr_safe_recovery_active;
     u8  reserved1;
     u32 miss_high_sample_count;
+    u8 miss_last_valid;
     u32 miss_last_cycles;
 } PsAppDiagState;
 

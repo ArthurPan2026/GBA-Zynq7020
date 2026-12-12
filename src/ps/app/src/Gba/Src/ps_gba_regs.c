@@ -291,6 +291,7 @@ XStatus PsGbaRegs_CheckAbi(PsGbaRegs *ctx, u32 required_caps) {
         return XST_INVALID_PARAM;
     }
 
+    required_caps |= GBA_ABI_CAP_PERF_SNAPSHOT;
     magic = PsGbaRegs_Read(ctx, GBA_REG_ABI_MAGIC);
     version = PsGbaRegs_Read(ctx, GBA_REG_ABI_VERSION);
     capabilities = PsGbaRegs_Read(ctx, GBA_REG_ABI_CAPS);
@@ -432,4 +433,38 @@ XStatus PsGbaRegs_AckSaveGeneration(PsGbaRegs *ctx,
     return PsGbaRegs_WaitMailbox(ctx, GBA_REG_SAVE_ACK_ACK_SEQ,
                                  GBA_REG_SAVE_ACK_ACK_TOGGLE,
                                  sequence, toggle, timeout_ms);
+}
+
+/* One performance mailbox independent of the video task. No spinning on
+ * another task's lock. A busy/late reply can never be used as a sample. */
+XStatus PsGbaRegs_Perf(PsGbaRegs *ctx, u32 begin, PsGbaPerf *out) {
+    static unsigned char busy;
+    static u32 next;
+    XStatus rc = XST_FAILURE;
+    if (!ctx || !out || __atomic_test_and_set(&busy, __ATOMIC_ACQUIRE)) return rc;
+    u32 toggle = PsGbaRegs_NextToggle(ctx, GBA_REG_PERF_SNAP_REQ_TOGGLE);
+    if (toggle != PsGbaRegs_Read(ctx, GBA_REG_PERF_SNAP_ACK_TOGGLE)) {
+        u32 seq = (++next & 0x7fffffffU) | (begin ? 0x80000000U : 0U);
+        Xil_Out32(ctx->base_addr + GBA_REG_PERF_SNAP_REQ_SEQ, seq);
+        Xil_Out32(ctx->base_addr + GBA_REG_PERF_SNAP_REQ_TOGGLE, toggle);
+        rc = PsGbaRegs_WaitMailbox(ctx, GBA_REG_PERF_SNAP_ACK_SEQ,
+                                   GBA_REG_PERF_SNAP_ACK_TOGGLE, seq, toggle, 20U);
+        if (rc == XST_SUCCESS) {
+            out->status = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_STATUS);
+            out->epoch = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_EPOCH);
+            out->missing = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_MISSING);
+            out->target = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_TARGET_CYCLES);
+            out->peak = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_MAX_MISS_RUN);
+            out->frame = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_FRAME_SEQ);
+            out->rom_epoch = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_ROM_EPOCH);
+            out->ahead = PsGbaRegs_Read(ctx, GBA_REG_SNAP_PERF_CYCLES_AHEAD);
+        }
+    }
+    __atomic_clear(&busy, __ATOMIC_RELEASE);
+    return rc;
+}
+
+u32 PsGbaRegs_Missing(PsGbaRegs *ctx) {
+    PsGbaPerf p;
+    return PsGbaRegs_Perf(ctx, 0U, &p) == XST_SUCCESS ? p.missing : 0xffffffffU;
 }

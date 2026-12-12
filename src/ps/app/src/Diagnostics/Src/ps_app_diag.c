@@ -204,7 +204,7 @@ static const char *PsAppDiag_BiosPcHint(u32 pc) {
     return "-";
 }
 
-static void PsAppDiag_PrintCpuIrqDecode(const char *tag,
+static void PsAppDiag_PrintCpuIrqDecode(PsAppDiagContext *ctx, const char *tag,
                                         u32 idx,
                                         u32 ctrl,
                                         u32 key_shadow,
@@ -290,7 +290,7 @@ static void PsAppDiag_PrintCpuIrqDecode(const char *tag,
                (unsigned int)dbg_dma,
                (unsigned int)(status0 & 0x3FFU),
                (unsigned int)(status1 & 0x3U),
-               (unsigned int)((status1 >> 2) & 0x3FFFU),
+               (unsigned int)PsGbaRegs_Missing(ctx->regs),
                (unsigned int)((status1 >> 16) & 0xFFFFU),
                (unsigned int)fbcap_seq,
                (unsigned int)(fbcap_buf & 0x1U),
@@ -877,7 +877,7 @@ void PsAppDiag_PrintProbe(PsAppDiagContext *ctx) {
                (unsigned int)status0,
                (unsigned int)status1,
                (unsigned int)(status1 & 0x3U),
-               (unsigned int)((status1 >> 2) & 0x3FFFU),
+               (unsigned int)PsGbaRegs_Missing(ctx->regs),
                (unsigned int)((status1 >> 16) & 0xFFFFU),
                (unsigned int)err_latch);
     xil_printf("[PROBE] dbg pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x sdram_timeout=%u eeprom_cmd=%u sram=%u\r\n",
@@ -953,7 +953,7 @@ void PsAppDiag_PrintTrace(PsAppDiagContext *ctx, u32 samples, u32 interval_ms) {
         xil_printf("[TRACE] i=%u frame=%u miss=%u vsync=%u reset=%u rombusy=%u irq=0x%x err=0x%08x park=%u vdma_sr=0x%08x vdma_irq=%u vdma_err=%u dma_err=0x%03x pc=0x%08x mem=0x%08x dma=0x%08x\r\n",
                    (unsigned int)idx,
                    (unsigned int)(status1 & 0x3U),
-                   (unsigned int)((status1 >> 2) & 0x3FFFU),
+                   (unsigned int)PsGbaRegs_Missing(ctx->regs),
                    (unsigned int)((status1 >> 16) & 0xFFFFU),
                    (unsigned int)sw_reset,
                    (unsigned int)rom_status,
@@ -1119,7 +1119,7 @@ void PsAppDiag_PrintHangSnapshot(PsAppDiagContext *ctx, u32 samples, u32 interva
             vblank_ie_cnt++;
         }
 
-        PsAppDiag_PrintCpuIrqDecode("sample", idx, ctrl, key_shadow, sw_reset,
+        PsAppDiag_PrintCpuIrqDecode(ctx, "sample", idx, ctrl, key_shadow, sw_reset,
                                     ps_irq_en, ps_irq_sts, rom_status,
                                     status0, status1, dbg_pc, dbg_mix,
                                     dbg_irq, dbg_irq_ext, dbg_mem, dbg_dma,
@@ -1261,7 +1261,7 @@ void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval
                    (unsigned int)status0,
                    (unsigned int)status1,
                    (unsigned int)(status1 & 0x3U),
-                   (unsigned int)((status1 >> 2) & 0x3FFFU),
+                   (unsigned int)PsGbaRegs_Missing(ctx->regs),
                    (unsigned int)((status1 >> 16) & 0xFFFFU),
                    (unsigned int)(irq_sts & 0x3U),
                    (unsigned int)err_latch);
@@ -1377,7 +1377,7 @@ void PsAppDiag_PrintRuntimeSample(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)status0,
                (unsigned int)status1,
                (unsigned int)(status1 & 0x3U),
-               (unsigned int)((status1 >> 2) & 0x3FFFU),
+               (unsigned int)PsGbaRegs_Missing(ctx->regs),
                (unsigned int)((status1 >> 16) & 0xFFFFU),
                (unsigned int)(irq_sts & 0x3U),
                (unsigned int)err_latch);
@@ -1478,7 +1478,7 @@ void PsAppDiag_PrintDdrLogSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)dbg_dma,
                (unsigned int)dbg_mix,
                (unsigned int)(status1 & 0x3U),
-               (unsigned int)((status1 >> 2) & 0x3FFFU),
+               (unsigned int)PsGbaRegs_Missing(ctx->regs),
                (unsigned int)(irq_sts & 0x3U),
                (unsigned int)err_latch);
     xil_printf("[DDRLOG] %s mem=0x%08x ctrl=0x%08x romsafe=%u vreq=%u vwe=%u vblk=%u vnz=%u sram=%u flags=0x%08x counts ch1=%u ddr=%u ar=%u r=%u dout=%u done=%u errp=%u we=%u pix=%u\r\n",
@@ -1655,10 +1655,10 @@ void PsAppDiag_PrintStatus(PsAppDiagContext *ctx) {
     }
 
     frame_idx = (status1 & 0x3U);
-    cycles_missing = (status1 >> 2) & 0x3FFFU;
+    cycles_missing = PsGbaRegs_Missing(ctx->regs);
     cycles_vsync_speed = (status1 >> 16) & 0xFFFFU;
     blit_avg_us = (ctx->video->state->blit_count != 0U) ?
-                      (ctx->video->state->blit_total_us / ctx->video->state->blit_count) :
+                      ctx->video->state->blit_average_us :
                       0U;
 
     xil_printf("[STAT] frame=%u miss=%u vsync=%u rom=%u busy=%u irq=0x%x err=0x%08x park=%u vdma_sr=0x%08x vdma_irq=%u vdma_err=%u dma_err=0x%03x cap_seq=%u cap_buf=%u\r\n",
@@ -1744,7 +1744,7 @@ void PsAppDiag_PrintDiag(PsAppDiagContext *ctx) {
     gpu_vcount = (dbg_irq >> 17) & 0xFFU;
     gpu_disp_low = (dbg_irq >> 25) & 0x7FU;
     blit_avg_us = (ctx->video->state->blit_count != 0U) ?
-                      (ctx->video->state->blit_total_us / ctx->video->state->blit_count) :
+                      ctx->video->state->blit_average_us :
                       0U;
 
     xil_printf("[DIAG] ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x irq_en=0x%x reset=%u\r\n",
