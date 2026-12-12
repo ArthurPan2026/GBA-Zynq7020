@@ -87,6 +87,42 @@ def _parse_number(response: str, key: str, base: int = 10) -> int:
         raise BoardValidationError(f"Invalid {key} value {match.group(1)!r}") from exc
 
 
+def validate_fps(text, game=True, hz=60):
+    records = re.findall(r"^\[FPS_RESULT\] ([^\r\n]+)", text, re.M)
+    if len(records) != 1:
+        raise BoardValidationError("Expected exactly one FPS_RESULT")
+    fields = re.findall(r"(\w+)=([^\s]+)", records[0])
+    values = dict(fields)
+    if len(fields) != len(values):
+        raise BoardValidationError("Duplicate performance field")
+
+    def number(name):
+        raw = values.get(name, "")
+        if not re.fullmatch(r"[0-9]+", raw):
+            raise BoardValidationError(f"Invalid {name}={raw}")
+        return int(raw)
+
+    def rate(name, low, high):
+        raw = values.get(name, "")
+        if not re.fullmatch(r"[0-9]+\.[0-9]{2}", raw) or not low <= float(raw) <= high:
+            raise BoardValidationError(f"Out of range {name}={raw}")
+
+    if number("valid") != 1 or number("game") != int(game) or not 10000 <= number("elapsed_ms") <= 10300:
+        raise BoardValidationError("Invalid measurement window")
+    rate("evip_input_sof_fps", hz-1, hz+1)
+    if game:
+        rate("capture_seq_fps", 58, 60.5)
+        rate("ps_frame_submit_fps", 58, 60.5)
+        missing, target = number("cycles_missing_delta"), number("target_cycles_delta")
+        if (not target or missing * 10000 >= target * 6 or number("budget_ok") != 1 or
+                number("cycles_missing_ppm") != missing * 1000000 // target or
+                number("cap_gap_ms") >= 100 or number("submit_gap_ms") >= 100 or number("faults")):
+            raise BoardValidationError(f"Performance gate failed {records[0]}")
+    elif number("miss_start") or number("miss_end"):
+        raise BoardValidationError("Nonzero menu miss count")
+    return values
+
+
 def validate_uart(
     device: str,
     *,
@@ -143,6 +179,7 @@ def validate_uart(
 
         if run_fps:
             fps = _command(fd, "fps 10 100", 20.0)
+            validate_fps(fps, bool(loaded))
             _require(fps, "[FPS] source_frame_content_changes=", "fps 10 100")
             transcript.append(">>> fps 10 100\n" + fps)
 

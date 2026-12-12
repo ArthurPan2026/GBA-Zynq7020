@@ -68,7 +68,9 @@ class BoardValidationTests(unittest.TestCase):
                             response = (
                                 "[FPS] elapsed=10000 ms cycles_missing=0->0 cycles_missing_delta=0\r\n"
                                 "[FPS] capture_seq_fps=60.00 ps_frame_submit_fps=60.00 evip_input_sof_fps=60.00\r\n"
-                                "[FPS] source_frame_content_changes=4 source_frame_content_change_hz=0.40\r\n> "
+                                "[FPS] source_frame_content_changes=4 source_frame_content_change_hz=0.40\r\n"
+                                "[FPS_RESULT] valid=1 game=1 elapsed_ms=10000 capture_seq_fps=59.24 ps_frame_submit_fps=59.10 evip_input_sof_fps=60.04 "
+                                "cycles_missing_delta=599 target_cycles_delta=1000000 cycles_missing_ppm=599 budget_ok=1 cap_gap_ms=20 submit_gap_ms=30 faults=0\r\n> "
                             )
                         else:
                             response = f"[CMD] unknown: {command}\r\n> "
