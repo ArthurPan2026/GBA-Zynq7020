@@ -168,6 +168,13 @@ module axi_lite_ctrl_regs #(
   input  logic                 mem_cmd_src_ack_toggle,
   input  logic [63:0]          mem_cmd_src_ack_payload,
 
+  input logic [255:0] stat_perf_snapshot,
+  output logic                 perf_snap_src_valid,
+  output logic [31:0]          perf_snap_src_payload,
+  input  logic                 perf_snap_src_ready,
+  input  logic                 perf_snap_src_req_toggle,
+  input  logic                 perf_snap_src_ack_toggle,
+  input  logic [31:0]          perf_snap_src_ack_payload,
   output logic                 frame_snap_src_valid,
   output logic [31:0]          frame_snap_src_payload,
   input  logic                 frame_snap_src_ready,
@@ -351,16 +358,20 @@ module axi_lite_ctrl_regs #(
 
   logic [ADDR_W-1:0] awaddr_latched;
   logic awaddr_valid;
+  logic [31:0] perf_snap_req_seq;
   logic [31:0] frame_snap_req_seq;
   logic [31:0] save_snap_req_seq;
   logic [1:0] save_ack_kind;
   logic [31:0] save_ack_gen;
   logic [31:0] save_ack_seq;
   logic [31:0] mem_cmd_ack_seq_axi;
+  logic [31:0] perf_snap_ack_seq_axi;
   logic [31:0] frame_snap_ack_seq_axi;
   logic [31:0] save_snap_ack_seq_axi;
   logic [31:0] save_ack_ack_seq_axi;
   logic mem_cmd_ack_seen;
+  logic [255:0] perf_snapshot_axi;
+  logic perf_snap_ack_seen;
   logic frame_snap_ack_seen;
   logic save_snap_ack_seen;
   logic save_ack_ack_seen;
@@ -393,6 +404,11 @@ module axi_lite_ctrl_regs #(
        s_axi_wstrb[0] && mem_cmd_src_ready &&
        (s_axi_wdata[0] != mem_cmd_src_req_toggle);
   assign mem_cmd_src_payload = {cfg_mem_cmd_seq, cfg_mem_cmd};
+  assign perf_snap_src_valid = write_fire &&
+       (awaddr_latched == `PS_PL_REG_PERF_SNAP_REQ_TOGGLE) &&
+       s_axi_wstrb[0] && perf_snap_src_ready &&
+       (s_axi_wdata[0] != perf_snap_src_req_toggle);
+  assign perf_snap_src_payload = perf_snap_req_seq;
   assign frame_snap_src_valid = write_fire &&
        (awaddr_latched == `PS_PL_REG_FRAME_SNAP_REQ_TOGGLE) &&
        s_axi_wstrb[0] && frame_snap_src_ready &&
@@ -501,16 +517,20 @@ module axi_lite_ctrl_regs #(
       cfg_bios_wr_data           <= 32'd0;
       cfg_mem_cmd                <= 32'd0;
       cfg_mem_cmd_seq            <= 32'd0;
+      perf_snap_req_seq         <= 32'd0;
       frame_snap_req_seq         <= 32'd0;
       save_snap_req_seq          <= 32'd0;
       save_ack_kind              <= 2'd0;
       save_ack_gen               <= 32'd0;
       save_ack_seq               <= 32'd0;
       mem_cmd_ack_seen           <= 1'b0;
+      perf_snapshot_axi <= '0;
+      perf_snap_ack_seen        <= 1'b0;
       frame_snap_ack_seen        <= 1'b0;
       save_snap_ack_seen         <= 1'b0;
       save_ack_ack_seen          <= 1'b0;
       mem_cmd_ack_seq_axi        <= 32'd0;
+      perf_snap_ack_seq_axi     <= 32'd0;
       frame_snap_ack_seq_axi     <= 32'd0;
       save_snap_ack_seq_axi      <= 32'd0;
       save_ack_ack_seq_axi       <= 32'd0;
@@ -568,6 +588,11 @@ module axi_lite_ctrl_regs #(
           mem_proto_error_axi <= 4'd0;
           mem_proto_error_addr_axi <= 28'd0;
         end
+      end
+      if (perf_snap_src_ack_toggle != perf_snap_ack_seen) begin
+        perf_snap_ack_seen <= perf_snap_src_ack_toggle;
+        perf_snap_ack_seq_axi <= perf_snap_src_ack_payload;
+        perf_snapshot_axi <= stat_perf_snapshot;
       end
       if (frame_snap_src_ack_toggle != frame_snap_ack_seen) begin
         frame_snap_ack_seen <= frame_snap_src_ack_toggle;
@@ -669,6 +694,14 @@ module axi_lite_ctrl_regs #(
               mem_proto_error_addr_axi <= 28'd0;
             end
           end
+          `PS_PL_REG_PERF_SNAP_REQ_SEQ: begin
+            if (perf_snap_src_ready)
+              perf_snap_req_seq <= apply_wstrb(perf_snap_req_seq, s_axi_wdata, s_axi_wstrb[3:0]);
+            else begin
+              mem_proto_error_axi <= 4'h1;
+              mem_proto_error_addr_axi <= 28'd0;
+            end
+          end
           `PS_PL_REG_FRAME_SNAP_REQ_SEQ: begin
             if (frame_snap_src_ready)
               frame_snap_req_seq <= apply_wstrb(frame_snap_req_seq, s_axi_wdata, s_axi_wstrb[3:0]);
@@ -681,6 +714,14 @@ module axi_lite_ctrl_regs #(
             if (save_snap_src_ready)
               save_snap_req_seq <= apply_wstrb(save_snap_req_seq, s_axi_wdata, s_axi_wstrb[3:0]);
             else begin
+              mem_proto_error_axi <= 4'h1;
+              mem_proto_error_addr_axi <= 28'd0;
+            end
+          end
+          `PS_PL_REG_PERF_SNAP_REQ_TOGGLE: begin
+            if (s_axi_wstrb[0] &&
+                (s_axi_wdata[0] != perf_snap_src_req_toggle) &&
+                !perf_snap_src_ready) begin
               mem_proto_error_axi <= 4'h1;
               mem_proto_error_addr_axi <= 28'd0;
             end
@@ -936,7 +977,7 @@ module axi_lite_ctrl_regs #(
           `PS_PL_REG_ABI_VERSION:    rdata_next = `PS_PL_ABI_VERSION;
           `PS_PL_REG_ABI_CAPS:       rdata_next = `PS_PL_ABI_CAP_MEMORY_LIFECYCLE |
                                                   `PS_PL_ABI_CAP_ATOMIC_SNAPSHOT |
-                                                  `PS_PL_ABI_CAP_FRAME_BANK_GENERATION |
+                                                  `PS_PL_ABI_CAP_FRAME_BANK_GENERATION | `PS_PL_ABI_CAP_PERF_SNAPSHOT |
                                                   `PS_PL_ABI_CAP_SAVE_DIRTY_GENERATION |
                                                   `PS_PL_ABI_CAP_CONTRACT_BUILD_ID;
           `PS_PL_REG_ABI_BUILD_ID:   rdata_next = `PS_PL_ABI_BUILD_ID;
@@ -953,6 +994,18 @@ module axi_lite_ctrl_regs #(
                                                   : {4'd0, mem_proto_error_addr_axi};
           `PS_PL_REG_ROM_EPOCH:      rdata_next = stat_rom_epoch;
 
+          `PS_PL_REG_PERF_SNAP_REQ_SEQ: rdata_next = perf_snap_req_seq;
+          `PS_PL_REG_PERF_SNAP_REQ_TOGGLE: rdata_next = {31'd0, perf_snap_src_req_toggle};
+          `PS_PL_REG_PERF_SNAP_ACK_SEQ: rdata_next = perf_snap_ack_seq_axi;
+          `PS_PL_REG_PERF_SNAP_ACK_TOGGLE: rdata_next = {31'd0, perf_snap_ack_seen};
+          `PS_PL_REG_SNAP_PERF_STATUS: rdata_next = perf_snapshot_axi[0 +: 32];
+          `PS_PL_REG_SNAP_PERF_EPOCH: rdata_next = perf_snapshot_axi[32 +: 32];
+          `PS_PL_REG_SNAP_PERF_MISSING: rdata_next = perf_snapshot_axi[64 +: 32];
+          `PS_PL_REG_SNAP_PERF_TARGET_CYCLES: rdata_next = perf_snapshot_axi[96 +: 32];
+          `PS_PL_REG_SNAP_PERF_MAX_MISS_RUN: rdata_next = perf_snapshot_axi[128 +: 32];
+          `PS_PL_REG_SNAP_PERF_FRAME_SEQ: rdata_next = perf_snapshot_axi[160 +: 32];
+          `PS_PL_REG_SNAP_PERF_ROM_EPOCH: rdata_next = perf_snapshot_axi[192 +: 32];
+          `PS_PL_REG_SNAP_PERF_CYCLES_AHEAD: rdata_next = perf_snapshot_axi[224 +: 32];
           `PS_PL_REG_FRAME_SNAP_REQ_SEQ: rdata_next = frame_snap_req_seq;
           `PS_PL_REG_FRAME_SNAP_REQ_TOGGLE: rdata_next = {31'd0, frame_snap_src_req_toggle};
           `PS_PL_REG_FRAME_SNAP_ACK_SEQ: rdata_next = frame_snap_ack_seq_axi;

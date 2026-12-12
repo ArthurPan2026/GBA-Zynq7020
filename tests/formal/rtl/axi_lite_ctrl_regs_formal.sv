@@ -37,6 +37,11 @@ module axi_lite_ctrl_regs_formal (
   input logic        mem_cmd_src_ack_toggle,
   input logic [63:0] mem_cmd_src_ack_payload,
 
+  input logic [255:0] stat_perf_snapshot,
+  input logic        perf_snap_src_ready,
+  input logic        perf_snap_src_req_toggle,
+  input logic        perf_snap_src_ack_toggle,
+  input logic [31:0] perf_snap_src_ack_payload,
   input logic        frame_snap_src_ready,
   input logic        frame_snap_src_req_toggle,
   input logic        frame_snap_src_ack_toggle,
@@ -91,6 +96,8 @@ module axi_lite_ctrl_regs_formal (
   wire [31:0] cfg_mem_cmd_seq;
   wire        mem_cmd_src_valid;
   wire [63:0] mem_cmd_src_payload;
+  wire        perf_snap_src_valid;
+  wire [31:0] perf_snap_src_payload;
   wire        frame_snap_src_valid;
   wire [31:0] frame_snap_src_payload;
   wire        save_snap_src_valid;
@@ -171,6 +178,10 @@ module axi_lite_ctrl_regs_formal (
     .mem_cmd_src_valid(mem_cmd_src_valid), .mem_cmd_src_payload(mem_cmd_src_payload),
     .mem_cmd_src_ready(mem_cmd_src_ready), .mem_cmd_src_req_toggle(mem_cmd_src_req_toggle),
     .mem_cmd_src_ack_toggle(mem_cmd_src_ack_toggle), .mem_cmd_src_ack_payload(mem_cmd_src_ack_payload),
+    .stat_perf_snapshot(stat_perf_snapshot),
+    .perf_snap_src_valid(perf_snap_src_valid), .perf_snap_src_payload(perf_snap_src_payload),
+    .perf_snap_src_ready(perf_snap_src_ready), .perf_snap_src_req_toggle(perf_snap_src_req_toggle),
+    .perf_snap_src_ack_toggle(perf_snap_src_ack_toggle), .perf_snap_src_ack_payload(perf_snap_src_ack_payload),
     .frame_snap_src_valid(frame_snap_src_valid), .frame_snap_src_payload(frame_snap_src_payload),
     .frame_snap_src_ready(frame_snap_src_ready), .frame_snap_src_req_toggle(frame_snap_src_req_toggle),
     .frame_snap_src_ack_toggle(frame_snap_src_ack_toggle), .frame_snap_src_ack_payload(frame_snap_src_ack_payload),
@@ -251,6 +262,15 @@ module axi_lite_ctrl_regs_formal (
   reg cov_frame_snap_latched = 1'b0;
 
   always @(posedge clk) begin
+    if (f_past_valid && rst_n && prev_rst_n) begin
+      if (perf_snap_src_valid) assert(perf_snap_src_ready);
+      if (!$past(perf_snap_src_ready))
+        assert(dut.perf_snap_req_seq == $past(dut.perf_snap_req_seq));
+      if ($past(perf_snap_src_ack_toggle != dut.perf_snap_ack_seen)) begin
+        assert(dut.perf_snapshot_axi == $past(stat_perf_snapshot));
+        assert(dut.perf_snap_ack_seq_axi == $past(perf_snap_src_ack_payload));
+      end else assert(dut.perf_snapshot_axi == $past(dut.perf_snapshot_axi));
+    end
     f_past_valid <= 1'b1;
     prev_rst_n <= rst_n;
     prev_b_blocked <= (rst_n && s_axi_bvalid && !s_axi_bready);

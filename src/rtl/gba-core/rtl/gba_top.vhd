@@ -41,6 +41,7 @@ entity gba_top is
       CyclePrecalc          : in     std_logic_vector(15 downto 0); -- 100 seems to be ok to keep fullspeed for all games
       Underclock            : in     std_logic_vector(1 downto 0);
       MaxPakAddr            : in     std_logic_vector(24 downto 0); -- max byte address that will contain data, required for buggy games that read behind their own memory, e.g. zelda minish cap
+      PerfEvents            : out std_logic_vector(21 downto 0) := (others => '0');
       CyclesMissing         : buffer std_logic_vector(31 downto 0); -- debug only for speed measurement, keep open
       CyclesVsyncSpeed      : out    std_logic_vector(31 downto 0); -- debug only for speed measurement, keep open
       SramFlashEnable       : in     std_logic;
@@ -1351,6 +1352,9 @@ begin
       end if;
    end process;
    
+   -- Sample the registered events on the same edge as CyclesMissing.
+   PerfEvents <= std_logic_vector(to_unsigned(cycles_ahead,17)) &
+                 core_cycle_started & reset & gbaon & new_missing & new_exact_cycle;
    ------------- cycling
    process (clk100)
       -- 与 cycles_ahead 保持一致的范围，避免高预计算/突发周期下 10 位截断回绕
@@ -1613,6 +1617,7 @@ entity gba_top_zynq is
       CyclePrecalc          : in     std_logic_vector(15 downto 0);
       Underclock            : in     std_logic_vector(1 downto 0);
       MaxPakAddr            : in     std_logic_vector(24 downto 0);
+      PerfEvents            : out std_logic_vector(21 downto 0) := (others => '0');
       CyclesMissing         : out    std_logic_vector(31 downto 0);
       CyclesVsyncSpeed      : out    std_logic_vector(31 downto 0);
       SramFlashEnable       : in     std_logic;
@@ -1788,6 +1793,7 @@ begin
          CyclePrecalc          => CyclePrecalc,
          Underclock            => Underclock,
          MaxPakAddr            => MaxPakAddr,
+         PerfEvents            => PerfEvents,
          CyclesMissing         => cycles_missing_int,
          CyclesVsyncSpeed      => CyclesVsyncSpeed,
          SramFlashEnable       => SramFlashEnable,

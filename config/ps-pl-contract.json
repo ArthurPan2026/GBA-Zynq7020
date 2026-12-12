@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
   "abi_magic": "0x5A474241",
-  "abi_version": "0x00020000",
+  "abi_version": "0x00020001",
   "capabilities": {
     "MEMORY_LIFECYCLE": 0,
     "ATOMIC_SNAPSHOT": 1,
     "FRAME_BANK_GENERATION": 2,
     "SAVE_DIRTY_GENERATION": 3,
-    "CONTRACT_BUILD_ID": 4
+    "CONTRACT_BUILD_ID": 4,
+    "PERF_SNAPSHOT": 5
   },
   "registers": [
     {
@@ -153,6 +154,54 @@
     {
       "name": "SAVE_ACK_ACK_TOGGLE",
       "offset": "0x290"
+    },
+    {
+      "name": "PERF_SNAP_REQ_SEQ",
+      "offset": "0x294"
+    },
+    {
+      "name": "PERF_SNAP_REQ_TOGGLE",
+      "offset": "0x298"
+    },
+    {
+      "name": "PERF_SNAP_ACK_SEQ",
+      "offset": "0x29C"
+    },
+    {
+      "name": "PERF_SNAP_ACK_TOGGLE",
+      "offset": "0x2A0"
+    },
+    {
+      "name": "SNAP_PERF_STATUS",
+      "offset": "0x2A4"
+    },
+    {
+      "name": "SNAP_PERF_EPOCH",
+      "offset": "0x2A8"
+    },
+    {
+      "name": "SNAP_PERF_MISSING",
+      "offset": "0x2AC"
+    },
+    {
+      "name": "SNAP_PERF_TARGET_CYCLES",
+      "offset": "0x2B0"
+    },
+    {
+      "name": "SNAP_PERF_MAX_MISS_RUN",
+      "offset": "0x2B4"
+    },
+    {
+      "name": "SNAP_PERF_FRAME_SEQ",
+      "offset": "0x2B8"
+    },
+    {
+      "name": "SNAP_PERF_ROM_EPOCH",
+      "offset": "0x2BC"
+    },
+    {
+      "name": "SNAP_PERF_CYCLES_AHEAD",
+      "offset": "0x2C0"
     }
   ],
   "commands": {
@@ -191,6 +240,7 @@
   },
   "snapshot_mailboxes": {
     "frame": "FRAME_SNAP_REQ_TOGGLE",
-    "save": "SAVE_SNAP_REQ_TOGGLE"
+    "save": "SAVE_SNAP_REQ_TOGGLE",
+    "perf": "PERF_SNAP_REQ_TOGGLE"
   }
 }

@@ -246,6 +246,11 @@ module zynq_gba_top #(
   wire        mem_cmd_src_req_toggle, mem_cmd_src_ack_toggle;
   wire        mem_cmd_dst_valid, mem_cmd_dst_ready;
   wire [63:0] mem_cmd_dst_payload;
+  wire        perf_snap_src_valid, perf_snap_src_ready, perf_snap_src_busy;
+  wire [31:0] perf_snap_src_payload, perf_snap_src_ack_payload;
+  wire        perf_snap_src_req_toggle, perf_snap_src_ack_toggle;
+  wire        perf_snap_dst_valid, perf_snap_dst_ready;
+  wire [31:0] perf_snap_dst_payload;
   wire        frame_snap_src_valid, frame_snap_src_ready, frame_snap_src_busy;
   wire [31:0] frame_snap_src_payload, frame_snap_src_ack_payload;
   wire        frame_snap_src_req_toggle, frame_snap_src_ack_toggle;
@@ -404,6 +409,50 @@ module zynq_gba_top #(
 
   // 6. 状态与统计
   wire [31:0] cycles_missing, cycles_vsync_speed;
+  wire [21:0] perf_events;
+  // Only bit 31 of the held request crosses as a control. It settles
+  // before the three-stage toggle and remains held until acknowledgement.
+  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) reg [1:0] perf_start_sync;
+  always @(posedge clk_100)
+    perf_start_sync <= {perf_start_sync[0], perf_snap_src_ack_payload[31]};
+  wire perf_active = perf_events[2] && !perf_events[3] && w_core_cfg_ctrl[1];
+  wire perf_begin = perf_snap_dst_valid && perf_start_sync[1];
+  reg perf_prev_active;
+  reg [31:0] perf_epoch, perf_target, perf_run, perf_peak;
+  reg [255:0] perf_snapshot_core;
+  wire [31:0] perf_status = {28'd0, perf_events[4] && perf_active,
+                             w_core_cfg_ctrl[1], perf_events[3], perf_events[2]};
+  // seq[31] starts a window. Counters and snapshot use the same pre-edge state.
+  always @(posedge clk_100) begin
+    if (!rst_n) begin
+      perf_prev_active <= 0;
+      perf_epoch <= 0;
+      perf_target <= 0;
+      perf_run <= 0;
+      perf_peak <= 0;
+      perf_snapshot_core <= 0;
+    end else begin
+      perf_prev_active <= perf_active;
+      if (perf_prev_active && !perf_active) perf_epoch <= perf_epoch + 1'b1;
+      if (perf_snap_dst_valid)
+        perf_snapshot_core <= {15'd0, perf_events[21:5], rom_epoch_core, fbcap_frame_seq,
+                               perf_peak, perf_target, cycles_missing, perf_epoch, perf_status};
+      if (!perf_active) begin
+        perf_target <= 0;
+        perf_run <= 0;
+        perf_peak <= 0;
+      end else begin
+        if (perf_events[0]) perf_target <= perf_target + 1'b1;
+        if (perf_begin) begin
+          perf_run <= {31'd0, perf_events[1]};
+          perf_peak <= {31'd0, perf_events[1]};
+        end else if (perf_events[1]) begin
+          perf_run <= perf_run + 1'b1;
+          if (perf_run >= perf_peak) perf_peak <= perf_run + 1'b1;
+        end else if (perf_events[0]) perf_run <= 0;
+      end
+    end
+  end
   wire [31:0] sys_err_vec_w;
   wire        sys_err_pulse_w;
   wire        w_core_cfg_sw_reset;
@@ -501,6 +550,11 @@ module zynq_gba_top #(
   (* ASYNC_REG = "TRUE" *) reg [31:0] fbcap_shadow_seq_axi_s2;
   (* ASYNC_REG = "TRUE" *) reg        fbcap_shadow_buf_axi_s1;
   (* ASYNC_REG = "TRUE" *) reg        fbcap_shadow_buf_axi_s2;
+  // Always clock the synchronizer. Only the transaction commit is enabled.
+  always @(posedge s_axi_aclk) begin
+    fbcap_shadow_buf_axi_s1 <= fbcap_shadow_buf_core;
+    fbcap_shadow_buf_axi_s2 <= fbcap_shadow_buf_axi_s1;
+  end
   reg [1:0]                           fbcap_shadow_sample_cnt;
   reg                                 feature_load_done_toggle_core;
   (* ASYNC_REG = "TRUE" *) reg [2:0]  feature_load_done_toggle_axi_sync;
@@ -689,7 +743,7 @@ module zynq_gba_top #(
     {22'd0, w_core_physical_keys},
     {30'd0, display_frame_idx_core},
     {16'd0, cycles_vsync_speed[15:0]},
-    {18'd0, cycles_missing[13:0]},
+    cycles_missing,
     rom_epoch_core,
     {4'd0, mem_error_addr_core},
     {28'd0, mem_error_core},
@@ -1077,8 +1131,6 @@ module zynq_gba_top #(
       fbcap_shadow_req_sync_axi <= 3'b000;
       fbcap_shadow_seq_axi_s1 <= 32'd0;
       fbcap_shadow_seq_axi_s2 <= 32'd0;
-      fbcap_shadow_buf_axi_s1 <= 1'b0;
-      fbcap_shadow_buf_axi_s2 <= 1'b0;
       fbcap_shadow_sample_cnt <= 2'd0;
       feature_load_done_toggle_axi_sync <= 3'b000;
       bios_wr_ack_seen_axi <= 1'b0;
@@ -1094,8 +1146,6 @@ module zynq_gba_top #(
       end else if (fbcap_shadow_sample_cnt != 2'd0) begin
         fbcap_shadow_seq_axi_s1 <= fbcap_shadow_seq_core;
         fbcap_shadow_seq_axi_s2 <= fbcap_shadow_seq_axi_s1;
-        fbcap_shadow_buf_axi_s1 <= fbcap_shadow_buf_core;
-        fbcap_shadow_buf_axi_s2 <= fbcap_shadow_buf_axi_s1;
         fbcap_shadow_sample_cnt <= fbcap_shadow_sample_cnt - 2'd1;
         if (fbcap_shadow_sample_cnt == 2'd1) begin
           fbcap_frame_seq_axi_sync <= fbcap_shadow_seq_axi_s2;
@@ -1121,6 +1171,7 @@ module zynq_gba_top #(
   // ==========================================================================
   // 责任：处理 PS 通信、CDC 同步以及核心配置管理
   
+  assign perf_snap_dst_ready = perf_snap_dst_valid;
   assign frame_snap_dst_ready = frame_snap_dst_valid;
   assign save_snap_dst_ready = save_snap_dst_valid;
   assign save_ack_dst_ready = save_ack_dst_valid;
@@ -1167,6 +1218,22 @@ module zynq_gba_top #(
     .dst_ready        (mem_cmd_dst_ready)
   );
 
+  cdc_toggle_mailbox #(.WIDTH(32)) u_perf_snap_mailbox (
+    .src_clk          (s_axi_aclk),
+    .src_rst_n        (s_axi_aresetn),
+    .src_valid        (perf_snap_src_valid),
+    .src_payload      (perf_snap_src_payload),
+    .src_ready        (perf_snap_src_ready),
+    .src_busy         (perf_snap_src_busy),
+    .src_req_toggle   (perf_snap_src_req_toggle),
+    .src_ack_toggle   (perf_snap_src_ack_toggle),
+    .src_ack_payload  (perf_snap_src_ack_payload),
+    .dst_clk          (clk_100),
+    .dst_rst_n        (rst_n),
+    .dst_valid        (perf_snap_dst_valid),
+    .dst_payload      (perf_snap_dst_payload),
+    .dst_ready        (perf_snap_dst_ready)
+  );
   cdc_toggle_mailbox #(.WIDTH(32)) u_frame_snap_mailbox (
     .src_clk          (s_axi_aclk),
     .src_rst_n        (s_axi_aresetn),
@@ -1358,6 +1425,13 @@ module zynq_gba_top #(
     .mem_cmd_src_req_toggle(mem_cmd_src_req_toggle),
     .mem_cmd_src_ack_toggle(mem_cmd_src_ack_toggle),
     .mem_cmd_src_ack_payload(mem_cmd_src_ack_payload),
+    .stat_perf_snapshot(perf_snapshot_core),
+    .perf_snap_src_valid(perf_snap_src_valid),
+    .perf_snap_src_payload(perf_snap_src_payload),
+    .perf_snap_src_ready(perf_snap_src_ready),
+    .perf_snap_src_req_toggle(perf_snap_src_req_toggle),
+    .perf_snap_src_ack_toggle(perf_snap_src_ack_toggle),
+    .perf_snap_src_ack_payload(perf_snap_src_ack_payload),
     .frame_snap_src_valid(frame_snap_src_valid),
     .frame_snap_src_payload(frame_snap_src_payload),
     .frame_snap_src_ready(frame_snap_src_ready),
@@ -1520,6 +1594,7 @@ module zynq_gba_top #(
     .CyclePrecalc          (w_core_cfg_cycle_precalc),
     .Underclock            (w_core_cfg_ctrl[16:15]),
     .MaxPakAddr            (w_core_cfg_max_pak_addr),
+    .PerfEvents            (perf_events),
     .CyclesMissing         (cycles_missing),
     .CyclesVsyncSpeed      (cycles_vsync_speed),
     .SramFlashEnable       (w_core_cfg_ctrl[4]),
