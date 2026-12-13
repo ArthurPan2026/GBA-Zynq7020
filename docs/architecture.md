@@ -8,7 +8,9 @@
 
 PS 应用管理 SD ROM、存档、USB 手柄和中文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.2 输出 HDMI 视频流。
 
-PL 的 GBA 核心产生游戏像素与 PCM。音频封装将 16-bit PCM 放入 24-bit 槽位，低位补 8 个零，送入 HDMI 双声道 AXI 流。音频路由支持 HDMI 与 I²S。
+PL 的 GBA 核心产生游戏像素与 PCM。适配器把每个有符号 16 位声道左对齐到 24 位，低 8 位补零，左声道占 TDATA[23:0]，右声道占 TDATA[47:24]。EmbeddedAudioIP 按 48 kHz 消费样本，经 32 位槽输出 I²S。同时将已消费的原始样本送往 EmbeddedVideoIP。HDMI 端背压只影响监听队列，队列满时记录丢弃。PS 单独控制耳机和 HDMI 静音。
+
+音频 AXI4-Lite 基址为 `0x43020000`。执行 `audio status` 可查看采样率、路由和 PCM 源溢出，以及独立的 `[AUDIO_IP]` 快照。带 `_lo` 后缀的字段显示 64 位累计量的低 32 位。比较相同 epoch 的两次快照时按无符号差值计算。重新配置 Codec 时保持 PCM 发送运行。当前整机仅接受 `audio fmt 48000 16`。
 
 PS/PL 契约由 `config/ps-pl-contract.json` 描述，生成 C 与 RTL 定义。视频模式统一列于 `video_modes.def`，供模式选择和构建配置使用。
 

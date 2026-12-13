@@ -26,6 +26,7 @@ XStatus PsAudioCodec_ResolveSampleRateReg(u32 sample_rate_hz, u16 *sample_rate_r
 XStatus PsAudioCodec_ResolveWordLengthBits(u16 bits_per_sample, u16 *word_length_bits_out);
 XStatus PsAudioCodec_ProgramPlayback(PsAudioCodec *ctx, u32 sample_rate_hz, u16 bits_per_sample);
 XStatus PsAudioCodec_ProgramPlayback48k16b(PsAudioCodec *ctx);
+void PsAudioCodec_PrintStats(void);
 XStatus PsAudioCodec_SetMute(PsAudioCodec *ctx, u8 mute);
 XStatus PsAudioCodec_SetHeadphoneVolume(PsAudioCodec *ctx, u8 volume_7bit);
 

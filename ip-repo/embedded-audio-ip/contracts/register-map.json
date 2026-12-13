@@ -1,0 +1,32 @@
+{
+  "abi": 65536,
+  "offsets": {
+    "ID": 0,
+    "ABI": 4,
+    "BUILD": 8,
+    "CAPS": 12,
+    "CONTROL": 16,
+    "STATUS": 20,
+    "FORMAT": 24,
+    "RATE": 28,
+    "GAIN": 48,
+    "TX_FILL": 64,
+    "RX_FILL": 68,
+    "IRQ_STATUS": 80,
+    "IRQ_ENABLE": 84,
+    "SNAP": 96,
+    "EPOCH": 104,
+    "FRAMES": 112,
+    "PLAYED": 120,
+    "CAPTURED": 128,
+    "UNDERRUN": 136,
+    "OVERRUN": 144,
+    "MON_DROP": 152,
+    "ERRORS": 160,
+    "ACCEPTED": 168,
+    "RX_SENT": 176,
+    "MAX_GAP": 184,
+    "PEAK_L": 192,
+    "PEAK_R": 196
+  }
+}

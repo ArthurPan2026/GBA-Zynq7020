@@ -11,7 +11,7 @@ ths_abs_max_ns = 0.0005
 
 [implementation_margins]
 setup_clocks = ["clk_fpga_1", "clk_fpga_2", "evip_1080p60_pixel"]
-hold_clocks = ["clk_fpga_*", "evip_*_pixel", "evip_*_serdes", "evip_*_monitor", "logic_pixel_raw*", "serdes_pixel_clk*", "monitor_raw*"]
+hold_clocks = ["clk_fpga_*", "evip_*_pixel", "evip_*_serdes", "evip_*_monitor", "logic_pixel_raw*", "serdes_pixel_clk*", "monitor_raw*", "ea_*", "pair.raw*"]
 
 [drc]
 errors_max = 0

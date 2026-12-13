@@ -1,0 +1,18 @@
+# Default 48 kHz, 32-bit slots. 12.288 MHz / 4; board skew allowance 2 ns.
+create_generated_clock -name ea_bclk -source [get_pins -hier -filter {NAME =~ */engine/bit_div_reg/C}] -divide_by 4 [get_pins -hier -filter {NAME =~ */engine/bbuf/O}]
+create_generated_clock -name ea_sck_pin -source [get_pins -hier -filter {NAME =~ */engine/bforward/C}] -divide_by 1 [get_ports bclk]
+create_generated_clock -name ea_mclk_pin -source [get_pins -hier -filter {NAME =~ */engine/mforward/C}] -divide_by 1 [get_ports mclk_out]
+set_output_delay -clock ea_sck_pin -max 12.0 [get_ports {tx_sdata tx_lrclk rx_lrclk}]
+set_output_delay -clock ea_sck_pin -min -12.0 [get_ports {tx_sdata tx_lrclk rx_lrclk}]
+set_input_delay -clock ea_sck_pin -clock_fall -max 32.0 [get_ports rx_sdata]
+set_input_delay -clock ea_sck_pin -clock_fall -min -2.0 [get_ports rx_sdata]
+# Static mute and open drain PS peripheral are not synchronous PCM signals.
+set_false_path -to [get_ports codec_muten]
+set_false_path -to [get_cells -hier -filter {NAME =~ */engine/*/req_sync_reg[0] || NAME =~ */engine/*/ack_sync_reg[0] || NAME =~ */engine/cfg_meta_reg* || NAME =~ */engine/error_sync_reg[0]}]
+set_false_path -to [get_pins -hier -filter {NAME =~ */engine/*reset/pipe_reg*/CLR}]
+set_max_delay -datapath_only 8.000 -from [get_cells -hier -filter {NAME =~ */engine/forward/payload_reg*}] -to [get_cells -hier -filter {NAME =~ */engine/forward/word_reg*}]
+set_bus_skew 5.500 -from [get_cells -hier -filter {NAME =~ */engine/forward/payload_reg*}] -to [get_cells -hier -filter {NAME =~ */engine/forward/word_reg*}]
+set_max_delay -datapath_only 8.000 -from [get_cells -hier -filter {NAME =~ */engine/feedback/payload_reg*}] -to [get_cells -hier -filter {NAME =~ */engine/feedback/word_reg*}]
+set_bus_skew 5.500 -from [get_cells -hier -filter {NAME =~ */engine/feedback/payload_reg*}] -to [get_cells -hier -filter {NAME =~ */engine/feedback/word_reg*}]
+set_max_delay -datapath_only 8.000 -from [get_cells -hier -filter {NAME =~ */engine/capture/payload_reg*}] -to [get_cells -hier -filter {NAME =~ */engine/capture/word_reg*}]
+set_bus_skew 5.500 -from [get_cells -hier -filter {NAME =~ */engine/capture/payload_reg*}] -to [get_cells -hier -filter {NAME =~ */engine/capture/word_reg*}]

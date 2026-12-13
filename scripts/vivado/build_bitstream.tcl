@@ -532,15 +532,27 @@ if {$synth_resume_ok} {
     if {[llength $bd] != 1} {
         error "Tracked project must contain exactly one zynq_gba_system.bd"
     }
-    set_property ip_repo_paths [list $evip_ip_repo] [current_project]
+    set audio_root [file join $repo_root ip-repo embedded-audio-ip]
+    set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo]] [current_project]
+    if {![llength [get_files -quiet *ea_cdc.xdc]]} {
+        add_files -fileset constrs_1 -norecurse [file join $audio_root ip constraints ea_cdc.xdc]
+    }
     update_ip_catalog
     open_bd_design $bd
+    set gba_ref [get_ips -quiet zynq_gba_system_gba_pl_top_0_0]
+    if {[llength $gba_ref] != 1} { error "GBA module reference was not found" }
+    update_module_reference $gba_ref
     set embedded_video_ip_bd_cell [get_bd_cells -quiet hdmi_video_pipeline]
     if {[llength $embedded_video_ip_bd_cell] != 1} {
         error "Tracked Block Design must contain exactly one hdmi_video_pipeline IP cell"
     }
     log_step "Rebuild the Block Design for EmbeddedVideoIP 1.1 and the GBA NN canvas path"
     evip_bd_configure_composite
+    gba_bd_connect_audio
+    if {[llength [get_bd_pins -quiet gba_pl_top_0/audio_sample_ce]] != 1 ||
+        [get_property CONFIG.BITS [get_bd_cells audio]] != 16} {
+        error "GBA PCM bridge or audio profile is stale"
+    }
     validate_bd_design
     set pipeline [get_bd_cells hdmi_video_pipeline]
     foreach {parameter expected} [list \
@@ -569,6 +581,13 @@ if {$synth_resume_ok} {
     log_step "Applied current EmbeddedVideoIP consumer parameters to the Block Design"
     log_step "Refresh Block Design output products from current IP sources"
     generate_target all $bd
+    set bridge [file join $project_dir $project_name.gen sources_1 bd zynq_gba_system ip zynq_gba_system_gba_pl_top_0_0 synth zynq_gba_system_gba_pl_top_0_0.v]
+    set bridge_fd [open $bridge r]
+    set bridge_text [read $bridge_fd]
+    close $bridge_fd
+    if {[string first ".ac_mclk(" $bridge_text] >= 0 || [string first ".audio_sample_ce(" $bridge_text] < 0} {
+        error "Out-of-date GBA module products"
+    }
     export_ip_user_files -of_objects $bd -no_script -sync -force
     evip_bd_apply_z7_clock_constraints
     set hdmi_clk_legacy_xdc [get_files -quiet *zynq_gba_system_hdmi_clk_gen_0.xdc]

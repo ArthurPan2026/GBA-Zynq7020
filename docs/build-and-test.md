@@ -12,16 +12,16 @@ fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_
 
 hardware 生成 bitstream 与 XSA，platform 生成 FreeRTOS BSP 与 FSBL，app 编译应用，boot 生成启动镜像。每个阶段按实际输入和依赖产物判断缓存。运行目录位于项目内 `build/fpga-flow/runs/<run-id>/`。
 
-## 更新 EmbeddedVideoIP
+## 更新音视频 IP
 
-将 canonical `EmbeddedVideoIP` 克隆到 GBA 的相邻目录。workspace 依次完成 canonical 验证与发布、校验导入、GBA 构建、JTAG 和板级验证。
+使用含自定义归档路径支持的 FPGAFlow 源码和两个相邻目录 `../EmbeddedVideoIP`、`../EmbeddedAudioIP`。工作区分别构建两个本地依赖包，校验后装入独立目录。单独构建 GBA 时使用已有依赖和锁。音频硬件与驱动要配套更新。只做 JTAG 验证时，构建到 `app` 并单独选择 `deploy_jtag`，不需要生成启动镜像。
 
 ```sh
 fpga-flow --workspace fpga-workspace.toml plan --json
-fpga-flow --workspace fpga-workspace.toml run --allow-side-effects --allow-destructive
+fpga-flow --project fpga-project.toml build --stage app --with-deps
 ```
 
-GBA host/RTL 节点设为可选，`--include-optional` 将其加入运行。四种模式的 workspace 验证节点在每种模式结束后返回 LVGL 主菜单，再开始下一次模式切换。导入器同步硬件 IP、PS 库及依赖锁，保存 ZIP 和目录树哈希。重新导入前核实版本、发布包哈希及本地差异。
+工作区的 host 和 RTL 节点依赖两组导入结果。四种模式的验证节点在每种模式结束后返回 LVGL 主菜单。导入器保存 ZIP 和目录树哈希。重新导入前核实版本、发布包哈希及本地差异。工作区还包含可选的 QSPI 节点，运行前应检查计划。
 
 ## Vivado/Vitis GUI
 
@@ -53,7 +53,7 @@ Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用
 
 ## QSPI
 
-以下内容仅供正式发布维护使用。v1.1.0 的镜像校验值和启动记录见[验证矩阵](verification.md#v110-qspi-烧录记录)。日常验证使用 JTAG。
+v1.1.0 的镜像校验值和启动记录见[验证矩阵](verification.md#v110-qspi-烧录记录)。日常验证使用 JTAG。
 
 ```sh
 fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi --allow-destructive --allow-side-effects

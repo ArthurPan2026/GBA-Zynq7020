@@ -90,6 +90,7 @@ class ProjectProfileTests(unittest.TestCase):
                 with self.assertRaisesRegex(backend.BackendError, "hash changed"):
                     backend._artifact_from_result(result, "xpfm")
 
+    @patch.object(backend, "find_reusable_hardware", new=lambda *args, **kwargs: None)
     def test_hardware_will_not_publish_without_current_success_markers(self) -> None:
         with patch.object(backend, "_check_hw_contract"), \
              patch.object(backend, "_run", return_value="Vivado finished") as run, \
@@ -249,6 +250,7 @@ class ProjectProfileTests(unittest.TestCase):
             self.assertIn("GBA_BUILD_XSA=ready", (root / "fake.log").read_text())
             self.assertIn("GBA_BUILD_XSA=ready", text)
 
+    @patch.object(backend, "find_reusable_hardware", new=lambda *args, **kwargs: None)
     def test_hardware_rejects_negative_hold_even_if_pass_flag_is_set(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -262,6 +264,7 @@ class ProjectProfileTests(unittest.TestCase):
                     backend._hardware(Path("/fake/vivado"), 2)
                 publish.assert_not_called()
 
+    @patch.object(backend, "find_reusable_hardware", new=lambda *args, **kwargs: None)
     def test_hardware_rejects_actual_drc_errors_even_if_pre_route_allowlist_passed(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -122,6 +122,7 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                        PsAppAudioRouteLogic_PathName(route.requested_path),
                        (unsigned int)route.last_error,
                        (unsigned int)app->audio->pcm_source_overflow);
+            PsAudioCodec_PrintStats();
             return 1U;
         }
 

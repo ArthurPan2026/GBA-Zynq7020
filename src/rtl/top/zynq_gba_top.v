@@ -17,7 +17,7 @@ module zynq_gba_top #(
 ) (
   // Clock and Reset Interfaces
   (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 clk_100 CLK" *)
-  (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF M_AXI, ASSOCIATED_RESET rst_n, FREQ_HZ 100000000" *)
+  (* X_INTERFACE_PARAMETER = "ASSOCIATED_BUSIF M_AXI:audio_pcm, ASSOCIATED_RESET rst_n, FREQ_HZ 100000000" *)
   input         clk_100,
   (* X_INTERFACE_INFO = "xilinx.com:signal:reset:1.0 rst_n RST" *)
   (* X_INTERFACE_PARAMETER = "POLARITY ACTIVE_LOW" *)
@@ -142,20 +142,11 @@ module zynq_gba_top #(
   (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 M_AXI RREADY" *)
   output         M_AXI_RREADY,
 
-  // I2S playback signals share the standard transmitter interface.
-  (* X_INTERFACE_INFO = "xilinx.com:interface:i2s:1.0 i2s_tx SCLK_TX" *)
-  output        ac_bclk,
-  output        ac_mclk,
-  output        ac_muten,
-  (* X_INTERFACE_INFO = "xilinx.com:interface:i2s:1.0 i2s_tx SDATA_0" *)
-  output        ac_pbdat,
-  (* X_INTERFACE_INFO = "xilinx.com:interface:i2s:1.0 i2s_tx LRCLK_TX" *)
-  output        ac_pblrc,
+  // One sample event per audio frame, synchronized to FCLK1.
+  input         audio_sample_ce,
+  input [3:0]   audio_errors,
 
   // GBA PCM source into EmbeddedVideoIP; one 48-bit stereo pair of 24-bit samples at 48 kHz.
-  (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 audio_pcm_clk CLK" *)
-  (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME audio_pcm_clk, ASSOCIATED_BUSIF audio_pcm, FREQ_HZ 100000000" *)
-  output        audio_pcm_clk,
   (* X_INTERFACE_INFO = "xilinx.com:interface:axis:1.0 audio_pcm TDATA" *)
   (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME audio_pcm, TDATA_NUM_BYTES 6, HAS_TREADY 1, HAS_TLAST 0, HAS_TKEEP 0, HAS_TSTRB 0" *)
   output [47:0] audio_pcm_tdata,
@@ -656,15 +647,13 @@ module zynq_gba_top #(
   wire [31:0] unused_debug_wait3;
   wire [15:0] core_audio_l;
   wire [15:0] core_audio_r;
-  wire        audio_sample_ce;
   wire [15:0] audio_out_l;
   wire [15:0] audio_out_r;
   wire audio_pcm_overflow;
 
-  assign audio_pcm_clk = clk_100;
 
   assign debug_snapshot_source_payload = {
-    {31'd0, audio_pcm_overflow},
+    {27'd0, audio_errors, audio_pcm_overflow},
     dbg_done_last_meta_core,
     dbg_done_last_addr_core,
     dbg_done_first_meta_core,
@@ -1536,28 +1525,18 @@ module zynq_gba_top #(
   // ==========================================================================
   // --- 第二层：音频处理单元 (Audio Unit) ---
   // ==========================================================================
-  // 责任：将核心 PCM 流转换为串行 I2S 协议
-  
-  // @instance-role: u_i2s_transmitter 把 core 产生的左右声道采样转换成板级音频 codec 需要的 I2S/PCM 时序。
-  i2s_transmitter u_audio_out (
-    .clk_100               (clk_100),
-    .rst_n                 (rst_n),
-    .audio_l               (audio_out_l),
-    .audio_r               (audio_out_r),
-    .ac_mclk               (ac_mclk),
-    .ac_bclk               (ac_bclk),
-    .ac_pblrc              (ac_pblrc),
-    .ac_pbdat              (ac_pbdat),
-    .ac_muten              (ac_muten),
-    .sample_ce             (audio_sample_ce)
-  );
+  // Prime the TX queue once when the codec path starts.
+  reg audio_started;
+  always @(posedge clk_100)
+    if (!rst_n) audio_started <= 1'b0;
+    else if (audio_pcm_tready) audio_started <= 1'b1;
 
   gba_pcm_audio_axis #(
     .FIFO_DEPTH(16)
   ) u_gba_pcm_audio_axis (
     .clk_100          (clk_100),
     .rst_n            (rst_n),
-    .sample_ce        (audio_sample_ce),
+    .sample_ce        (audio_started ? audio_sample_ce : audio_pcm_tready),
     .sample_left      (audio_out_l),
     .sample_right     (audio_out_r),
     .m_axis_tdata     (audio_pcm_tdata),

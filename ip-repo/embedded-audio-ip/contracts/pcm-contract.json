@@ -1,0 +1,18 @@
+{
+  "data_width_bits": 48,
+  "sample_width_bits": 24,
+  "signed": true,
+  "channels": {
+    "left": "TDATA[23:0]",
+    "right": "TDATA[47:24]"
+  },
+  "sample_rates_hz": [
+    8000,
+    12000,
+    16000,
+    24000,
+    32000,
+    48000,
+    96000
+  ]
+}

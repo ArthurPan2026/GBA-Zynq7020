@@ -27,7 +27,7 @@ fpga-flow --project fpga-project.toml build --stage app --with-deps
 fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_jtag --allow-destructive
 ```
 
-运行结果位于 `build/fpga-flow/runs/`。JTAG 使用同一次依赖链中的 bitstream、PS 初始化脚本和 ELF。交付目录 current 可能仍指向上次正式发布。
+运行结果位于 `build/fpga-flow/runs/`。JTAG 使用同一次依赖链中的 bitstream、PS 初始化脚本和 ELF。交付目录 `current` 可能仍指向上一次归档的构建，请核对产物哈希。
 
 ## 首次运行
 

@@ -715,7 +715,7 @@ def main() -> int:
         r"cdc_toggle_mailbox\s*#\s*\(\.WIDTH\(DEBUG_SNAPSHOT_WIDTH\)\)\s+u_debug_snapshot_mailbox\s*\(",
         r"cdc_toggle_mailbox\s*#\s*\(\.WIDTH\(44\)\)\s+u_bios_wr_mailbox\s*\(",
         r"cdc_toggle_mailbox\s*#\s*\(\.WIDTH\(64\)\)\s+u_mem_cmd_mailbox\s*\(",
-        r"i2s_transmitter\s+u_audio_out\s*\(",
+        r"\.sample_ce\s*\(audio_started\s*\?\s*audio_sample_ce\s*:\s*audio_pcm_tready\)",
         r"gba_pcm_audio_axis\s*#\s*\([\s\S]*?\)\s+u_gba_pcm_audio_axis\s*\(",
         r"gba_frame_capture_bram\s+u_fb_capture\s*\(",
         r"ddram_mux\s+u_ddram_mux\s*\(",

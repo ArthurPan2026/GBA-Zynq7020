@@ -4,7 +4,7 @@ GBA-Zynq7020 在 Digilent Zybo Z7-20 上运行 Game Boy Advance 游戏。FPGA �
 
 ## 版本状态
 
-当前正式版为 [v1.1.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.0)。Zybo Z7-20 启动镜像已通过 QSPI 写入、读回校验和断电冷启动验证。
+已发布的启动镜像见 [v1.1.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.0)。Zybo Z7-20 启动镜像已通过 QSPI 写入、读回校验和断电冷启动验证。
 
 ## 主要功能
 
@@ -36,12 +36,15 @@ fpga-flow --project fpga-project.toml build --stage app --with-deps
 | `src/rtl/` | GBA 核心（含 Cult-of-GBA BIOS）、视频缩放路由与系统 RTL |
 | `src/ps/app/src/` | FreeRTOS 应用、LVGL 9.6 UI、USB、FatFs 存储与音视频管理 |
 | `ip-repo/embedded-video-ip/` | 从 canonical release 导入的 EmbeddedVideoIP 硬件 IP |
+| `ip-repo/embedded-audio-ip/` | EmbeddedAudioIP 0.1.0 硬件 IP，配套驱动在 `src/ps/app/src/Audio/Lib/` |
 | `tests/` | 主机测试、RTL 仿真、GBA 核心与系统 RTL 形式化验证（SymbiYosys） |
 | `fpga-project.toml`、`fpga-workspace.toml` | 阶段、验证套件、依赖与跨项目工作流定义 |
 
 EmbeddedVideoIP 当前锁定 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。
 
 ## 验证范围
+
+当前工作树的音频改造使用单独的 EmbeddedAudioIP。切换到这套实现时，需一起更新 bitstream、XSA 和 ELF。下文 v1.1.0 的验证记录仅覆盖该发布版本。
 
 主分支已完成 Zybo Z7-20 的 JTAG 板级验证，覆盖游戏加载、输入、返回菜单、四档 HDMI 输出及性能测量。1080p60 使用实验性串行化配置，已知时序限制、测试场景及测量数据见[验证说明](docs/verification.md)。
 

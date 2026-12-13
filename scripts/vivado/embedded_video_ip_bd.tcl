@@ -58,65 +58,6 @@ proc evip_validate_tmds_interface_repo {evip_ip_repo} {
     }
 }
 
-# Expose the codec's serial playback data and clocks as one standard I2S bus.
-# MCLK and MUTEN remain standalone board signals.
-proc gba_bd_configure_i2s_tx {} {
-    set i2s_pin [get_bd_intf_pins -quiet gba_pl_top_0/i2s_tx]
-    if {[llength $i2s_pin] != 1} {
-        error "GBA I2S TX module-reference interface is missing; the RTL interface was not inferred."
-    }
-
-    set i2s_port [get_bd_intf_ports -quiet i2s_tx]
-    if {[llength $i2s_port] == 0} {
-        # Remove the old scalar exports only on first conversion. Once the bus
-        # exists, its physical members are part of the interface and must remain.
-        foreach signal_name {ac_bclk ac_pblrc ac_pbdat} {
-            set scalar_port [get_bd_ports -quiet $signal_name]
-            set scalar_pin [get_bd_pins -quiet gba_pl_top_0/$signal_name]
-            set stale_nets {}
-            if {[llength $scalar_port] > 0} {
-                set stale_nets [concat $stale_nets [get_bd_nets -quiet -of_objects $scalar_port]]
-            }
-            if {[llength $scalar_pin] > 0} {
-                set stale_nets [concat $stale_nets [get_bd_nets -quiet -of_objects $scalar_pin]]
-            }
-            foreach net [lsort -unique $stale_nets] {
-                foreach port [get_bd_ports -quiet -of_objects $net] {
-                    disconnect_bd_net $net $port
-                }
-                foreach pin [get_bd_pins -quiet -of_objects $net] {
-                    disconnect_bd_net $net $pin
-                }
-                delete_bd_objs $net
-            }
-            if {[llength $scalar_port] > 0} { delete_bd_objs $scalar_port }
-        }
-
-        make_bd_intf_pins_external $i2s_pin
-        set created_ports [get_bd_intf_ports -quiet i2s_tx*]
-        if {[llength $created_ports] != 1} {
-            error "Vivado did not create exactly one external I2S TX interface."
-        }
-        set_property name i2s_tx [lindex $created_ports 0]
-        set i2s_port [get_bd_intf_ports -quiet i2s_tx]
-    }
-    if {[llength $i2s_port] != 1} {
-        error "Expected exactly one external i2s_tx interface."
-    }
-
-    foreach obj [list $i2s_pin $i2s_port] {
-        foreach net [get_bd_intf_nets -quiet -of_objects $obj] {
-            disconnect_bd_intf_net $net $obj
-        }
-    }
-    connect_bd_intf_net $i2s_pin $i2s_port
-
-    set nets [get_bd_intf_nets -quiet -of_objects $i2s_pin]
-    if {[llength $nets] != 1 ||
-        [lsearch -exact [get_bd_intf_ports -quiet -of_objects [lindex $nets 0]] $i2s_port] < 0} {
-        error "The GBA I2S TX interface is not connected to its external BD port."
-    }
-}
 
 proc evip_bd_set_v1_1_config {cell} {
     global evip_enable_720p60 evip_enable_1080p30 evip_enable_1080p60
@@ -180,7 +121,7 @@ proc evip_bd_configure_composite {} {
         if {[get_property VLNV $existing_pipeline] ne $evip_vlnv} {
             error "EmbeddedVideoIP BD cell VLNV changed during core upgrade."
         }
-        set_property CONFIG.NUM_MI {2} $existing_ctrl_ic
+        set_property CONFIG.NUM_MI {3} $existing_ctrl_ic
         evip_bd_set_v1_1_config $existing_pipeline
         # The fresh-BD path below marks the Verilog-2001 glue as FILE_TYPE
         # Verilog before creating module-ref cells. Keep the reuse path
@@ -398,7 +339,7 @@ proc evip_bd_configure_composite {} {
         CONFIG.DATA_WIDTH {32} \
         CONFIG.ACLK_ASYNC {1}] [get_bd_cells hdmi_video_ctrl_clock]
     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 hdmi_video_ctrl_ic
-    set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {2}] \
+    set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {3}] \
         [get_bd_cells hdmi_video_ctrl_ic]
     connect_bd_intf_net [get_bd_intf_pins axi_ctrl_ic/M03_AXI] \
         [get_bd_intf_pins hdmi_video_ctrl_clock/S_AXI]
@@ -419,8 +360,6 @@ proc evip_bd_configure_composite {} {
         [get_bd_intf_pins hdmi_video_mode_route/s_axis_scaled]
     connect_bd_intf_net [get_bd_intf_pins hdmi_video_mode_route/m_axis] \
         [get_bd_intf_pins hdmi_video_pipeline/s_axis_video]
-    connect_bd_intf_net [get_bd_intf_pins gba_pl_top_0/audio_pcm] \
-        [get_bd_intf_pins hdmi_video_pipeline/s_axis_audio_pcm]
 
     connect_bd_net [get_bd_pins hdmi_video_cfg_gpio/gpio_io_o] \
         [get_bd_pins hdmi_video_cfg_bus_slice/Din] \
@@ -460,7 +399,7 @@ proc evip_bd_configure_composite {} {
     connect_bd_net [get_bd_pins rst_100M/peripheral_aresetn] \
         [get_bd_pins hdmi_video_pipeline/aresetn] \
         [get_bd_pins hdmi_video_ctrl_clock/m_axi_aresetn]
-    connect_bd_net [get_bd_pins gba_pl_top_0/audio_pcm_clk] \
+    connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] \
         [get_bd_pins hdmi_video_pipeline/audio_pcm_clk]
 
     # HDMI DDC/HPD remains consumer PS management. Connect the TMDS bus as one
@@ -624,4 +563,38 @@ proc evip_bd_apply_z7_clock_constraints {} {
         error {Zybo profile must locate exactly one board XDC.}
     }
     set_property PROCESSING_ORDER LATE $board_xdc
+}
+
+# Both the regenerated seed and the fresh video hierarchy use this adapter.
+proc gba_bd_connect_audio {} {
+    if {[llength [get_bd_cells -quiet audio]]} {
+        foreach pin {hdmi_video_pipeline/audio_pcm_clk hdmi_video_ctrl_ic/M02_ACLK audio/aclk} {
+            evip_bd_disconnect_pin $pin
+            connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] [get_bd_pins $pin]
+        }
+        return
+    }
+    set_property CONFIG.NUM_MI {3} [get_bd_cells hdmi_video_ctrl_ic]
+    evip_bd_disconnect_intf gba_pl_top_0/audio_pcm
+    evip_bd_disconnect_intf hdmi_video_pipeline/s_axis_audio_pcm
+    create_bd_cell -type ip -vlnv panfpga.org:audio:embedded_audio_ip:1.0 audio
+    set_property -dict {CONFIG.BITS 16 CONFIG.DEPTH 16} [get_bd_cells audio]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_ic/M02_AXI] [get_bd_intf_pins audio/s_axi]
+    connect_bd_intf_net [get_bd_intf_pins gba_pl_top_0/audio_pcm] [get_bd_intf_pins audio/s_axis_pcm_tx]
+    connect_bd_intf_net [get_bd_intf_pins audio/m_axis_pcm_monitor] [get_bd_intf_pins hdmi_video_pipeline/s_axis_audio_pcm]
+    connect_bd_net [get_bd_pins audio/sample_ce] [get_bd_pins gba_pl_top_0/audio_sample_ce]
+    connect_bd_net [get_bd_pins audio/errors] [get_bd_pins gba_pl_top_0/audio_errors]
+    create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 audio_ready
+    connect_bd_net [get_bd_pins audio_ready/dout] [get_bd_pins audio/m_axis_pcm_rx_tready]
+    foreach pin {mclk_out bclk tx_lrclk rx_lrclk tx_sdata rx_sdata codec_muten} {
+        set direction [expr {$pin eq "rx_sdata" ? "I" : "O"}]
+        connect_bd_net [create_bd_port -dir $direction $pin] [get_bd_pins audio/$pin]
+    }
+    create_bd_addr_seg -range 4K -offset 0x43020000 [get_bd_addr_spaces ps_core/Data] \
+        [lindex [get_bd_addr_segs -of_objects [get_bd_intf_pins audio/s_axi]] 0] SEG_audio_ctrl
+    connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] \
+        [get_bd_pins hdmi_video_ctrl_ic/M02_ACLK] [get_bd_pins audio/aclk]
+    connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] [get_bd_pins audio/audio_ref_clk]
+    connect_bd_net [get_bd_pins rst_100M/peripheral_aresetn] [get_bd_pins hdmi_video_ctrl_ic/M02_ARESETN] \
+        [get_bd_pins audio/aresetn]
 }

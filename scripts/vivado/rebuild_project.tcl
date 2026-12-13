@@ -129,7 +129,8 @@ if {$evip_version ne $evip_expected_version} {
     error "GBA expects EmbeddedVideoIP $evip_expected_version; found $evip_version"
 }
 evip_validate_tmds_interface_repo $evip_ip_repo
-set_property ip_repo_paths [list $evip_ip_repo] [current_project]
+set audio_root [file join $repo_root ip-repo embedded-audio-ip]
+set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo]] [current_project]
 update_ip_catalog
 
 # Harvest any previously generated local BD IP into source snapshot first.
@@ -199,7 +200,6 @@ foreach relpath [list \
 set_property file_type {VHDL 2008} [get_files [file join $repo_root src rtl gba-core rtl gba_cpu.vhd]]
 log_step "assemble block design"
 open_bd_design $local_bd_file
-gba_bd_configure_i2s_tx
 
 # Legacy monitor outputs were removed from zynq_gba_top; clean any stale
 # top-level BD ports left by old snapshots.
@@ -438,6 +438,8 @@ foreach net [get_bd_nets -quiet {hdmi_tx_hpd* hdmi_hpd_gpio_concat_dout* hdmi_hp
 
 # 将旧的分散视频输出单元替换为唯一EmbeddedVideoIP复合块。
 evip_bd_configure_composite
+gba_bd_connect_audio
+add_files -fileset constrs_1 -norecurse [file join $audio_root ip constraints ea_cdc.xdc]
 
 # Route required PL interrupts to PS for FreeRTOS:
 # - In0: gba_pl_top_0/irq

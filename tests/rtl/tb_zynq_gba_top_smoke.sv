@@ -89,9 +89,14 @@ module tb_zynq_gba_top_smoke;
   logic        M_AXI_RREADY;
 
   // 音频 / 板级 I/O / IRQ 监视信号
-  logic        ac_bclk, ac_mclk, ac_muten, ac_pbdat, ac_pblrc;
-  logic        audio_pcm_clk, audio_pcm_tvalid;
+  logic        audio_pcm_tvalid;
   logic [47:0] audio_pcm_tdata;
+  // Model the 48 kHz frame feedback from the separate audio IP on FCLK1.
+  logic [12:0] pcm_phase;
+  wire pcm_tick = pcm_phase >= 13'd6247;
+  always @(posedge clk_100)
+    if (!rst_n) pcm_phase <= 0;
+    else pcm_phase <= pcm_tick ? pcm_phase - 13'd6247 : pcm_phase + 13'd3;
   logic [3:0]  leds;
   logic        irq;
 
@@ -163,12 +168,8 @@ module tb_zynq_gba_top_smoke;
     .M_AXI_RLAST      (M_AXI_RLAST),
     .M_AXI_RVALID     (M_AXI_RVALID),
     .M_AXI_RREADY     (M_AXI_RREADY),
-    .ac_bclk          (ac_bclk),
-    .ac_mclk          (ac_mclk),
-    .ac_muten         (ac_muten),
-    .ac_pbdat         (ac_pbdat),
-    .ac_pblrc         (ac_pblrc),
-    .audio_pcm_clk    (audio_pcm_clk),
+    .audio_sample_ce  (pcm_tick),
+    .audio_errors     (4'b0),
     .audio_pcm_tdata  (audio_pcm_tdata),
     .audio_pcm_tvalid (audio_pcm_tvalid),
     .audio_pcm_tready (1'b1),

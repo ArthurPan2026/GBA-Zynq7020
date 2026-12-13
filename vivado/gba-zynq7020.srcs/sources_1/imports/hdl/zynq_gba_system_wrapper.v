@@ -36,13 +36,15 @@ module zynq_gba_system_wrapper
     FIXED_IO_ps_srstb,
     HDMI_DDC_IIC_scl_io,
     HDMI_DDC_IIC_sda_io,
-    ac_mclk,
-    ac_muten,
+    mclk_out,
+    codec_muten,
     btns,
     hdmi_tx_hpd,
-    i2s_tx_lrclk_tx,
-    i2s_tx_sclk_tx,
-    i2s_tx_sdata_0,
+    tx_lrclk,
+    bclk,
+    rx_sdata,
+    rx_lrclk,
+    tx_sdata,
     leds,
     sws,
     tmds_tx_clk_n,
@@ -74,13 +76,15 @@ module zynq_gba_system_wrapper
   inout FIXED_IO_ps_srstb;
   inout HDMI_DDC_IIC_scl_io;
   inout HDMI_DDC_IIC_sda_io;
-  output ac_mclk;
-  output ac_muten;
+  output mclk_out;
+  output codec_muten;
   input [3:0]btns;
   input hdmi_tx_hpd;
-  output i2s_tx_lrclk_tx;
-  output i2s_tx_sclk_tx;
-  output i2s_tx_sdata_0;
+  output tx_lrclk;
+  output bclk;
+  input rx_sdata;
+  output rx_lrclk;
+  output tx_sdata;
   output [3:0]leds;
   input [3:0]sws;
   output tmds_tx_clk_n;
@@ -125,13 +129,15 @@ module zynq_gba_system_wrapper
   wire HDMI_DDC_IIC_sda_io;
   wire HDMI_DDC_IIC_sda_o;
   wire HDMI_DDC_IIC_sda_t;
-  wire ac_mclk;
-  wire ac_muten;
+  wire mclk_out;
+  wire codec_muten;
   wire [3:0]btns;
   wire hdmi_tx_hpd;
-  wire i2s_tx_lrclk_tx;
-  wire i2s_tx_sclk_tx;
-  wire i2s_tx_sdata_0;
+  wire tx_lrclk;
+  wire bclk;
+  wire rx_sdata;
+  wire rx_lrclk;
+  wire tx_sdata;
   wire [3:0]leds;
   wire [3:0]sws;
   wire tmds_tx_clk_n;
@@ -193,13 +199,15 @@ module zynq_gba_system_wrapper
         .HDMI_DDC_IIC_sda_i(HDMI_DDC_IIC_sda_i),
         .HDMI_DDC_IIC_sda_o(HDMI_DDC_IIC_sda_o),
         .HDMI_DDC_IIC_sda_t(HDMI_DDC_IIC_sda_t),
-        .ac_mclk(ac_mclk),
-        .ac_muten(ac_muten),
+        .mclk_out(mclk_out),
+        .codec_muten(codec_muten),
         .btns(btns),
         .hdmi_tx_hpd(hdmi_tx_hpd),
-        .i2s_tx_lrclk_tx(i2s_tx_lrclk_tx),
-        .i2s_tx_sclk_tx(i2s_tx_sclk_tx),
-        .i2s_tx_sdata_0(i2s_tx_sdata_0),
+        .tx_lrclk(tx_lrclk),
+        .bclk(bclk),
+        .rx_sdata(rx_sdata),
+        .rx_lrclk(rx_lrclk),
+        .tx_sdata(tx_sdata),
         .leds(leds),
         .sws(sws),
         .tmds_tx_clk_n(tmds_tx_clk_n),
