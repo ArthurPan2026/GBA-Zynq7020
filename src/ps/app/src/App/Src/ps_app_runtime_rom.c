@@ -11,6 +11,7 @@
 
 #include "Diagnostics/Inc/ps_app_diag.h"
 #include "Gba/Inc/ps_gba_regs.h"
+#include "Input/Inc/ps_app_input.h"
 #include "ps_pl_contract_generated.h"
 #include "Save/Inc/ps_app_save.h"
 #include "Video/Inc/ps_app_video.h"
@@ -558,6 +559,8 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         return XST_FAILURE;
     }
 
+    PsAppInput_EndGame(ctx->input_ctx);
+    ctx->config->keys = 0U;
     ctx->rom->loaded = 0U;
     ctx->rom->size_bytes = 0U;
     ctx->rom->size_aligned = 0U;
@@ -654,8 +657,21 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         return status;
     }
 
-    if (PsAppSave_PrepareForRom(ctx->save_ctx, ctx->rom->path) != XST_SUCCESS) {
-        xil_printf("[SAVE] preload skipped\r\n");
+    PsAppRuntime_ApplyRomDetection(ctx, &load_result);
+    status = PsAppSave_PrepareForRom(ctx->save_ctx, ctx->rom->path);
+    if (status != XST_SUCCESS) {
+        /* Never run from an erased window after a failed preload. */
+        ctx->config->ctrl &= ~(GBA_CTRL_CORE_ON | GBA_CTRL_ROM_LOADING);
+        ctx->config->max_pak_addr = 0U;
+        PsAppRuntime_ApplyShadowConfig(ctx);
+        PsGbaRegs_SetSwReset(ctx->regs, 1U);
+        ctx->rom->loaded = 0U;
+        ctx->rom->size_bytes = 0U;
+        ctx->rom->size_aligned = 0U;
+        (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
+        ctx->rom->is_loading = 0U;
+        xil_printf("[ROM] aborted: save preload failed status=%d\r\n", status);
+        return status;
     }
 
     status = PsAppRuntimeRom_RunMemoryCommand(ctx,
@@ -677,7 +693,6 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     ctx->config->max_pak_addr = load_result.max_pak_addr & 0x1FFFFFFU;
     ctx->config->ctrl &= ~GBA_CTRL_ROM_LOADING;
     ctx->config->ctrl |= (GBA_CTRL_CORE_ON | PS_APP_GBA_CTRL_BOOT_REQUIRED);
-    PsAppRuntime_ApplyRomDetection(ctx, &load_result);
     PsAppRuntime_ApplyShadowConfig(ctx);
     status = PsAppRuntimeRom_RunMemoryCommand(ctx,
                                                GBA_MEM_CMD_RESUME,
@@ -705,6 +720,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     PsAppDiag_PrintConfigReadback(ctx->diag_ctx, "rom-postload");
 
     usleep(2000U);
+    PsAppInput_BeginGame(ctx->input_ctx);
     PsGbaRegs_SetSwReset(ctx->regs, 0U);
     usleep(2000U);
     PsAppDiag_PrintConfigReadback(ctx->diag_ctx, "reset-release");
@@ -779,6 +795,7 @@ static XStatus PsAppRuntime_UnloadRomOwned(PsAppRuntimeContext *ctx) {
         return XST_FAILURE;
     }
 
+    PsAppInput_EndGame(ctx->input_ctx);
     ctx->config->keys = 0U;
     ctx->config->max_pak_addr = 0U;
     ctx->config->ctrl |= PS_APP_GBA_CTRL_BOOT_REQUIRED;

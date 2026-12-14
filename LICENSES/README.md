@@ -6,7 +6,7 @@
 | GBA 自有 PS 应用代码 | Apache-2.0 |
 | 项目文档 | CC-BY-4.0 |
 | `src/rtl/gba-core/` | GPL-2.0，按目录内的 LICENSE 执行 |
-| `src/rtl/gba-core/rtl/gba_bios.mem` | Cult-of-GBA Open BIOS，MIT |
+| `firmware/open-bios/upstream/` 及生成的 `src/rtl/gba-core/rtl/gba_bios.mem` | [Cult-of-GBA Open BIOS](../firmware/open-bios/upstream/LICENSE)，MIT，含本地修订 |
 | `src/ps/app/src/Video/Lib/` | EmbeddedVideoIP PS 库，Apache-2.0 |
 | `src/ps/app/src/Ui/Assets/Fonts/` | Fusion Pixel Font，SIL Open Font License 1.1 |
 

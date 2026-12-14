@@ -44,6 +44,10 @@ typedef struct PsAppInputContext {
     const struct PsAppInputDriver *active_driver;
     PsAppInputUsbDeviceInfo active_device;
     u32 active_device_generation;
+    /* Owned by the runtime task. Physical sources are independent even
+     * when two of them map to the same guest button (e.g. LT and LB). */
+    u32 blocked_sources;
+    u8 game_active;
 } PsAppInputContext;
 
 #ifdef __cplusplus

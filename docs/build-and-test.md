@@ -1,5 +1,20 @@
 # 构建和部署
 
+## 重建内置 BIOS
+
+[汇编源](../firmware/open-bios/upstream/)取自 [Cult-of-GBA/BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57)，保留 MIT 许可。仅修改了 `bios_calls/register_ram_reset.s`。从仓库根目录使用 Python 3、GNU Arm binutils（Ubuntu 包 `binutils-arm-none-eabi`）执行以下命令。重建本身无需联网、商业 ROM 或原机 BIOS。
+
+```sh
+python firmware/open-bios/build.py --check --binary bios-test.bin
+python -m pip install unicorn==2.1.4
+python firmware/open-bios/test_reset.py bios-test.bin --all
+python firmware/open-bios/test_services.py bios-test.bin
+```
+
+临时文件 `bios-test.bin` 仅供离线测试。可用 `--prefix /path/to/arm-none-eabi-` 指定工具。更新汇编后先执行 `python firmware/open-bios/build.py --write`，再执行上述检查。脚本将 16 KiB 映像按小端转为 4096 行 32 位字，写入 `src/rtl/gba-core/rtl/gba_bios.mem`。同时提交源码与生成文件，重新综合、实现并打包。单独更新 ELF 无法更新 PL 内置 ROM。
+
+升级上游时先验证未修改的二进制，再复核本地修订及测试中固定的 SWI 表偏移 `0x17c`。测试内置版本时，确认 SD 根目录没有可用的 `boot.rom`，已有的外部加载功能仍会优先尝试该文件。
+
 ## FPGAFlow 构建
 
 安装 FPGAFlow 1.2.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。

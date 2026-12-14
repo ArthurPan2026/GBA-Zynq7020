@@ -328,6 +328,7 @@ typedef struct {
     u8 dirty;
     u8 dirty_mask;
     u8 loaded_from_sd;
+    u8 protected_mask; /* Per-kind first-write check completed for this session. */
     char path[PS_APP_ROM_PATH_MAX_CHARS];
 } PsAppSaveState;
 

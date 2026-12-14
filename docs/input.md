@@ -1,5 +1,11 @@
 # 手柄输入与 USB Host
 
+## 从菜单进入游戏
+
+加载 ROM 时清除游戏按键和短按缓存，LVGL 继续接收原始手柄状态。解除核心复位前，先处理待收报告，逐个屏蔽仍按住的输入源，直到对应按键松开、摇杆回中或扳机回落。此时其他新按键立即可用。切换游戏时重新建立屏蔽状态。板载按键经 PL 独立接入，不经过这条 USB 路径。
+
+用 `python -m unittest discover -s tests/host -p test_input_handoff.py` 回归交接、短按、断开和重新加载。
+
 源码位于 `src/ps/app/src/`。UsbHost 管理设备枚举与传输，Input 负责匹配驱动、解析报告并发布按键状态。支持 Xbox 360 风格的 20 或 32 字节报告和 Switch HID 的 0x30、0x21、0x3F 报告。
 
 ## 设备匹配与生命周期
@@ -14,9 +20,9 @@
 - Start -> Start
 - LB 或 LT(>=阈值) -> L
 - RB 或 RT(>=阈值) -> R
-- 默认 `PS_APP_INPUT_MAP_AB_BY_POSITION=1`：
-  - GBA A <= XInput B（右侧按键）
-  - GBA B <= XInput A（下侧按键）
+- 默认 `PS_APP_INPUT_MAP_AB_BY_POSITION=0`：
+  - GBA A <= XInput A（下侧按键）
+  - GBA B <= XInput B（右侧按键）
 
 可通过 `Common/Inc/ps_project_config.h` 调整：
 

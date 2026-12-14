@@ -12,6 +12,7 @@
 #include "Common/Inc/ps_project_config.h"
 #include "Common/Inc/ps_app_time.h"
 #include "Storage/Inc/ps_fatfs_txn.h"
+#include "Storage/Inc/ps_fat32_guard.h"
 
 #define PS_FATFS_STORAGE_DRIVE_PATH       "0:/"
 #define PS_FATFS_STORAGE_READ_CHUNK_BYTES  (128U * 1024U)
@@ -68,6 +69,8 @@ typedef struct PsFatFsStorageRequest {
 } PsFatFsStorageRequest;
 
 static FATFS s_ps_fatfs_storage_fs;
+static u8 s_ps_volume_checked;
+static u8 s_ps_volume_unsafe;
 static QueueHandle_t s_ps_fatfs_storage_queue;
 static SemaphoreHandle_t s_ps_fatfs_storage_slots_lock;
 static PsFatFsStorageRequest s_ps_fatfs_storage_requests[PS_FATFS_STORAGE_SLOT_COUNT];
@@ -109,7 +112,6 @@ static XStatus PsFatFsStorage_WriteMemoryToFileImpl(const char *path,
     u32 chunk_index;
     u32 crc32;
     u8 primary_exists;
-    u8 moved_primary;
     XStatus status;
 
     if (result_out != NULL) {
@@ -138,7 +140,6 @@ static XStatus PsFatFsStorage_WriteMemoryToFileImpl(const char *path,
     src_ptr = (const u8 *)src_addr;
     offset = 0U;
     chunk_index = 0U;
-    moved_primary = 0U;
     memset(&file, 0, sizeof(file));
     PS_SAVEWR_LOG("[SAVEWR] transaction begin path=%s bytes=%u\r\n",
                   path,
@@ -191,27 +192,17 @@ static XStatus PsFatFsStorage_WriteMemoryToFileImpl(const char *path,
     if (primary_exists != 0U) {
         fs_result = f_rename(path, backup_path);
         if (fs_result != FR_OK) goto finish;
-        moved_primary = 1U;
     }
 
     fs_result = f_rename(temporary_path, path);
-    if (fs_result != FR_OK) {
-        if (moved_primary != 0U) {
-            FRESULT rollback_result = f_rename(backup_path, path);
-            if (rollback_result != FR_OK) {
-                xil_printf("[FATFS] save rollback pending path=%s rename=%s rollback=%s\r\n",
-                           path,
-                           PsFatFsStorage_StrError(fs_result),
-                           PsFatFsStorage_StrError(rollback_result));
-            }
-        }
-        goto finish;
-    }
+    /* A failed rename may already have published a second directory entry.
+     * Recheck allocation before any further rename or unlink. */
+    if (fs_result != FR_OK) goto finish;
 
     /* The primary path now contains the complete raw file. Sidecar cleanup is
      * recoverable: a later read removes leftovers while keeping the primary. */
-    (void)PsFatFsStorage_UnlinkIfPresent(ready_path);
-    (void)PsFatFsStorage_UnlinkIfPresent(backup_path);
+    if (PsFatFsStorage_UnlinkIfPresent(ready_path) != FR_OK ||
+        PsFatFsStorage_UnlinkIfPresent(backup_path) != FR_OK) s_ps_volume_checked = 0U;
     if (result_out != NULL) {
         result_out->bytes_written = bytes_to_write;
         result_out->fs_result = FR_OK;
@@ -242,8 +233,37 @@ static void PsFatFsStorage_YieldAfterWriteChunk(void) {
     }
 }
 
+static int PsFatFsStorage_ReadSector(uint32_t sector, uint8_t *dst) {
+    return disk_read(s_ps_fatfs_storage_fs.pdrv, dst, sector, 1) == RES_OK;
+}
+
 static FRESULT PsFatFsStorage_Mount(void) {
-    return f_mount(&s_ps_fatfs_storage_fs, PS_FATFS_STORAGE_DRIVE_PATH, 0);
+    FATFS *fs = &s_ps_fatfs_storage_fs;
+    if (s_ps_volume_unsafe) return FR_INT_ERR;
+    if (s_ps_volume_checked && fs->fs_type && !(disk_status(fs->pdrv) & (STA_NOINIT|STA_NODISK)))
+        return FR_OK;
+    s_ps_volume_checked = 0U;
+    FRESULT result = f_mount(fs, PS_FATFS_STORAGE_DRIVE_PATH, 1);
+    if (result != FR_OK) return result;
+    if (fs->fs_type == FS_FAT32) {
+#if FF_MAX_SS != FF_MIN_SS
+        if (fs->ssize != 512) return FR_INVALID_PARAMETER;
+#elif FF_MAX_SS != 512
+        return FR_INVALID_PARAMETER;
+#endif
+        PsFatGeometry geometry = {fs->fatbase, fs->fsize, fs->database, fs->dirbase,
+                                  fs->n_fatent, fs->csize, fs->n_fats, PsFatFsStorage_ReadSector};
+        PsFatCheck rc = PsFat_Check(&geometry);
+        if (rc != PS_FAT_OK) {
+            xil_printf("[FATFS] unsafe FAT32 reason=%u cluster=%u; storage blocked\r\n",
+                       (unsigned int)rc, (unsigned int)ps_fat_fault);
+            if (rc == PS_FAT_IO) return FR_DISK_ERR;
+            s_ps_volume_unsafe = 1U;
+            return FR_INT_ERR;
+        }
+    }
+    s_ps_volume_checked = 1U;
+    return FR_OK;
 }
 
 static FRESULT PsFatFsStorage_CloseFile(FIL *file, FRESULT prior_result) {
@@ -627,8 +647,16 @@ static XStatus PsFatFsStorage_Execute(PsFatFsStorageRequest *request) {
             request->status = XST_INVALID_PARAM;
             break;
     }
+    if (request->status != XST_SUCCESS &&
+        !((request->op == PS_FATFS_STORAGE_OP_READ_EX ||
+           request->op == PS_FATFS_STORAGE_OP_READ_PREFIX) &&
+          (request->read_result.fs_result == FR_NO_FILE ||
+           request->read_result.fs_result == FR_NO_PATH))) {
+        s_ps_volume_checked = 0U;
+    }
+    XStatus completed_status = request->status;
     (void)xSemaphoreGive(request->completed);
-    return request->status;
+    return completed_status;
 }
 
 static void PsFatFsStorage_CleanupInit(void) {
@@ -998,6 +1026,7 @@ static XStatus PsFatFsStorage_ReadFileToMemoryExImpl(const char *path,
     fs_result = PsFatFsStorage_Mount();
     if (fs_result == FR_OK) {
         fs_result = PsFatFsStorage_RecoverPath(path);
+        if (fs_result == FR_NO_FILE) fs_result = FR_INT_ERR;
     }
     if (result_out != NULL) {
         result_out->fs_result = fs_result;
@@ -1092,6 +1121,7 @@ static XStatus PsFatFsStorage_ReadFilePrefixImpl(const char *path,
     fs_result = PsFatFsStorage_Mount();
     if (fs_result == FR_OK) {
         fs_result = PsFatFsStorage_RecoverPath(path);
+        if (fs_result == FR_NO_FILE) fs_result = FR_INT_ERR;
     }
     if (result_out != NULL) {
         result_out->fs_result = fs_result;
@@ -1419,7 +1449,8 @@ static XStatus PsFatFsStorage_ListDirectoryExImpl(const char *path,
         }
 
         (void)f_mount(NULL, PS_FATFS_STORAGE_DRIVE_PATH, 0);
-        fs_result = f_mount(&s_ps_fatfs_storage_fs, PS_FATFS_STORAGE_DRIVE_PATH, 1);
+        s_ps_volume_checked = 0U;
+        fs_result = PsFatFsStorage_Mount();
         if (result_out != NULL) {
             result_out->fs_result = fs_result;
         }

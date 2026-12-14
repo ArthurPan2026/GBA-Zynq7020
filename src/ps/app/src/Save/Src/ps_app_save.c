@@ -115,14 +115,14 @@ static XStatus PsAppSave_SnapshotWindow(PsAppSaveContext *ctx,
 
 /* 逻辑 save 类型 -> DDR 窗口基址：
  * SRAM 与 FLASH 在 core 侧复用同一段窗口（起点一致，按不同逻辑长度解释）。
- * EEPROM 则放在后续独立窗口，避免覆盖 SRAM/FLASH 区域。 */
+ * EEPROM 与展开的 FLASH 部分重叠，启动时只能恢复一种介质。 */
 static UINTPTR PsAppSave_BaseAddr(PsAppSaveKind kind) {
     switch (kind) {
         case PS_APP_SAVE_KIND_SRAM:
         case PS_APP_SAVE_KIND_FLASH:
             return (UINTPTR)PS_APP_GBA_SAVE_REGION_BASE_ADDR;
         case PS_APP_SAVE_KIND_EEPROM:
-            /* 这里使用 FLASH 逻辑长度作为偏移锚点，是为了和 RTL softmap 地址保持一致。
+            /* RTL word 32768 = DDR byte 0x20000, inside the expanded FLASH window.
              * 该偏移不是“展开字节”概念，窗口展开由 WindowByteCount 单独处理。 */
             return (UINTPTR)(PS_APP_GBA_SAVE_REGION_BASE_ADDR + PS_APP_GBA_SAVE_FLASH_BYTES);
         default:
@@ -353,6 +353,11 @@ static void PsAppSave_ClearWindow(PsAppSaveKind kind) {
     Xil_DCacheFlushRange((INTPTR)base_addr, bytes);
 }
 
+static int PsAppSave_Flash1MOnly(const PsAppSaveContext *ctx) {
+    return ctx->rom != NULL && ctx->rom->sig_flash1m &&
+           !ctx->rom->sig_sram && !ctx->rom->sig_eeprom;
+}
+
 static XStatus PsAppSave_TryLoadKind(PsAppSaveContext *ctx,
                                      const char *rom_path,
                                      PsAppSaveKind kind,
@@ -375,6 +380,10 @@ static XStatus PsAppSave_TryLoadKind(PsAppSaveContext *ctx,
         return XST_INVALID_PARAM;
     }
 
+    /* Also accept full-size raw .sav imports for FLASH1M. */
+    if (kind == PS_APP_SAVE_KIND_SRAM && PsAppSave_Flash1MOnly(ctx)) {
+        kind = PS_APP_SAVE_KIND_FLASH;
+    }
     logical_bytes = PsAppSave_ByteCount(kind);
     window_bytes = PsAppSave_WindowByteCount(kind);
     base_addr = PsAppSave_BaseAddr(kind);
@@ -389,7 +398,16 @@ static XStatus PsAppSave_TryLoadKind(PsAppSaveContext *ctx,
                                              logical_bytes,
                                              &read_result);
     if (status != XST_SUCCESS) {
+        if (read_result.fs_result == FR_NO_FILE) return XST_SUCCESS;
+        xil_printf("[SAVE] read failed %s fs=%s status=%d\r\n", path,
+                   PsFatFsStorage_StrError(read_result.fs_result), status);
         return status;
+    }
+    if (read_result.bytes_loaded == 0U ||
+        (PsAppSave_Flash1MOnly(ctx) && read_result.bytes_loaded != PS_APP_GBA_SAVE_FLASH_BYTES)) {
+        xil_printf("[SAVE] invalid size %s bytes=%u\r\n", path,
+                   (unsigned int)read_result.bytes_loaded);
+        return XST_FAILURE;
     }
 
     /* gba_mister 的保存窗口是 4x 展开格式：每个逻辑字节占用一个 32-bit 槽位。
@@ -414,6 +432,40 @@ static XStatus PsAppSave_TryLoadKind(PsAppSaveContext *ctx,
     if (loaded_out != NULL) {
         *loaded_out = 1U;
     }
+    return XST_SUCCESS;
+}
+
+/* Save owner only. Reuse the snapshot buffer before copying live DDR.
+ * Keep the last loaded generation across all later flushes of this session. */
+#define PS_APP_SAVE_PREVIOUS_DIR PS_APP_SAVE_SD_DIR "/previous"
+static XStatus PsAppSave_ProtectFirstWrite(PsAppSaveContext *ctx,
+                                            const char *path, u32 index) {
+    const u8 bit = (u8)(1U << index);
+    const int expected = ctx->state->loaded_from_sd && strcmp(ctx->state->path, path) == 0;
+    PsFatFsStorageReadResult old = {0};
+    PsFatFsStorageWriteResult out = {0};
+    char previous[PS_APP_ROM_PATH_MAX_CHARS];
+    const char *name = strrchr(path, '/');
+    if (ctx->state->protected_mask & bit) return XST_SUCCESS;
+    if (!name || sizeof(PS_APP_SAVE_PREVIOUS_DIR) + strlen(name) > sizeof(previous))
+        return XST_FAILURE;
+    XStatus status = PsFatFsStorage_ReadFileToMemory(path, (UINTPTR)s_ps_app_save_snapshot,
+                                                      PS_APP_GBA_SAVE_FLASH_BYTES, &old);
+    if (!expected) {
+        /* A target that appeared after preload must not be overwritten. */
+        if (status == XST_SUCCESS || old.fs_result != FR_NO_FILE) return XST_FAILURE;
+    } else {
+        if (status != XST_SUCCESS || old.bytes_loaded != ctx->state->last_bytes ||
+            PsAppSave_Checksum((UINTPTR)s_ps_app_save_snapshot, old.bytes_loaded) !=
+                ctx->state->last_checksum) return XST_FAILURE;
+        memcpy(previous, PS_APP_SAVE_PREVIOUS_DIR, sizeof(PS_APP_SAVE_PREVIOUS_DIR)-1U);
+        memcpy(previous + sizeof(PS_APP_SAVE_PREVIOUS_DIR)-1U, name, strlen(name)+1U);
+        if (PsFatFsStorage_EnsureDirectory(PS_APP_SAVE_PREVIOUS_DIR) != XST_SUCCESS ||
+            PsFatFsStorage_WriteMemoryToFile(previous, (UINTPTR)s_ps_app_save_snapshot,
+                                              old.bytes_loaded, &out) != XST_SUCCESS ||
+            out.bytes_written != old.bytes_loaded) return XST_FAILURE;
+    }
+    ctx->state->protected_mask |= bit;
     return XST_SUCCESS;
 }
 
@@ -570,6 +622,10 @@ static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
                (unsigned int)window_bytes,
                (unsigned int)generation);
 
+    if (PsAppSave_ProtectFirstWrite(ctx, path, index) != XST_SUCCESS) {
+        xil_printf("[SAVE] first-write protection failed %s; keep dirty\r\n", path);
+        return XST_FAILURE;
+    }
     if (PsAppSave_SnapshotWindow(ctx,
                                  base_addr,
                                  window_bytes,
@@ -706,17 +762,23 @@ static XStatus PsAppSave_PrepareForRomImpl(PsAppSaveContext *ctx, const char *ro
     print_path = (log_path[0] != '\0') ? log_path : "(unknown)";
 
     loaded = 0U;
-    /* 加载优先级说明：
-     * 1) 先尝试 FLASH（覆盖 FLASH1M/FLASH 场景）；
-     * 2) FLASH 不存在再尝试 SRAM；
-     * 3) EEPROM 独立尝试（可与前两者并存于窗口布局中）。
-     * 这样可兼容历史文件命名并最大化命中可恢复存档。 */
-    if (PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_FLASH, &loaded) != XST_SUCCESS) {
-        (void)PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_SRAM, &loaded);
-    }
-    if (PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_EEPROM, NULL) == XST_SUCCESS) {
-        loaded = 1U;
-    }
+    /* The EEPROM window starts at logical FLASH byte 0x8000. Never
+     * overlay two different media, even if stale companion files exist. */
+    const u8 eeprom_first = (ctx->rom != NULL && ctx->rom->sig_eeprom &&
+                             !ctx->rom->sig_flash1m && !ctx->rom->sig_flash &&
+                             !ctx->rom->sig_sram);
+    if (eeprom_first &&
+        PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_EEPROM, &loaded) != XST_SUCCESS)
+        return XST_FAILURE;
+    if (!loaded &&
+        PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_FLASH, &loaded) != XST_SUCCESS)
+        return XST_FAILURE;
+    if (!loaded &&
+        PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_SRAM, &loaded) != XST_SUCCESS)
+        return XST_FAILURE;
+    if (!loaded && !eeprom_first && !PsAppSave_Flash1MOnly(ctx) &&
+        PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_EEPROM, &loaded) != XST_SUCCESS)
+        return XST_FAILURE;
     if (loaded != 0U) {
         xil_printf("[SAVE] preload %s\r\n", ctx->state->path);
     } else {

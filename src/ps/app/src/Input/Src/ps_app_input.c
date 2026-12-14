@@ -240,14 +240,13 @@ static void PsAppInput_LogParseDrop(const PsAppInputState *state,
     xil_printf("\r\n");
 }
 
-static void PsAppInput_ResetKeyConditioner(PsAppInputState *state) {
+static void PsAppInput_ResetGameKeys(PsAppInputState *state) {
     if (state == NULL) {
         return;
     }
 
     state->raw_mapped_keys = 0U;
-    state->source_snapshot_mask = 0U;
-    state->last_logged_source_mask = 0U;
+    state->last_committed_keys = 0U;
     state->mapped_keys = 0U;
     state->sampled_keys = 0U;
     state->frame_press_keys = 0U;
@@ -258,6 +257,30 @@ static void PsAppInput_ResetKeyConditioner(PsAppInputState *state) {
     state->frame_sync_token = 0U;
     memset(state->debounce_count, 0, sizeof(state->debounce_count));
     memset(state->short_pulse_ticks, 0, sizeof(state->short_pulse_ticks));
+}
+
+static void PsAppInput_ResetKeyConditioner(PsAppInputContext *ctx) {
+    ctx->blocked_sources = 0U;
+    ctx->state->source_snapshot_mask = 0U;
+    ctx->state->last_logged_source_mask = 0U;
+    PsAppInput_ResetGameKeys(ctx->state);
+}
+
+void PsAppInput_EndGame(PsAppInputContext *ctx) {
+    if (ctx == NULL || ctx->state == NULL) return;
+    ctx->game_active = 0U;
+    ctx->blocked_sources = 0U;
+    PsAppInput_ResetGameKeys(ctx->state);
+}
+
+void PsAppInput_BeginGame(PsAppInputContext *ctx) {
+    if (ctx == NULL || ctx->state == NULL) return;
+    /* Drain reports accumulated during SD loading without losing device
+     * lifecycle events or synthesizing guest presses. No time-based delay. */
+    PsAppInput_EndGame(ctx);
+    PsAppInput_Service(ctx);
+    ctx->blocked_sources = ctx->state->source_snapshot_mask;
+    ctx->game_active = 1U;
 }
 
 static u32 PsAppInput_StickMappedKeysFromSource(u32 source_mask) {
@@ -486,7 +509,17 @@ static XStatus PsAppInput_UpdateFromReport(PsAppInputContext *ctx,
         return status;
     }
 
-    raw_mapped_keys = PsAppInput_MapXinputToGbaKeys(ctx, &parsed);
+    /* Preserve the original menu snapshot. A release re-arms its source
+     * even if the next press arrives in this same service pass. */
+    state->source_snapshot_mask = PsAppInput_BuildSourceMaskFromPad(&parsed);
+    ctx->blocked_sources &= state->source_snapshot_mask;
+    PsAppInputPadState guest = parsed;
+    guest.buttons &= (u16)~ctx->blocked_sources;
+    if (ctx->blocked_sources & PS_APP_INPUT_SRC_MASK_LT) guest.lt = 0;
+    if (ctx->blocked_sources & PS_APP_INPUT_SRC_MASK_RT) guest.rt = 0;
+    if (ctx->blocked_sources & (PS_APP_INPUT_SRC_MASK_LS_LEFT | PS_APP_INPUT_SRC_MASK_LS_RIGHT)) guest.lx = 0;
+    if (ctx->blocked_sources & (PS_APP_INPUT_SRC_MASK_LS_UP | PS_APP_INPUT_SRC_MASK_LS_DOWN)) guest.ly = 0;
+    raw_mapped_keys = ctx->game_active ? PsAppInput_MapXinputToGbaKeys(ctx, &guest) : 0U;
     previous_raw_mapped_keys = state->raw_mapped_keys & PS_APP_GBA_KEY_MASK_ALL;
     state->report_press_latch_keys |=
         raw_mapped_keys & ~previous_raw_mapped_keys & PS_APP_GBA_KEY_MASK_ALL;
@@ -501,7 +534,6 @@ static XStatus PsAppInput_UpdateFromReport(PsAppInputContext *ctx,
     state->ly = parsed.ly;
     state->rx = parsed.rx;
     state->ry = parsed.ry;
-    state->source_snapshot_mask = PsAppInput_BuildSourceMaskFromPad(&parsed);
     state->raw_mapped_keys = raw_mapped_keys & PS_APP_GBA_KEY_MASK_ALL;
     state->pending_mapped_keys = state->source_snapshot_mask & PS_APP_INPUT_NONSTICK_SOURCE_MASK;
     state->report_count++;
@@ -529,13 +561,14 @@ void PsAppInput_Init(PsAppInputContext *ctx) {
     ctx->active_driver = NULL;
     ctx->active_device_generation = 0U;
     ctx->producer_generation = 0U;
+    ctx->game_active = 0U;
     memset(&ctx->active_device, 0, sizeof(ctx->active_device));
     if (ctx->event_control_lock == NULL) {
         ctx->event_control_lock = xSemaphoreCreateMutex();
     }
     state->enabled = (u8)((PS_APP_INPUT_ENABLE_DEFAULT != 0U) ? 1U : 0U);
     state->last_committed_keys = 0U;
-    PsAppInput_ResetKeyConditioner(state);
+    PsAppInput_ResetKeyConditioner(ctx);
 
     if (ctx->event_queue == NULL) {
         ctx->event_queue = xQueueCreate(PS_APP_INPUT_EVENT_QUEUE_DEPTH,
@@ -602,6 +635,11 @@ void PsAppInput_Service(PsAppInputContext *ctx) {
     }
 
     if (ctx->state->enabled == 0U) return;
+    if (!ctx->game_active) {
+        PsAppInput_BackendPoll(ctx);
+        return;
+    }
+    const u32 game_sources = ctx->state->source_snapshot_mask & ~ctx->blocked_sources;
     /*
      * Keep a press that was observed and released before this service pass.
      * The normal conditioner still owns stable levels; this latch only
@@ -615,8 +653,8 @@ void PsAppInput_Service(PsAppInputContext *ctx) {
     ctx->state->frame_press_keys |= transient_report_press_keys;
     /* USB producers enqueue copied reports; the Input task owns parsing and
      * writes every shared PsAppInputState field. */
-    PsAppInput_UpdatePulseAndDebounce(ctx, ctx->state->source_snapshot_mask);
-    PsAppInput_RefreshMappedKeys(ctx, ctx->state->source_snapshot_mask, 1U);
+    PsAppInput_UpdatePulseAndDebounce(ctx, game_sources);
+    PsAppInput_RefreshMappedKeys(ctx, game_sources, 1U);
     curr_sampled_keys = ctx->state->sampled_keys & PS_APP_GBA_KEY_MASK_ALL;
     ctx->state->frame_press_keys |= (curr_sampled_keys & ~prev_sampled_keys);
     PsAppInput_BackendPoll(ctx);
@@ -633,6 +671,7 @@ void PsAppInput_PublishFrame(PsAppInputContext *ctx, u32 frame_token) {
     if (state->enabled == 0U) {
         return;
     }
+    if (!ctx->game_active) return;
     if ((state->frame_sync_ready != 0U) && (state->frame_sync_token == frame_token)) {
         return;
     }
@@ -713,7 +752,7 @@ static XStatus PsAppInput_ApplyUsbAttached(PsAppInputContext *ctx,
     state->ep_out_addr = info->ep_out_addr;
     state->ep_in_interval_ms = info->ep_in_interval_ms;
     state->ep_out_interval_ms = info->ep_out_interval_ms;
-    PsAppInput_ResetKeyConditioner(state);
+    PsAppInput_ResetKeyConditioner(ctx);
     state->buttons = 0U;
     state->lt = 0U;
     state->rt = 0U;
@@ -782,7 +821,7 @@ static void PsAppInput_ApplyUsbDetached(PsAppInputContext *ctx, u32 device_gener
     state->ly = 0;
     state->rx = 0;
     state->ry = 0;
-    PsAppInput_ResetKeyConditioner(state);
+    PsAppInput_ResetKeyConditioner(ctx);
     state->last_report_len = 0U;
 }
 

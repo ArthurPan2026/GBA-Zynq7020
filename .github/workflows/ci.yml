@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  open-bios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Rebuild and exercise embedded BIOS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y binutils-arm-none-eabi
+          python -m pip install unicorn==2.1.4
+          python firmware/open-bios/build.py --check --binary "$RUNNER_TEMP/bios.bin"
+          python firmware/open-bios/test_reset.py "$RUNNER_TEMP/bios.bin" --all
+          python firmware/open-bios/test_services.py "$RUNNER_TEMP/bios.bin"
   host-and-rtl:
     runs-on: ubuntu-latest
     timeout-minutes: 20

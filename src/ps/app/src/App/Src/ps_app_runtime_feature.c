@@ -16,6 +16,7 @@
 
 #include "Gba/Inc/ps_gba_regs.h"
 #include "Input/Inc/ps_xinput_xbox360.h"
+#include "Input/Inc/ps_app_input.h"
 #include "Save/Inc/ps_app_save.h"
 #include "Storage/Inc/ps_fatfs_storage.h"
 #include "UsbHost/Inc/ps_app_usbhost.h"
@@ -1710,7 +1711,9 @@ void PsAppRuntimeFeature_ServiceFast(PsAppRuntimeContext *ctx) {
 
     PsAppRuntimeFeature_EnsureSolarGpioRouting(ctx);
 
-    buttons = (u32)ctx->input->buttons;
+    if (ctx->input_ctx == NULL || !ctx->input_ctx->game_active) return;
+    const u32 blocked = ctx->input_ctx->blocked_sources;
+    buttons = (u32)ctx->input->buttons & ~blocked;
     prev_buttons = ctx->feature->input_prev_buttons;
     back_now = (u8)(((buttons & PS_XINPUT_BUTTON_MASK_BACK) != 0U) ? 1U : 0U);
 
@@ -1785,13 +1788,13 @@ void PsAppRuntimeFeature_ServiceFast(PsAppRuntimeContext *ctx) {
     }
 
     if ((ctx->rom != NULL) && (ctx->rom->quirk_solar != 0U)) {
-        if ((ctx->input->lt >= PS_APP_FEATURE_TRIGGER_THRESH) &&
+        if (!(blocked & PS_APP_INPUT_SRC_MASK_LT) && (ctx->input->lt >= PS_APP_FEATURE_TRIGGER_THRESH) &&
             (ctx->feature->input_prev_lt < PS_APP_FEATURE_TRIGGER_THRESH) &&
             (ctx->feature->solar_level < 7U)) {
             ctx->feature->solar_level++;
             PsAppRuntimeFeature_WriteSolarAndVerify(ctx, 1U);
         }
-        if ((ctx->input->rt >= PS_APP_FEATURE_TRIGGER_THRESH) &&
+        if (!(blocked & PS_APP_INPUT_SRC_MASK_RT) && (ctx->input->rt >= PS_APP_FEATURE_TRIGGER_THRESH) &&
             (ctx->feature->input_prev_rt < PS_APP_FEATURE_TRIGGER_THRESH) &&
             (ctx->feature->solar_level > 0U)) {
             ctx->feature->solar_level--;
