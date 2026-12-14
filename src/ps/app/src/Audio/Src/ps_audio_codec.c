@@ -55,7 +55,7 @@ XStatus PsAudioCodec_Init(PsAudioCodec *ctx, u32 i2c_base_addr, u16 slave_addr, 
     ctx->is_ready = 1U;
     ctx->is_muted = 1U;
     ctx->hp_volume = 0x79U;
-    ctx->bits_per_sample = 16U;
+    ctx->bits_per_sample = 24U;
     ctx->sample_rate_hz = 48000U;
 
     return XST_SUCCESS;
@@ -65,14 +65,20 @@ XStatus PsAudioCodec_ResolveSampleRateReg(u32 hz, u16 *value) {
     return hz == 48000U && !ssm_rate(hz,value) ? XST_SUCCESS : XST_FAILURE;
 }
 XStatus PsAudioCodec_ResolveWordLengthBits(u16 bits, u16 *value) {
-    return bits == 16U && !ssm_word(bits,value) ? XST_SUCCESS : XST_FAILURE;
+    return bits == 24U && !ssm_word(bits,value) ? XST_SUCCESS : XST_FAILURE;
 }
 XStatus PsAudioCodec_ProgramPlayback(PsAudioCodec *ctx, u32 hz, u16 bits) {
-    if (!ctx || !ctx->is_ready || hz != 48000U || bits != 16U)
+    if (!ctx || !ctx->is_ready || hz != 48000U || bits != 24U)
         return XST_INVALID_PARAM;
+    if (ea_read(ip,EA_RATE)!=hz || (ea_read(ip,EA_FORMAT)&255U)!=bits)
+        return XST_FAILURE;
+    if (!ctx->is_muted && PsAudioCodec_SetMute(ctx,1U)!=XST_SUCCESS)
+        return XST_FAILURE;
     if (!(ea_read(ip,EA_CONTROL)&EA_TX) && ea_configure(ip,hz,bits)) return XST_FAILURE;
     // Keep the PCM monitor running when the analog DAC is muted.
     ea_write(ip,EA_CONTROL,EA_TX|EA_MUTE);
+    ea_write(ip,EA_GAIN,0U);
+    ctx->swapped=0U;
     SsmBus bus=ea_bus(&ctx->i2c,ctx->slave_addr);
     if (ssm_init(&bus,hz,bits,0)) return XST_FAILURE;
     ctx->sample_rate_hz=hz;
@@ -81,21 +87,41 @@ XStatus PsAudioCodec_ProgramPlayback(PsAudioCodec *ctx, u32 hz, u16 bits) {
     ctx->hp_volume=0x60U;
     return XST_SUCCESS;
 }
-XStatus PsAudioCodec_ProgramPlayback48k16b(PsAudioCodec *ctx) {
-    return PsAudioCodec_ProgramPlayback(ctx,48000U,16U);
-}
 XStatus PsAudioCodec_SetMute(PsAudioCodec *ctx,u8 mute) {
     if (!ctx || !ctx->is_ready) return XST_FAILURE;
+    if (ctx->is_muted==!!mute) return XST_SUCCESS;
     SsmBus bus=ea_bus(&ctx->i2c,ctx->slave_addr);
-    if (mute) ea_write(ip,EA_CONTROL,EA_TX|EA_MUTE);
-    if (ssm_mute(&bus,mute)) return XST_FAILURE;
-    if (!mute) ea_write(ip,EA_CONTROL,EA_TX|EA_ALLOW_OUTPUT);
+    if (mute) {
+        // 512 frames at 48 kHz plus mailbox and queue latency.
+        ea_write(ip,EA_GAIN,0U);
+        usleep(13000);
+        ea_write(ip,EA_CONTROL,EA_TX|EA_MUTE);
+        ctx->is_muted=1U; // PL already inhibits output even on I2C failure.
+        if (ssm_mute(&bus,1)) return XST_FAILURE;
+    } else {
+        if (ssm_mute(&bus,0)) return XST_FAILURE;
+        ea_write(ip,EA_CONTROL,EA_TX|EA_ALLOW_OUTPUT|EA_RAMP);
+        ea_write(ip,EA_GAIN,32768U);
+    }
     ctx->is_muted=!!mute;
     return XST_SUCCESS;
+}
+XStatus PsAudioCodec_SetSwap(PsAudioCodec *ctx,u8 swap) {
+    if (!ctx || !ctx->is_ready || ctx->bits_per_sample!=24U || swap>1U)
+        return XST_INVALID_PARAM;
+    if (ctx->swapped==swap) return XST_SUCCESS;
+    u8 restore=!ctx->is_muted;
+    if (restore && PsAudioCodec_SetMute(ctx,1U)!=XST_SUCCESS) return XST_FAILURE;
+    SsmBus bus=ea_bus(&ctx->i2c,ctx->slave_addr);
+    // SSM2603 R7, I2S, 24-bit, DAC channel exchange only.
+    if (ssm_set(&bus,7,0x0aU | ((unsigned)swap<<5))) return XST_FAILURE;
+    ctx->swapped=swap;
+    return restore ? PsAudioCodec_SetMute(ctx,0U) : XST_SUCCESS;
 }
 XStatus PsAudioCodec_SetHeadphoneVolume(PsAudioCodec *ctx,u8 code) {
     if (!ctx || !ctx->is_ready) return XST_FAILURE;
     SsmBus bus=ea_bus(&ctx->i2c,ctx->slave_addr);
+    if (ctx->hp_volume==code) return XST_SUCCESS;
     if (ssm_volume(&bus,code)) return XST_FAILURE;
     ctx->hp_volume=code;
     return XST_SUCCESS;

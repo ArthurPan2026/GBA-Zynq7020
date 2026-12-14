@@ -10,7 +10,7 @@
       "component_parameters": {
         "CLOCK_SOURCE": [ { "value": "1", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "RATE": [ { "value": "48000", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "BITS": [ { "value": "16", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "BITS": [ { "value": "24", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "SLOT": [ { "value": "32", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "DEPTH": [ { "value": "16", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "ENABLE_TX": [ { "value": "1", "resolve_type": "user", "format": "long", "usage": "all" } ],
@@ -21,7 +21,7 @@
       "model_parameters": {
         "CLOCK_SOURCE": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "RATE": [ { "value": "48000", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "BITS": [ { "value": "16", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "BITS": [ { "value": "24", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "SLOT": [ { "value": "32", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "DEPTH": [ { "value": "16", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "ENABLE_TX": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
@@ -308,5 +308,5 @@
       }
     }
   },
-  "checksum": "a17b2b3f"
+  "checksum": "08761b23"
 }

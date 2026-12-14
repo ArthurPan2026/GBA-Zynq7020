@@ -1,6 +1,7 @@
 #include "App/Inc/ps_app_runtime_command.h"
 
 #include <string.h>
+#include "Audio/Inc/ps_audio_codec.h"
 
 #include "FreeRTOS.h"
 #include "queue.h"
@@ -71,6 +72,8 @@ static XStatus PsAppRuntimeCommand_Execute(PsAppRuntimeContext *ctx,
             return PsAppRuntime_SetAudioVolume(ctx, value);
         case PS_APP_RUNTIME_COMMAND_AUDIO_SET_MUTE:
             return PsAppRuntime_SetAudioMute(ctx, (u8)value);
+        case PS_APP_RUNTIME_COMMAND_AUDIO_SWAP:
+            return PsAudioCodec_SetSwap(ctx->codec, (u8)value);
         case PS_APP_RUNTIME_COMMAND_AUDIO_SET_FORMAT:
             return PsAppRuntime_SetAudioFormat(ctx, value & 0x00FFFFFFU,
                                                (u16)(value >> 24));
@@ -223,7 +226,7 @@ XStatus PsAppRuntimeCommand_Submit(PsAppRuntimeContext *ctx,
     XStatus status;
 
     if ((ctx == NULL) || (command < PS_APP_RUNTIME_COMMAND_COMMIT_CONFIG) ||
-        (command > PS_APP_RUNTIME_COMMAND_AUDIO_SET_FORMAT)) {
+        (command > PS_APP_RUNTIME_COMMAND_AUDIO_SWAP)) {
         return XST_INVALID_PARAM;
     }
     if ((PsAppRuntimeCommand_IsOwnerTask() != 0U) ||

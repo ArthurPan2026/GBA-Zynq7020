@@ -24,7 +24,7 @@ def inspect(logs):
                 if route is not None:
                     raise ValueError(f"{path}: missing IP snapshot")
                 route = fields(line.removeprefix("[CMD] audio "))
-                expected = dict(rate="48000", bits="16", route="idle", err="0", pcm_overflow="0")
+                expected = dict(rate="48000", bits="24", route="idle", err="0", pcm_overflow="0")
                 if any(route.get(k) != v for k, v in expected.items()) or route["path"] != route["requested"]:
                     raise ValueError(line)
             if not line.startswith("[AUDIO_IP] "):

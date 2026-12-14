@@ -130,6 +130,7 @@ if {$evip_version ne $evip_expected_version} {
 }
 evip_validate_tmds_interface_repo $evip_ip_repo
 set audio_root [file join $repo_root ip-repo embedded-audio-ip]
+add_files -norecurse [file join $audio_root ip adapters ea_held_pcm.sv]
 set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo]] [current_project]
 update_ip_catalog
 

@@ -1,8 +1,8 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "vlnv": "panfpga.org:audio:embedded_audio_ip:1.0",
   "core_revision": 1,
   "vivado_version": "2025.2.1",
-  "source_commit": "tree-sha256:30c53f464b7a5dab6038532a8438dfca374b6ebbf1abb32823d1151008dfae73",
-  "canonical_source_sha256": "30c53f464b7a5dab6038532a8438dfca374b6ebbf1abb32823d1151008dfae73"
+  "source_commit": "tree-sha256:46a800307346c456e09e0a7cfd05d8519757cb976ca39d0f94be30a716be8e18",
+  "canonical_source_sha256": "46a800307346c456e09e0a7cfd05d8519757cb976ca39d0f94be30a716be8e18"
 }

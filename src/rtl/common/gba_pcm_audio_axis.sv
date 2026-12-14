@@ -1,10 +1,11 @@
 `timescale 1ns/1ps
 
-// GBA PCM adapter: left-align signed 16-bit I2S samples in 24-bit HDMI LPCM words.
+// Optional held-waveform reconstruction before the shared I2S/HDMI stream.
 // FIFO 满时丢弃新样本并锁存溢出状态；输出端始终满足 TVALID/TDATA 背压稳定规则。
 module gba_pcm_audio_axis #(
   parameter integer FIFO_DEPTH = 16,
-  parameter integer FIFO_ADDR_WIDTH = 4
+  parameter integer FIFO_ADDR_WIDTH = 4,
+  parameter integer CLEAN = 0
 ) (
   input  wire        clk_100,
   input  wire        rst_n,
@@ -24,6 +25,16 @@ module gba_pcm_audio_axis #(
   wire fifo_has_space = (count < FIFO_DEPTH) || pop_sample;
   wire push_sample = sample_ce && fifo_has_space;
 
+  wire [47:0] pcm;
+  generate if(CLEAN) begin : reconstructed
+    ea_held_pcm #(.START_GUARD(1)) frontend (
+      .clk(clk_100), .resetn(rst_n), .frame_ce(sample_ce),
+      .left(sample_left), .right(sample_right), .pcm(pcm)
+    );
+  end else begin : raw
+    assign pcm = {sample_right, 8'h00, sample_left, 8'h00};
+  end endgenerate
+
   assign m_axis_tvalid = (count != 0);
   assign m_axis_tdata = fifo_mem[rd_ptr];
 
@@ -38,9 +49,7 @@ module gba_pcm_audio_axis #(
         overflow_sticky <= 1'b1;
 
       if (push_sample) begin
-        // HDMI announces 24-bit LPCM, so preserve 16-bit full-scale in the upper bits.
-        fifo_mem[wr_ptr] <= {sample_right, 8'h00,
-                             sample_left, 8'h00};
+        fifo_mem[wr_ptr] <= pcm;
         wr_ptr <= wr_ptr + 1'b1;
       end
       if (pop_sample)

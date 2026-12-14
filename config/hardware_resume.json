@@ -14,6 +14,7 @@
     "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml"
   ],
   "source_roots": [
+    "ip-repo/embedded-audio-ip/ip/adapters",
     "ip-repo/embedded-audio-ip/ip/constraints",
     "ip-repo/embedded-audio-ip/ip_repo/panfpga/embedded_audio_ip/src",
     "src/rtl",

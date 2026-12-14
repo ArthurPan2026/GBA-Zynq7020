@@ -568,6 +568,7 @@ proc evip_bd_apply_z7_clock_constraints {} {
 # Both the regenerated seed and the fresh video hierarchy use this adapter.
 proc gba_bd_connect_audio {} {
     if {[llength [get_bd_cells -quiet audio]]} {
+        set_property CONFIG.BITS 24 [get_bd_cells audio]
         foreach pin {hdmi_video_pipeline/audio_pcm_clk hdmi_video_ctrl_ic/M02_ACLK audio/aclk} {
             evip_bd_disconnect_pin $pin
             connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] [get_bd_pins $pin]
@@ -578,7 +579,7 @@ proc gba_bd_connect_audio {} {
     evip_bd_disconnect_intf gba_pl_top_0/audio_pcm
     evip_bd_disconnect_intf hdmi_video_pipeline/s_axis_audio_pcm
     create_bd_cell -type ip -vlnv panfpga.org:audio:embedded_audio_ip:1.0 audio
-    set_property -dict {CONFIG.BITS 16 CONFIG.DEPTH 16} [get_bd_cells audio]
+    set_property -dict {CONFIG.BITS 24 CONFIG.DEPTH 16} [get_bd_cells audio]
     connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_ic/M02_AXI] [get_bd_intf_pins audio/s_axi]
     connect_bd_intf_net [get_bd_intf_pins gba_pl_top_0/audio_pcm] [get_bd_intf_pins audio/s_axis_pcm_tx]
     connect_bd_intf_net [get_bd_intf_pins audio/m_axis_pcm_monitor] [get_bd_intf_pins hdmi_video_pipeline/s_axis_audio_pcm]

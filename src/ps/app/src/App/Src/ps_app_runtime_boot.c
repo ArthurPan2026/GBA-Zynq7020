@@ -604,7 +604,7 @@ static void PsAppRuntime_InitDefaults(PsAppRuntimeContext *ctx) {
     ctx->config->irq_enable = PS_APP_IRQ_MASK_DEFAULT;
 
     ctx->audio->sample_rate_hz = 48000U;
-    ctx->audio->bits_per_sample = 16U;
+    ctx->audio->bits_per_sample = 24U;
     ctx->audio->mute = 0U;
     /*
      * Keep I2S as a safe startup fallback. Once valid HDMI EDID is available,

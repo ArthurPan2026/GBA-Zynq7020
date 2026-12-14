@@ -65,7 +65,7 @@ class BoardEvidenceTests(unittest.TestCase):
             record_cold_boot.verify(self.root, self.bundle, self.attestation)
 
     def test_audio_status_rejects_wrong_route_and_accepts_valid_status(self) -> None:
-        good = "[CMD] audio rate=48000 bits=16 mute=0 vol=45 path=HDMI route=idle requested=HDMI err=0 pcm_overflow=0\r\n> "
+        good = "[CMD] audio rate=48000 bits=24 mute=0 vol=45 path=HDMI route=idle requested=HDMI err=0 pcm_overflow=0\r\n> "
         with patch.object(validate_capture_signal.os, "open", return_value=42), \
              patch.object(validate_capture_signal.os, "close"), \
              patch.object(validate_capture_signal, "_configure_uart"), \

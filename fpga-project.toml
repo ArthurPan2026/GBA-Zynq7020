@@ -121,7 +121,7 @@ format = "local_bundle"
 component_xml = "ip-repo/embedded-audio-ip/ip_repo/panfpga/embedded_audio_ip/component.xml"
 metadata = ["ip-repo/embedded-audio-ip/VERSION", "ip-repo/embedded-audio-ip/RELEASE-METADATA.json", "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "ip-repo/embedded-audio-ip"
-version = "0.1.0"
+version = "0.2.0"
 
 [dependencies.embedded_audio_ip_hardware.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -131,7 +131,7 @@ vivado = "2025.2.1"
 [dependencies.embedded_audio_ip_ps_zynq7000]
 metadata = ["ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "src/ps/app/src/Audio/Lib"
-version = "0.1.0"
+version = "0.2.0"
 
 [dependencies.embedded_audio_ip_ps_zynq7000.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -260,7 +260,7 @@ description = "Migrated FPGA project"
 id = "gba-zynq7020"
 name = "GBA-Zynq7020"
 profile = "custom"
-version = "1.1.0"
+version = "1.1.1"
 
 [release]
 optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "rtl-legacy-unit", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]
@@ -1553,8 +1553,8 @@ xsa = "build/fpga-flow/artifacts/hardware.xsa"
 
 [workflow.bundle.dependencies]
 board_profile = "zybo_z7_20"
-embedded_audio_ip_hardware = "0.1.0"
-embedded_audio_ip_ps_zynq7000 = "0.1.0"
+embedded_audio_ip_hardware = "0.2.0"
+embedded_audio_ip_ps_zynq7000 = "0.2.0"
 embedded_video_ip_hardware = "1.1.2"
 embedded_video_ip_ps_zynq7000 = "1.1.2"
 

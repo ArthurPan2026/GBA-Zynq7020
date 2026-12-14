@@ -1,6 +1,7 @@
 #include "App/Src/ps_app_console_internal.h"
 
 #include <string.h>
+#include "App/Inc/ps_app_runtime_command.h"
 
 #include "xil_printf.h"
 #include "xil_io.h"
@@ -14,6 +15,7 @@
 #include "Vdma/Inc/ps_hdmi_vdma.h"
 
 void PsAppConsole_PrintMediaHelp(void) {
+    xil_printf("  audio swap on|off (I2S DAC)\r\n");
     xil_printf("  audio status\r\n");
     xil_printf("  audio path i2s|hdmi\r\n");
     xil_printf("  audio reinit\r\n");
@@ -123,6 +125,19 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                        (unsigned int)route.last_error,
                        (unsigned int)app->audio->pcm_source_overflow);
             PsAudioCodec_PrintStats();
+            if (app->codec) xil_printf("[DAC] swap=%u hp_code=%u\r\n",
+                (unsigned)app->codec->swapped, (unsigned)app->codec->hp_volume);
+            return 1U;
+        }
+        if (arg1 && strcmp(arg1, "swap") == 0) {
+            arg2 = strtok(NULL, " \t");
+            if (!arg2 || PsAppConsole_ParseOnOff(arg2, &value) != 0) {
+                xil_printf("[CMD] audio swap on|off\r\n");
+            } else {
+                XStatus st = PsAppRuntimeCommand_Submit(app,
+                    PS_APP_RUNTIME_COMMAND_AUDIO_SWAP, NULL, value);
+                xil_printf("[CMD] audio swap=%u st=%d\r\n", (unsigned)value, (int)st);
+            }
             return 1U;
         }
 

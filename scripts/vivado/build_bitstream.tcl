@@ -534,6 +534,9 @@ if {$synth_resume_ok} {
     }
     set audio_root [file join $repo_root ip-repo embedded-audio-ip]
     set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo]] [current_project]
+    if {![llength [get_files -quiet *ea_held_pcm.sv]]} {
+        add_files -norecurse [file join $audio_root ip adapters ea_held_pcm.sv]
+    }
     if {![llength [get_files -quiet *ea_cdc.xdc]]} {
         add_files -fileset constrs_1 -norecurse [file join $audio_root ip constraints ea_cdc.xdc]
     }
@@ -550,7 +553,7 @@ if {$synth_resume_ok} {
     evip_bd_configure_composite
     gba_bd_connect_audio
     if {[llength [get_bd_pins -quiet gba_pl_top_0/audio_sample_ce]] != 1 ||
-        [get_property CONFIG.BITS [get_bd_cells audio]] != 16} {
+        [get_property CONFIG.BITS [get_bd_cells audio]] != 24} {
         error "GBA PCM bridge or audio profile is stale"
     }
     validate_bd_design

@@ -4,14 +4,14 @@ GBA-Zynq7020 在 Digilent Zybo Z7-20 上运行 Game Boy Advance 游戏。FPGA �
 
 ## 版本状态
 
-已发布的启动镜像见 [v1.1.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.0)。Zybo Z7-20 启动镜像已通过 QSPI 写入、读回校验和断电冷启动验证。
+[下载 v1.1.1 启动镜像及完整工程产物](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.1)。本版改善 J5 耳机播放和 HDMI 音频，已在 Zybo Z7-20 上完成 QSPI 写入。本次未做 Flash 读回校验或断电冷启动验证。
 
 ## 主要功能
 
 - 内置 MIT 许可的 Cult-of-GBA Open BIOS，支持 SD 卡加载游戏和管理存档。
 - 中文 LVGL 菜单提供游戏列表、卡带详情和系统设置，支持 USB 手柄和板载按键。
 - 支持 480p60、720p60、1080p30 和 1080p60，提供 EDID 协商、模式预览和 DVI 恢复。
-- 支持 HDMI 双声道 PCM、板载音频和 UART 性能诊断。
+- HDMI 和板载 SSM2603 共用 48 kHz、24 位双声道 PCM，支持直流阻断、抗混叠滤波、耳机静音渐变和 UART 诊断。
 
 ## 系统架构
 
@@ -36,7 +36,7 @@ fpga-flow --project fpga-project.toml build --stage app --with-deps
 | `src/rtl/` | GBA 核心（含 Cult-of-GBA BIOS）、视频缩放路由与系统 RTL |
 | `src/ps/app/src/` | FreeRTOS 应用、LVGL 9.6 UI、USB、FatFs 存储与音视频管理 |
 | `ip-repo/embedded-video-ip/` | 从 canonical release 导入的 EmbeddedVideoIP 硬件 IP |
-| `ip-repo/embedded-audio-ip/` | EmbeddedAudioIP 0.1.0 硬件 IP，配套驱动在 `src/ps/app/src/Audio/Lib/` |
+| `ip-repo/embedded-audio-ip/` | [EmbeddedAudioIP 0.2.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v0.2.0) 硬件 IP，配套驱动在 `src/ps/app/src/Audio/Lib/` |
 | `tests/` | 主机测试、RTL 仿真、GBA 核心与系统 RTL 形式化验证（SymbiYosys） |
 | `fpga-project.toml`、`fpga-workspace.toml` | 阶段、验证套件、依赖与跨项目工作流定义 |
 
@@ -44,9 +44,9 @@ EmbeddedVideoIP 当前锁定 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:
 
 ## 验证范围
 
-当前工作树的音频改造使用单独的 EmbeddedAudioIP。切换到这套实现时，需一起更新 bitstream、XSA 和 ELF。下文 v1.1.0 的验证记录仅覆盖该发布版本。
+v1.1.1 在 MechPlatoon 开场及战斗场景完成 J5 实听，原先的左声道反复爆音未再出现。升级时请使用同一版本的 bitstream、XSA 和 ELF。
 
-主分支已完成 Zybo Z7-20 的 JTAG 板级验证，覆盖游戏加载、输入、返回菜单、四档 HDMI 输出及性能测量。1080p60 使用实验性串行化配置，已知时序限制、测试场景及测量数据见[验证说明](docs/verification.md)。
+此前版本已完成 Zybo Z7-20 的 JTAG 板级验证，覆盖游戏加载、输入、返回菜单、四档 HDMI 输出及性能测量。1080p60 使用实验性串行化配置，已知时序限制、测试场景及测量数据见[验证说明](docs/verification.md)。
 
 ## 文档导航
 

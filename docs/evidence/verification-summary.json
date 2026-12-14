@@ -1,5 +1,21 @@
 {
   "release": {
+    "version": "1.1.1",
+    "date": "2026-12-14",
+    "hardware_run": "20261213T234228Z-5901661cab",
+    "app_run": "20261214T005235Z-a3274fd311",
+    "jtag_run": "20261214T010012Z-ba1ab9d4c8",
+    "boot_sha256": "b6c7f2c73227d5e95c4d05848587e4fff7ec2fc827a66d935029fb0c1ccd1819",
+    "qspi_run": "20261214T005414Z-42934c8742",
+    "qspi_programmed": true,
+    "qspi_verify": false,
+    "power_cycle": "unverified",
+    "wns_ns": 0.515,
+    "whs_ns": 0.225,
+    "audio": {"sample_rate_hz": 48000, "bits": 24, "j5_mechplatoon_volume_percent": 45, "repeated_left_pop": "not_reproduced", "analog_loopback": "not_tested"}
+  },
+  "historical_metrics_version": "1.1.0",
+  "previous_release": {
     "version": "1.1.0",
     "app_run": "20261212T103702Z-671abd5908",
     "boot_sha256": "ad636b09ffaa3025bef8e218f1b585ab6334b0a5452fa4529aced9ee36c8ac6e",

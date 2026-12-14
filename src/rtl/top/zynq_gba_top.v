@@ -1532,7 +1532,7 @@ module zynq_gba_top #(
     else if (audio_pcm_tready) audio_started <= 1'b1;
 
   gba_pcm_audio_axis #(
-    .FIFO_DEPTH(16)
+    .CLEAN(1), .FIFO_DEPTH(16)
   ) u_gba_pcm_audio_axis (
     .clk_100          (clk_100),
     .rst_n            (rst_n),

@@ -53,6 +53,8 @@ Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用
 
 ## QSPI
 
+v1.1.1 的 QSPI 写入记录见[验证矩阵](verification.md#v111-音频与启动镜像)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。两者均从偏移 0 写入同一套构建的 BOOT.BIN。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
+
 v1.1.0 的镜像校验值和启动记录见[验证矩阵](verification.md#v110-qspi-烧录记录)。日常验证使用 JTAG。
 
 ```sh
