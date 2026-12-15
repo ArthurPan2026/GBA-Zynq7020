@@ -1,0 +1,116 @@
+# Build and test
+
+**English** · [简体中文](../zh-CN/build-and-test.md) · [Home](../../README.md)
+
+## Embedded BIOS
+
+The [local assembly](../../firmware/open-bios/upstream/) uses [Cult-of-GBA BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57) under MIT. Only `bios_calls/register_ram_reset.s` differs. From the repository root use Python 3 and GNU Arm binutils (Ubuntu package `binutils-arm-none-eabi`). Rebuilding requires no network, proprietary BIOS or game.
+
+```sh
+python firmware/open-bios/build.py --check --binary bios-test.bin
+python -m pip install unicorn==2.1.4
+python firmware/open-bios/test_reset.py bios-test.bin --all
+python firmware/open-bios/test_services.py bios-test.bin
+```
+
+Use the temporary binary for offline testing. Set `--prefix /path/to/arm-none-eabi-` for another tool location. After assembly changes run `python firmware/open-bios/build.py --write` before the checks. Commit the assembly and `src/rtl/gba-core/rtl/gba_bios.mem` containing 4096 little-endian 32-bit words. Rebuild the PL and package again. An ELF update alone cannot change the ROM. When updating upstream, reproduce its original binary first and review the local fixes and SWI table offset `0x17c`. Remove external `boot.rom` from the SD root during built-in BIOS tests.
+
+## FPGAFlow
+
+Use [FPGAFlow 1.2.0 and Vivado/Vitis 2025.2.1](getting-started.md). Configure paths, hardware server and UART locally. The last command resets the board.
+
+```sh
+fpga-flow --project fpga-project.toml doctor --stage hardware
+fpga-flow --project fpga-project.toml build --stage boot --with-deps
+fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_jtag --allow-destructive
+```
+
+Hardware produces bitstream and XSA, platform generates the FreeRTOS BSP and FSBL, app builds the ELF and boot packages the image. Each stage checks its inputs and dependency outputs. Runs live in `build/fpga-flow/runs/<run-id>/`.
+
+## Updating video and audio IP
+
+Use FPGAFlow with custom archive path support and sibling checkouts `../EmbeddedVideoIP` and `../EmbeddedAudioIP`. The workspace builds and checks both archives before separate imports. Standalone builds use locked snapshots. Update audio hardware and drivers together. For JTAG stop at app and select deploy_jtag separately.
+
+```sh
+fpga-flow --workspace fpga-workspace.toml plan --json
+fpga-flow --project fpga-project.toml build --stage app --with-deps
+```
+
+Host and RTL workspace nodes depend on both imports. Each mode returns to the LVGL menu. Check ZIP and tree hashes, version and local changes before reimporting. Inspect the plan for optional QSPI nodes.
+
+## Vivado and Vitis GUI
+
+Open `vivado/gba-zynq7020.xpr`, generate BD products, synthesize, implement and generate the bitstream. Include it in the exported XSA. In Vitis create platform under `src/ps/platform/` for ps7_cortexa9_0 with FreeRTOS, a 262144-byte heap and xilffs. Set FILE_SYSTEM_USE_LFN=2, FF_LFN_UNICODE=2, FF_CODE_PAGE=437, FF_MAX_LFN=255, FF_LFN_BUF=765 and FF_SFN_BUF=34. Import the directory containing `src/ps/app/src/app.yaml`. Package FSBL, bitstream and application ELF in that order from matching hardware.
+
+## Checkpoint reuse
+
+`config/hardware_resume.json` covers RTL, BD, XCI, XDC, IP, part, top and recipe. The fingerprint includes Vivado version. `build/fpga-flow/state/hardware_design_resume.json` records it with synthesis and route DCP hashes. Only declared mutable project metadata (.bd, .xci, .xpr) can use post-stage hashes. Run-local Tcl hooks derive from tracked templates.
+
+Reuse requires matching input and output hashes from a successful run. Matching checkpoints can resume Vivado. Without DCPs, the adapter compares signed-off bitstream and XSA inputs including IP version, core revision, RTL/XDC hashes, metadata, contract and tool version. Creation time and packaging path affect package metadata only. Recheck timing, CDC, DRC, bus skew, four static modes and XSA bitstream identity against current policy. Design, constraint, interface or recipe changes rebuild affected stages. A policy-only change allows reuse after reports pass again.
+
+## Implementation criteria
+
+Placement and routing add setup and hold margins respectively. Restore original constraints for post-route optimization and final checks. Require WNS ≥ +0.500 ns, WHS ≥ +0.200 ns, TNS and THS zero, passing bus skew and zero DRC errors. Check timing and CDC per mode. Track the 1080p60 OSERDESE2 pulse-width exception separately. Generate the bitstream from the accepted DCP and compare it with the XSA copy.
+
+## QSPI
+
+**This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the separate v1.1.0 and v1.1.1 records.
+
+```sh
+fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi --allow-destructive --allow-side-effects
+```
+
+Both stages write matching BOOT.BIN at offset 0 on w25q128jv-qspi-x4-single (16 MiB). Erase the image range and blank-check. Ordinary deploy_qspi omits readback. Select deploy_qspi_release for verification.
+
+## Validation
+
+```sh
+fpga-flow --project fpga-project.toml validate --suite host-regression
+fpga-flow --project fpga-project.toml validate --suite rtl-project --target zybo_z7_20
+fpga-flow --project fpga-project.toml validate --suite rtl-cpu --target zybo_z7_20
+python3 tests/formal/rtl/run_rtl_formal.py
+python3 tests/formal/gba_core/run_gba_core_formal.py
+fpga-flow --project fpga-project.toml validate --suite board-smoke --target zybo_z7_20 --allow-side-effects
+fpga-flow --project fpga-project.toml validate --suite board-runtime --target zybo_z7_20 --allow-side-effects
+```
+
+board-runtime checks clock, HDMI, VDMA and audio over UART. For Linux ALSA use gameplay-audio-signal with FPGA_CAPTURE_FORMAT=alsa and FPGA_CAPTURE_INPUT. Windows DirectShow evidence is separate. See [verification](verification.md).
+
+## Incremental application builds
+
+After application edits run
+
+```sh
+fpga-flow --project fpga-project.toml build --stage app --with-deps
+```
+
+To update the boot image run
+
+```sh
+fpga-flow --project fpga-project.toml build --stage boot --with-deps
+```
+
+Dependency checks reuse successful hash-matched hardware and platform outputs. CMake/Ninja retains objects and dependencies. Header, option or tool changes can trigger wider rebuilds. The application cache at `build/fpga-flow/cache/vitis-app/<key>/` separates platform, tools, template and domain. Platform keys in `build/fpga-flow/cache/vitis-platform/<key>/` include XSA content, Vitis, FatFs setup and heap. Copying identical XSA files preserves reuse.
+
+Each run copies ELF and logs into work/vitis-result/ and publishes work/artifacts/. Earlier deliveries remain intact. backend/app.json records units, linking, elapsed time and workspace. Keep caches during iteration. A missing cache requires a full initial build.
+
+## Status and evidence
+
+```sh
+fpga-flow --project fpga-project.toml status --stage app
+fpga-flow --project fpga-project.toml history --stage app
+fpga-flow --project fpga-project.toml watch --run-id RUN_ID --follow
+```
+
+Locks and short indexes live outside the repository. Use commands, hashes and results from `build/fpga-flow/runs/<run-id>/run.json` for deployment.
+
+## Menu fonts
+
+Fusion Pixel Font sizes are 12, 18 and 24 pixels. Sources and SIL OFL 1.1 are under `src/ps/app/src/third-party/fonts/fusion-pixel-font/`. Install fonttools and lv_font_conv.
+
+```sh
+python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 18 --lv-font-name ps_ui_font_fusion_18 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_18.c
+python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 24 --lv-font-name ps_ui_font_fusion_24 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_24.c
+```
+
+Generated C includes attribution and the complete source character set. Check LVGL configuration, layout and link memory when resizing.

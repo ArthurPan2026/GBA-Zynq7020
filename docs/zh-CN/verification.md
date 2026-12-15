@@ -1,5 +1,18 @@
 # 验证矩阵
 
+[English](../en/verification.md) · **简体中文** · [首页](../../README.zh-CN.md)
+
+## v1.1.2 交付记录（2026-12-14）
+
+| 产物 | 运行编号或摘要 |
+|---|---|
+| Hardware | `20261214T041717Z-18192d429a` |
+| ELF | `20261214T051701Z-e66d28671e` |
+| QSPI | `20261214T051928Z-417926fe3d` |
+| BOOT.BIN SHA-256 | `592c2ed8da854de7f32bea890385863a23032cbd716b7848cf1301698e5a0e7b` |
+
+[发布记录](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.2)列出 73 项 Python 测试、12 组主机 C 回归，布线后 WNS +0.515 ns、WHS +0.225 ns。硬件记录显示 TNS/THS 为零、DRC 错误为零。1080p60 例外的 WPWS 为 −0.320 ns，9 个端点失败。打包后已完成烧录，delivery.json 的进行中状态为打包时记录。未读回，断电启动、存档保护和按键交接待实机确认。
+
 ## FAT32 存档回归
 
 离线回放一例 128 KiB 文件仅占一个 32 KiB 簇且该簇被另一文件引用的故障。修复前元数据被阻断，恢复独立的四簇链后通过检查。模拟器验证恢复档可进入游戏。主机测试覆盖交叉簇、短链、循环、FAT 副本不一致、读错误、存档长度错误和备份失败。未将用户介质数据纳入仓库。
@@ -35,7 +48,7 @@ BOOT.BIN SHA-256 为 `b6c7f2c73227d5e95c4d05848587e4fff7ec2fc827a66d935029fb0c1c
 | 1080p30 | 59.30 | 59.10 | 29.90 | 57623 / 166582313 | 345 |
 | 1080p60 | 59.30 | 59.20 | 59.80 | 57540 / 166582365 | 345 |
 
-按时间顺序把 Board Smoke、四个 video_mode 和 runtime_health 的 stdout.log 传给 [音频检查脚本](../tests/board/check_audio_bridge.py)。8 次快照均在 epoch 2。首次和末次之间，帧与播放计数均增加 14492965，TX 欠流、监听丢弃、最长连续欠流及故障标志均为 0。切换 HDMI → I²S → HDMI 时硬件静音引脚状态符合路由。UART 统计无法测量耳机端电压、失真或 HDMI 音质。
+按时间顺序把 Board Smoke、四个 video_mode 和 runtime_health 的 stdout.log 传给 [音频检查脚本](../../tests/board/check_audio_bridge.py)。8 次快照均在 epoch 2。首次和末次之间，帧与播放计数均增加 14492965，TX 欠流、监听丢弃、最长连续欠流及故障标志均为 0。切换 HDMI → I²S → HDMI 时硬件静音引脚状态符合路由。UART 统计无法测量耳机端电压、失真或 HDMI 音质。
 
 整机布线后 WNS +0.504 ns、WHS +0.243 ns、TNS 和 THS 均为 0，DRC 错误 0。音频 IP 三组邮箱偏斜裕量分别为 +3.760、+3.764、+3.973 ns。HDMI FIFO 格雷码指针每模式 2 项 CDC-4，合并 8 项。1080p60 仍有 8 项 OSERDESE2 脉宽违例。
 
@@ -65,11 +78,11 @@ BOOT.BIN SHA-256 为 `b6c7f2c73227d5e95c4d05848587e4fff7ec2fc827a66d935029fb0c1c
 
 每份记录关联源码或输入树哈希、工具、目标板、run ID 和产物 SHA-256。完整输出保存在 `build/fpga-flow/`，精简结果进入文档。
 
-最终实现门禁要求 setup WNS、hold WHS 严格为正，TNS/THS 为 0，bus-skew 通过，实际 DRC Error 为 0。1080p60 OSERDESE2 pulse-width 以超频实验项记录。
+[当前门禁](build-and-test.md#最终实现门禁)另列。历史实现门禁要求 setup WNS、hold WHS 严格为正，TNS/THS 为 0，bus-skew 通过，实际 DRC Error 为 0。1080p60 OSERDESE2 pulse-width 以超频实验项记录。
 
 ## 2026-12-12 性能修复验证
 
-板卡为 Zybo Z7-20，工具链为 Vivado/Vitis 2025.2.1。基线为 53a637e 加当时未提交的性能修复。测试使用 FPGAFlow 6ad16e5 加 UART 扩展和 EmbeddedVideoIP 1.1.2。构建输入指纹、产物哈希和逐窗口结果见[可机读汇总](evidence/verification-summary.json)。
+板卡为 Zybo Z7-20，工具链为 Vivado/Vitis 2025.2.1。基线为 53a637e 加当时未提交的性能修复。测试使用 FPGAFlow 6ad16e5 加 UART 扩展和 EmbeddedVideoIP 1.1.2。构建输入指纹、产物哈希和逐窗口结果见[可机读汇总](../evidence/verification-summary.json)。
 
 | 同场景对照 | 优化前 | 优化后 |
 |---|---:|---:|

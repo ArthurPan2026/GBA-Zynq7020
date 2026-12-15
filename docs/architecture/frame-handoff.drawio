@@ -1,50 +1,25 @@
-<?xml version="1.0" encoding="utf-8"?>
-<mxfile host="app.diagrams.net">
-  <diagram name="帧缓冲交接" id="frame-handoff">
-    <mxGraphModel page="1" pageWidth="1200" pageHeight="720">
-      <root>
-        <mxCell id="0" />
-        <mxCell id="1" parent="0" />
-        <mxCell id="canvas-background" value="" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=none;" vertex="1" parent="1">
-          <mxGeometry x="0" y="0" width="1200" height="720" as="geometry" />
-        </mxCell>
-        <mxCell id="menu" value="菜单绘制&#xA;受控 LVGL 刷新入口" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#edf4f8;strokeColor=#466d88;" vertex="1" parent="1">
-          <mxGeometry x="70" y="70" width="280" height="90" as="geometry" />
-        </mxCell>
-        <mxCell id="load" value="ROM 加载完成&#xA;保留最后一张加载画面" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#edf4f8;strokeColor=#466d88;" vertex="1" parent="1">
-          <mxGeometry x="460" y="70" width="280" height="90" as="geometry" />
-        </mxCell>
-        <mxCell id="first" value="视频任务采集首帧&#xA;240×160 RGB565 → XRGB8888&#xA;写入安全目标帧缓冲" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=16;fillColor=#edf4f8;strokeColor=#466d88;" vertex="1" parent="1">
-          <mxGeometry x="860" y="70" width="310" height="110" as="geometry" />
-        </mxCell>
-        <mxCell id="scan" value="等待 VDMA 扫描目标帧&#xA;保持首帧请求 / 通道运行" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#ffffff;strokeColor=#637d58;" vertex="1" parent="1">
-          <mxGeometry x="850" y="280" width="280" height="90" as="geometry" />
-        </mxCell>
-        <mxCell id="ack" value="记录扫描确认&#xA;绑定当前 ROM generation" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#f1f6ef;strokeColor=#637d58;" vertex="1" parent="1">
-          <mxGeometry x="460" y="280" width="280" height="90" as="geometry" />
-        </mxCell>
-        <mxCell id="game" value="UI 进入 GAME&#xA;持续提交后续游戏帧" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#f1f6ef;strokeColor=#637d58;" vertex="1" parent="1">
-          <mxGeometry x="70" y="280" width="280" height="90" as="geometry" />
-        </mxCell>
-        <mxCell id="lock" value="VDMA 所有权锁&#xA;菜单刷新、首帧提交与扫描确认共用同一受控入口" style="rounded=0;whiteSpace=wrap;html=1;fontFamily=Microsoft YaHei;fontSize=20;fillColor=#f4f6f8;strokeColor=#73808c;" vertex="1" parent="1">
-          <mxGeometry x="70" y="500" width="1060" height="100" as="geometry" />
-        </mxCell>
-        <mxCell id="e1" edge="1" parent="1" source="menu" target="load" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e2" edge="1" parent="1" source="load" target="first" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e3" edge="1" parent="1" source="first" target="scan" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e4" edge="1" parent="1" source="scan" target="ack" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-        <mxCell id="e5" edge="1" parent="1" source="ack" target="game" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=block;strokeWidth=2;">
-          <mxGeometry relative="1" as="geometry" />
-        </mxCell>
-      </root>
-    </mxGraphModel>
-  </diagram>
-</mxfile>
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="app.diagrams.net" type="device">
+<diagram name="First frame" id="handoff">
+<mxGraphModel page="1" pageWidth="1120" pageHeight="740" grid="1" gridSize="10" background="#ffffff" shadow="0">
+<root>
+<mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="load" value="ROM loaded&#xa;Keep the last menu frame" style="whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="60" y="60" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="first" value="Copy a stable frame&#xa;RGB565 to XRGB8888" style="whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="430" y="60" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="target" value="Request scanout&#xa;of the safe target buffer" style="whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="800" y="60" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="scan" value="VDMA running&#xa;and scanning&#xa;the target?" style="rhombus;whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="800" y="240" width="260" height="180" as="geometry"/></mxCell>
+<mxCell id="retry" value="Keep request pending&#xa;Recheck scanout" style="whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="800" y="520" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="ack" value="Record scanout for&#xa;this ROM generation" style="whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="430" y="290" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="match" value="Generation&#xa;still current?" style="rhombus;whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="60" y="240" width="260" height="180" as="geometry"/></mxCell>
+<mxCell id="game" value="Enter GAME&#xa;Continue frame updates" style="whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="60" y="520" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="drop" value="Ignore stale confirmation&#xa;Keep UI state unchanged" style="whiteSpace=nowrap;html=0;fillColor=#ffffff;strokeColor=#000000;fontColor=#000000;strokeWidth=1.5;fontFamily=Arial;fontSize=18;" vertex="1" parent="1"><mxGeometry x="430" y="520" width="260" height="80" as="geometry"/></mxCell>
+<mxCell id="e1" edge="1" parent="1" source="load" target="first" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" edge="1" parent="1" source="first" target="target" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e3" edge="1" parent="1" source="target" target="scan" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e4" edge="1" parent="1" source="scan" target="ack" value="Yes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;fontColor=#000000;fontFamily=Arial;fontSize=18;verticalAlign=bottom;spacingBottom=6;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e5" edge="1" parent="1" source="scan" target="retry" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;fontColor=#000000;fontFamily=Arial;fontSize=18;align=left;spacingLeft=10;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e6" edge="1" parent="1" source="retry" target="scan" style="edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0;exitY=0.5;entryX=0.25;entryY=0.75;strokeWidth=1.8;endArrow=block;strokeColor=#000000;"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="740" y="560"/><mxPoint x="740" y="450"/><mxPoint x="865" y="450"/></Array></mxGeometry></mxCell>
+<mxCell id="e7" edge="1" parent="1" source="ack" target="match" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e8" edge="1" parent="1" source="match" target="game" value="Yes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;fontColor=#000000;fontFamily=Arial;fontSize=18;align=right;spacingRight=10;"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e9" edge="1" parent="1" source="match" target="drop" value="No" style="edgeStyle=orthogonalEdgeStyle;rounded=0;exitX=0.75;exitY=0.75;entryX=0.5;entryY=0;strokeWidth=1.8;endArrow=block;strokeColor=#000000;fontColor=#000000;fontFamily=Arial;fontSize=18;verticalAlign=bottom;spacingBottom=6;"><mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="255" y="450"/><mxPoint x="560" y="450"/></Array></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>

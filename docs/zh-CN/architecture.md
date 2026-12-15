@@ -1,5 +1,7 @@
 # 系统架构
 
+[English](../en/architecture.md) · **简体中文** · [首页](../../README.zh-CN.md)
+
 ## SD 存档保护
 
 存储任务在 FAT32 挂载时先只读遍历目录和文件链，再允许事务恢复和写入。共享簇、循环、长度不匹配、无效链接及已访问 FAT 扇区的副本不一致均阻断访问。串口报告 `[FATFS] unsafe FAT32` 时请先停机，在电脑上恢复数据并检查文件系统后再上电。校验适用于 512 字节扇区，最多 8,388,608 个 FAT 表项、4096 个目录。其他文件系统仍使用原有挂载逻辑。
@@ -10,17 +12,21 @@
 
 ## 内置 BIOS 与游戏复位
 
-PL 从 [gba_bios.mem](../src/rtl/gba-core/rtl/gba_bios.mem) 初始化 BIOS 存储器。[重建方法](build-and-test.md#重建内置-bios)和[离线验证](verification.md)可独立于整个 Vivado 工程执行。
+PL 从 [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem) 初始化 BIOS 存储器。[重建方法](build-and-test.md#重建内置-bios)和[离线验证](verification.md)可独立于整个 Vivado 工程执行。
 
 `RegisterRamReset`（SWI 01h）在可选的 LCD 寄存器清零后写入 `DISPCNT=0x0080`，包括参数为零的调用。这样在清理图形存储区时保持强制空白，游戏完成初始化后再自行开启显示。原循环先右移再判断结果是否为零，导致最高选中位对应的内存区未清理。修订后先判空，再按移出的进位处理当前区。参数 `0xFE` 和 `0xFF` 均清除 OAM，IWRAM 最后 512 字节保留。
 
 ## PS、PL 与存储
 
-![系统总览](architecture/gba-overview.svg)
+![系统总览](../architecture/gba-overview.svg)
 
-图 1 Zynq-7000 PS 运行 FreeRTOS 应用，PL 运行 GBA 核心、帧采集、PCM 和显示接口。PS 将 SD ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布与 VDMA 帧缓冲。PL Capture BRAM 保存 240×160 RGB565 游戏帧快照。
+[图源](../architecture/gba-overview.drawio)
+
+图 1　箭头仅表示数据流向。Zynq-7000 PS 运行 FreeRTOS 应用，PL 运行 GBA 核心、帧采集、PCM 和显示接口。PS 将 SD ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布与 VDMA 帧缓冲。PL Capture BRAM 保存 240×160 RGB565 游戏帧快照。
 
 PS 应用管理 SD ROM、存档、USB 手柄和中文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.2 输出 HDMI 视频流。
+
+## 音频路径
 
 PL 的 GBA 核心产生游戏像素与 PCM。适配器将左右两个 16 位保持型信号按时间积分到 192 kHz，通过 191 抽头 FIR 降采样到 48 kHz，去除直流后饱和到 24 位，左声道占 TDATA[23:0]，右声道占 TDATA[47:24]。EmbeddedAudioIP 按 48 kHz 消费样本，经 32 位槽输出 I²S。同时将已消费的原始样本送往 EmbeddedVideoIP。HDMI 端背压只影响监听队列，队列满时记录丢弃。PS 单独控制耳机和 HDMI 静音。
 
@@ -34,9 +40,11 @@ PS/PL 契约由 `config/ps-pl-contract.json` 描述，生成 C 与 RTL 定义。
 
 ## 帧缓冲交接
 
-![菜单到游戏交接](architecture/frame-handoff.svg)
+![菜单到游戏交接](../architecture/frame-handoff.svg)
 
-图 2 VDMA 所有权锁串行化菜单与游戏提交。首帧扫描确认按 ROM generation 保存，UI 据此进入 GAME。
+[图源](../architecture/frame-handoff.drawio)
+
+图 2　VDMA 所有权锁串行化菜单与游戏提交。首帧扫描确认按 ROM generation 保存，UI 据此进入 GAME。
 
 菜单从受控入口调用 LVGL 绘制并提交画布。LVGL 刷新定时器保留对象、清除自动回调，使任务调度与手动绘制共用一个提交入口。
 
@@ -58,4 +66,4 @@ Vivado 入口为 `vivado/gba-zynq7020.xpr`。FPGAFlow 使用项目清单构建 h
 
 Zynq 的 EWRAM 写路径在 gba_memorymux 中对齐数据，ddram_mux 将四位字节掩码放到目标 64 位总线的相应半部。直接和排队请求均携带掩码。非原生字节选通实例仍支持读改写。游戏代码、工作内存和存档的访问语义分别处理。
 
-性能快照和视频帧快照各自使用独立邮箱。PS 通过[硬件契约](../config/ps-pl-contract.json)定义的序号与翻转位请求一致数据。参阅[性能测量](performance.md)和[软件架构](software-architecture.md)。
+性能快照和视频帧快照各自使用独立邮箱。PS 通过[硬件契约](../../config/ps-pl-contract.json)定义的序号与翻转位请求一致数据。参阅[性能测量](performance.md)和[软件架构](software-architecture.md)。

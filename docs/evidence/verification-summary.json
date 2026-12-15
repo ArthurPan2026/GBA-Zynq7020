@@ -1,5 +1,24 @@
 {
   "release": {
+    "version": "1.1.2",
+    "date": "2026-12-14",
+    "hardware_run": "20261214T041717Z-18192d429a",
+    "app_run": "20261214T051701Z-e66d28671e",
+    "boot_sha256": "592c2ed8da854de7f32bea890385863a23032cbd716b7848cf1301698e5a0e7b",
+    "qspi_run": "20261214T051928Z-417926fe3d",
+    "qspi_programmed": true,
+    "qspi_verify": false,
+    "power_cycle": "unverified",
+    "save_protection_on_board": "unverified",
+    "wns_ns": 0.515,
+    "whs_ns": 0.225,
+    "release_notes": {
+      "python_tests": 73,
+      "host_c_groups": 12
+    },
+    "bios_masks": 256
+  },
+  "audio_release": {
     "version": "1.1.1",
     "date": "2026-12-14",
     "hardware_run": "20261213T234228Z-5901661cab",

@@ -1,5 +1,7 @@
 # 性能测量与优化
 
+[English](../en/performance.md) · **简体中文** · [首页](../../README.zh-CN.md)
+
 ## 测量对象与周期
 
 捕获帧率来自 PL 发布的帧序号，提交帧率来自 PS 成功提交次数。EmbeddedVideoIP 的 FRAME_COUNT 统计接受的 SOF。1080p30 下前两项仍约为 59 fps，第三项约为 30 fps。
@@ -30,7 +32,7 @@ ABI 2.1 的 PERF_SNAPSHOT 位为 5。旧 STATUS1 仍保留低 14 位欠拍值，
 
 由 PS 通过 PsGbaRegs_Perf 独占发起请求。请求序号最高位表示开始新的观测区间，快照采样后只重置峰值和连续长度。累计计数继续运行。调用者等待两个应答字段都匹配后再读取结果。视频复制仍使用独立的帧邮箱。
 
-寄存器定义以[PS–PL 契约](../config/ps-pl-contract.json)为准。
+寄存器定义以[PS–PL 契约](../../config/ps-pl-contract.json)为准。
 
 ## 窗口有效性与时间基准
 
@@ -60,4 +62,4 @@ BLIT_WINDOW 的 unsafe、timeout、bank、rom、writer、descriptor、submit 分
 
 ## 独立复核
 
-使用 `python3 scripts/board/check_perf_evidence.py --count 1 metrics.json` 复核单个 60 Hz 模式窗口，30 Hz 时增加 `--hz 30`。多步记录按实际窗口数指定 count。该工具读取原始 UART 或 FPGAFlow 指标文件。[脱敏汇总](evidence/verification-summary.json)另按 series、game、mode 和 window 标识窗口，window 为 0 表示 ROM 冷启动检查。
+使用 `python3 scripts/board/check_perf_evidence.py --count 1 metrics.json` 复核单个 60 Hz 模式窗口，30 Hz 时增加 `--hz 30`。多步记录按实际窗口数指定 count。该工具读取原始 UART 或 FPGAFlow 指标文件。[脱敏汇总](../evidence/verification-summary.json)另按 series、game、mode 和 window 标识窗口，window 为 0 表示 ROM 冷启动检查。

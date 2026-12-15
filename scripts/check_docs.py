@@ -1,0 +1,97 @@
+"""Validate bilingual project documentation without network access."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+DOCS = ROOT / 'docs'
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def read(path):
+    return path.read_text(encoding='utf-8')
+
+
+def links(path, other):
+    targets = set()
+    for href in re.findall(r'\]\(([^)]+)\)', read(path)):
+        if href.startswith(('https:', 'http:')):
+            continue
+        name, _, anchor = href.partition('#')
+        dest = (path.parent / name).resolve() if name else path
+        require(dest.is_relative_to(ROOT) and dest.exists(), f'{path}: broken {href}')
+        if anchor:
+            headings = re.findall(r'^#+ (.+)$', read(dest), re.M)
+            slugs = {re.sub(r'[^\w -]', '', h.lower()).replace(' ', '-') for h in headings}
+            require(anchor in slugs, f'{path}: missing #{anchor}')
+        targets.add(dest)
+    require(other in targets, f'{path}: missing language switch')
+
+
+def check():
+    evidence = json.loads(read(DOCS / 'evidence/verification-summary.json'))
+    version = 'v' + evidence['release']['version']
+    pairs = [(ROOT / name, ROOT / name.replace('.md', '.zh-CN.md'))
+             for name in ('README.md', 'CHANGELOG.md', 'LICENSES/README.md')]
+    names = {p.name for lang in ('en', 'zh-CN') for p in (DOCS / lang).glob('*.md')}
+    require(len(names) >= 7, 'Missing topic')
+    pairs.extend((DOCS / 'en' / n, DOCS / 'zh-CN' / n) for n in sorted(names))
+    base = os.getenv('BASE', '')
+    changed = set()
+    if re.fullmatch('[0-9a-f]{40}', base) and int(base, 16):
+        changed = set(subprocess.check_output(
+            ['git', 'diff', '--name-only', base, 'HEAD'], cwd=ROOT, text=True).splitlines())
+    for a, b in pairs:
+        require(a.is_file() and b.is_file(), f'Missing translation: {a} or {b}')
+        links(a, b)
+        links(b, a)
+        for pattern in (r'```(?:sh|toml)\n[\s\S]*?```', r'0x[0-9A-Fa-f]+',
+                        r'https://github.com/[^ )]+/releases/[^ )]+', r'\b[a-f0-9]{64}\b'):
+            require(sorted(re.findall(pattern, read(a))) == sorted(re.findall(pattern, read(b))),
+                    f'{a}: translations differ for {pattern}')
+        if (a.relative_to(ROOT).as_posix() in changed) != (b.relative_to(ROOT).as_posix() in changed):
+            print(f'::warning::Review translation pair {a.name} and {b.name}')
+    for path in pairs[1]:
+        require(read(path).split('## ')[1].startswith(version), f'{path}: stale changelog')
+    records = [(DOCS / lang / 'verification.md') for lang in ('en', 'zh-CN')]
+    run_ids = [dict(re.findall(r'^\| (\d+p\d+) \| .*?\| (\d+T\d+Z-\w+) \|$', read(doc), re.M))
+               for doc in records]
+    require(run_ids[0] == run_ids[1] and len(run_ids[0]) == 4, 'Check mode run IDs')
+    for path in pairs[0]:
+        require('/releases/tag/' + version + ')' in read(path), f'{path}: stale release')
+        rows = re.findall(r'^\| (\d+p\d+) \| (.+)$', read(path), re.M)
+        require(len(rows) == 4 and len(dict(rows)) == 4, f'{path}: missing mode')
+        for mode, cells in rows:
+            w, = (x for x in evidence['windows'] if x['series'] == run_ids[0][mode]
+                  and x['mode'] == mode and x['window'] == 1)
+            m, t = w['cycles_missing_delta'], w['target_cycles_delta']
+            rates = [format(w[k], '.2f') for k in (
+                'capture_seq_fps', 'ps_frame_submit_fps', 'evip_input_sof_fps')]
+            for doc in records:
+                require(f'| {mode} | {cells} ' in read(doc), f'{doc}: table mismatch')
+            require(cells == ' | '.join(rates + [f'{m} / {t}', str(m * 1000000 // t)]) + ' |',
+                    f'{path}: incorrect measurement for {mode}')
+    for name in ('gba-overview', 'frame-handoff'):
+        source = DOCS / 'architecture' / (name + '.drawio')
+        cells = ET.parse(source).findall('.//mxCell')
+        ids = {c.get('id') for c in cells}
+        require(len(ids) == len(cells), f'{name}: duplicate ID')
+        for c in cells:
+            for key in ('source', 'target', 'parent'):
+                if key in c.attrib:
+                    require(c.get(key) in ids, f'{name}: dangling {key}')
+        svg = ET.parse(source.with_suffix('.svg'))
+        require(svg.findall('.//{*}text') and not svg.findall('.//{*}image') and
+                not svg.findall('.//{*}foreignObject'), f'{name}: use native vector text')
+    print(f'Checked {len(pairs)} pairs, 4 measurements and 2 figures')
+
+
+if __name__ == '__main__':
+    check()

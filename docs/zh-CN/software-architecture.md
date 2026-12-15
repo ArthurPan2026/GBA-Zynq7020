@@ -1,5 +1,7 @@
 # PS 软件架构与开发规范
 
+[English](../en/software-architecture.md) · **简体中文** · [首页](../../README.zh-CN.md)
+
 应用位于 `src/ps/app/src/`。从 main.c 和 App 的运行服务开始阅读。FreeRTOS 管理应用任务，业务模块通过上下文访问设备和共享状态。
 
 ## 模块与所有权

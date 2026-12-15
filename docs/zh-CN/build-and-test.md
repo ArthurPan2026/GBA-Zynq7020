@@ -1,8 +1,10 @@
 # 构建和部署
 
+[English](../en/build-and-test.md) · **简体中文** · [首页](../../README.zh-CN.md)
+
 ## 重建内置 BIOS
 
-[汇编源](../firmware/open-bios/upstream/)取自 [Cult-of-GBA/BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57)，保留 MIT 许可。仅修改了 `bios_calls/register_ram_reset.s`。从仓库根目录使用 Python 3、GNU Arm binutils（Ubuntu 包 `binutils-arm-none-eabi`）执行以下命令。重建本身无需联网、商业 ROM 或原机 BIOS。
+[汇编源](../../firmware/open-bios/upstream/)取自 [Cult-of-GBA/BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57)，保留 MIT 许可。仅修改了 `bios_calls/register_ram_reset.s`。从仓库根目录使用 Python 3、GNU Arm binutils（Ubuntu 包 `binutils-arm-none-eabi`）执行以下命令。重建本身无需联网、商业 ROM 或原机 BIOS。
 
 ```sh
 python firmware/open-bios/build.py --check --binary bios-test.bin

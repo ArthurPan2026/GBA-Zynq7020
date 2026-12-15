@@ -1,70 +1,72 @@
 # GBA-Zynq7020
 
-GBA-Zynq7020 在 Digilent Zybo Z7-20 上运行 Game Boy Advance 游戏。FPGA 逻辑执行 GBA 核心并输出音视频，ARM 处理器运行 FreeRTOS，负责中文菜单、USB 手柄、SD 卡和存档管理。
+**English** · [简体中文](README.zh-CN.md)
 
-## 版本状态
+An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The on-device interface is in Simplified Chinese.
 
-[下载 v1.1.1 启动镜像及完整工程产物](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.1)。本版改善 J5 耳机播放和 HDMI 音频，已在 Zybo Z7-20 上完成 QSPI 写入。本次未做 Flash 读回校验或断电冷启动验证。
+[Download v1.1.2](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.2) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
 
-## 主要功能
+## Hardware and features
 
-- 内置 MIT 许可的 Cult-of-GBA Open BIOS，支持 SD 卡加载游戏和管理存档。
-- 中文 LVGL 菜单提供游戏列表、卡带详情和系统设置，支持 USB 手柄和板载按键。
-- 支持 480p60、720p60、1080p30 和 1080p60，提供 EDID 协商、模式预览和 DVI 恢复。
-- HDMI 和板载 SSM2603 共用 48 kHz、24 位双声道 PCM，支持直流阻断、抗混叠滤波、耳机静音渐变和 UART 诊断。
+| Subsystem | Implementation |
+|---|---|
+| Game hardware | GBA core, embedded Cult-of-GBA BIOS with local fixes, Turbo off |
+| Display | 240 × 160 source, nearest-neighbor scaling, HDMI and DVI fallback |
+| Modes | 480p60, 720p60, 1080p30 and experimental 1080p60 |
+| Audio | Stereo PCM at 48 kHz, 24 bits per channel over HDMI and I²S to SSM2603 (J5) |
+| Controls | Board buttons, Xbox 360-style reports and selected Switch HID reports |
+| Storage | SD card, FAT32 checks, cartridge saves and backup before first overwrite |
+| Development | Vivado/Vitis 2025.2.1, Python 3.15, FPGAFlow 1.2.0 |
 
-## 系统架构
+## System architecture
 
-![GBA 系统架构](docs/architecture/gba-overview.svg)
+![Game pixels pass from capture RAM through the PS to DDR and VDMA. The I²S and HDMI outputs share PCM.](docs/architecture/gba-overview.svg)
 
-PS 将游戏装入 DDR。PL 捕获 240×160 帧，PS 检查帧银行并转换像素。VDMA 送出选定帧，画布模块完成缩放，EmbeddedVideoIP 负责显示输出。
+*Fig. 1. The PS converts captured frames and writes display buffers. Audio stays in the PL. Arrows show payload flow only.* [Design notes](docs/en/architecture.md)
 
-## 快速开始
+## Measured performance
 
-安装 Vivado/Vitis 2025.2.1、Python 3.15 和 [FPGAFlow v1.2.0](https://github.com/ArthurPan2026/FPGAFlow)。按[开始使用](docs/getting-started.md)配置工具和板卡，在仓库根目录运行以下命令。
+**Table I. MechPlatoon opening, Zybo Z7-20, v1.1.0 performance build.** Each row is a separate 10 s window. Input counts start-of-frame events accepted by EmbeddedVideoIP.
+
+| Mode | Capture (fps) | PS submit (fps) | Input (fps) | Missed / target cycles | Ratio (ppm) |
+|---|---:|---:|---:|---:|---:|
+| 480p60 | 59.30 | 59.20 | 59.80 | 57467 / 166585516 | 344 |
+| 720p60 | 59.30 | 59.30 | 59.90 | 57519 / 166585751 | 345 |
+| 1080p30 | 59.30 | 59.10 | 30.00 | 57631 / 166670656 | 345 |
+| 1080p60 | 59.20 | 59.30 | 59.90 | 57583 / 166582354 | 345 |
+
+In a separate comparison, the missed-cycle ratio dropped from 1130 to 345 ppm. All six games tested had zero missed cycles during the first 3 s. [Methods](docs/en/performance.md) · [Run IDs and scope](docs/en/verification.md)
+
+## Quick start
+
+Back up your saves. Download `BOOT.BIN` and `SHA256SUMS` from the [release](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.2). Put the image at the root of a FAT32 SD card and your legally obtained games in `games/`. With power off, select SD boot. Connect HDMI and power on. [Setup and troubleshooting](docs/en/getting-started.md)
+
+## Build from source
+
+After [installing the tools](docs/en/getting-started.md), run from the repository root.
 
 ```sh
+fpga-flow --project fpga-project.toml inventory
 fpga-flow --project fpga-project.toml plan --target zybo_z7_20
 fpga-flow --project fpga-project.toml build --stage app --with-deps
 ```
 
-## 工程与依赖
+## Verification and limitations
 
-| 位置 | 内容 |
+v1.1.2 fixes BIOS reset behavior, held inputs and save handling. Post-route WNS/WHS were +0.515/+0.225 ns. **1080p60 retains a serializer pulse-width violation.** QSPI programming succeeded. Readback, power-cycle boot and in-game save protection on this build remain unverified. The table above predates this build.
+
+## Repository and guides
+
+| Area | Entry point |
 |---|---|
-| `vivado/gba-zynq7020.xpr` | Vivado 工程入口与 Block Design 引用 |
-| `src/rtl/` | GBA 核心（含 Cult-of-GBA BIOS）、视频缩放路由与系统 RTL |
-| `src/ps/app/src/` | FreeRTOS 应用、LVGL 9.6 UI、USB、FatFs 存储与音视频管理 |
-| `ip-repo/embedded-video-ip/` | 从 canonical release 导入的 EmbeddedVideoIP 硬件 IP |
-| `ip-repo/embedded-audio-ip/` | [EmbeddedAudioIP 0.2.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v0.2.0) 硬件 IP，配套驱动在 `src/ps/app/src/Audio/Lib/` |
-| `tests/` | 主机测试、RTL 仿真、GBA 核心与系统 RTL 形式化验证（SymbiYosys） |
-| `fpga-project.toml`、`fpga-workspace.toml` | 阶段、验证套件、依赖与跨项目工作流定义 |
+| Hardware | `vivado/gba-zynq7020.xpr`, `src/rtl/` · [Architecture](docs/en/architecture.md) |
+| FreeRTOS application | `src/ps/app/src/` · [Software](docs/en/software-architecture.md) · [USB input](docs/en/input.md) |
+| Integration | `ip-repo/`, `fpga-project.toml`, `fpga-workspace.toml` · [Build and test](docs/en/build-and-test.md) |
+| Regression | `tests/` · [Performance](docs/en/performance.md) · [Verification](docs/en/verification.md) |
+| Releases | [Changelog](CHANGELOG.md) |
 
-EmbeddedVideoIP 当前锁定 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`），发布包与目录树哈希保存在 `ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json`。
+## Credits and licensing
 
-## 验证范围
+The project uses the [Cult-of-GBA BIOS](https://github.com/Cult-of-GBA/BIOS), [EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP) 1.1.2, [EmbeddedAudioIP](https://github.com/ArthurPan2026/EmbeddedAudioIP) 0.2.0 and [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow). See [license coverage](LICENSES/README.md) for the GBA core, project RTL, PS code, documentation and third-party components.
 
-v1.1.1 在 MechPlatoon 开场及战斗场景完成 J5 实听，原先的左声道反复爆音未再出现。升级时请使用同一版本的 bitstream、XSA 和 ELF。
-
-此前版本已完成 Zybo Z7-20 的 JTAG 板级验证，覆盖游戏加载、输入、返回菜单、四档 HDMI 输出及性能测量。1080p60 使用实验性串行化配置，已知时序限制、测试场景及测量数据见[验证说明](docs/verification.md)。
-
-## 文档导航
-
-| 任务 | 文档 |
-|---|---|
-| 配置开发环境、首次下载 | [开始使用](docs/getting-started.md) |
-| 理解 PL、PS 和显示链路 | [系统架构](docs/architecture.md) · [PS 软件架构](docs/software-architecture.md) |
-| 接入或调试手柄 | [输入与 USB Host](docs/input.md) |
-| 更新依赖、编译、仿真及部署 | [构建与测试](docs/build-and-test.md) |
-| 测量帧率和欠拍、核对结果 | [性能测量](docs/performance.md) · [验证说明](docs/verification.md) |
-| 查询版本变化 | [更新日志](CHANGELOG.md) |
-
-## 许可与免责声明
-
-自有 RTL 使用 CERN-OHL-W-2.0，自有 PS 应用使用 Apache-2.0，文档使用 CC-BY-4.0。GBA 核心、开源 BIOS、字体与第三方组件的许可归属见[许可范围](LICENSES/README.md)。
-
-### 免责声明 / Legal Notice
-
-1. **非官方项目与商标声明**：本项目为个人开源 FPGA 学习与技术研究项目，与 Nintendo Co., Ltd. 无任何隶属、授权或赞助关系。Game Boy Advance / GBA 为 Nintendo Co., Ltd. 的注册商标。
-2. **无版权 ROM 与专有 BIOS**：本仓库及发布固件不包含任何商业游戏 ROM 或官方专有 BIOS（仅内置 MIT 协议开源 Cult-of-GBA BIOS）。使用者须自行确保所用 ROM 镜像来源合法。
-3. **非商业与现状条款（AS-IS）**：本项目仅供学习与技术交流使用，所有软硬件设计均按“现状（AS-IS）”提供，不作任何明示或默示担保，使用风险与责任由使用者自行承担。
+This independent educational project is unaffiliated with Nintendo. Game Boy Advance and GBA are Nintendo trademarks. No commercial game ROM or proprietary Nintendo BIOS is included. Use only lawful copies. Hardware and software are provided as is, without warranty.

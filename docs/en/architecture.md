@@ -1,0 +1,53 @@
+# System architecture
+
+**English** · [简体中文](../zh-CN/architecture.md) · [Home](../../README.md)
+
+## PS, PL and memory
+
+![The PL captures pixels, the PS writes DDR, and VDMA feeds the scaler. PCM flows to both audio outputs.](../architecture/gba-overview.svg)
+
+*Fig. 1. Main payload paths on Zynq-7020. Capture BRAM belongs to the PL. Both DDR regions reside in external memory. Arrows omit control and acknowledgements.* [Draw.io source](../architecture/gba-overview.drawio)
+
+The processing system (PS) runs FreeRTOS, manages SD, saves, USB and the Chinese LVGL interface, and loads games into DDR. The GBA core in programmable logic (PL) reads ROM through the SDRAM channel. The PS reads completed 240 × 160 RGB565 frames from capture BRAM over AXI, converts them to XRGB8888 and submits safe DDR buffers. VDMA MM2S streams the selected menu or game frame to `gba_axis_nn_canvas` and `gba_axis_video_mode_route`. The PL scales by nearest neighbor and fills the border before EmbeddedVideoIP outputs HDMI.
+
+## Audio
+
+The adapter integrates held 16-bit samples at 192 kHz. A 191-tap FIR decimates to 48 kHz. DC blocking precedes 24-bit saturation. Left occupies TDATA[23:0] and right TDATA[47:24]. EmbeddedAudioIP consumes stereo pairs, sends I²S in 32-bit slots and mirrors consumed samples to EmbeddedVideoIP. HDMI backpressure affects the monitor queue only. Full-queue drops are counted. The PS can mute each output independently.
+
+The AXI4-Lite base is `0x43020000`. Run `audio status` for rate, route, source overflow and the independent `[AUDIO_IP]` snapshot. Compare `_lo` fields as unsigned low-word deltas of 64-bit counters within an epoch. Keep PCM running during codec reconfiguration. Only `audio fmt 48000 24` is supported with matching bitstream and ELF.
+
+`gba_pcm_audio_axis.CLEAN=1` enables `ea_held_pcm` with about 2.35 dB of headroom and 128 frames of onset buffering. Isolated sounds shorter than 100 valid samples after silence may be suppressed. Resynthesize with 0 for the original left-aligned pass-through path. The 24-bit format retains filter precision. Source resolution depends on the game and core.
+
+J5 mute transitions ramp over 512 frames. Use `audio swap on` to exchange the SSM2603 DAC channels. Use `audio swap off` or reinitialize the codec to restore them. HDMI is unaffected. If a problem moves with the swap, check the source and digital path. Otherwise try another headset and check J5, the analog path and load. HDMI capture cannot establish headphone distortion.
+
+## First-frame handoff
+
+![A pending request is retried until VDMA scans the target. A stale generation cannot enter GAME.](../architecture/frame-handoff.svg)
+
+*Fig. 2. The video task confirms the scanned buffer. The UI accepts that confirmation only for the active ROM generation.* [Draw.io source](../architecture/frame-handoff.drawio)
+
+The VDMA ownership lock serializes menu refresh, game submission and scanout checks. LVGL retains the refresh timer object with its automatic callback disabled. Scheduled and manual drawing share an entry point. Keep the last loading frame while the video task copies a stable game frame. Keep requesting the first frame until the channel runs and its current index matches the target. Record the generation, continue frame updates and let the UI enter GAME.
+
+## Save protection
+
+Before recovery or writes, the storage task walks FAT32 directories and chains read-only. Shared clusters, loops, length mismatches, invalid links or inconsistent copies of accessed FAT sectors block access. On `[FATFS] unsafe FAT32`, stop and recover the card on a computer. The check supports 512-byte sectors, up to 8,388,608 FAT entries and 4096 directories. Other file systems keep their previous mount behavior.
+
+Give ROMs distinct base names even across directories. For a single FLASH1M signature, prefer a 128 KiB `.fla`. If absent, import an equal-sized `.sav`. Only confirmed absence permits a new game. EEPROM starts at offset 0x20000 in the expanded FLASH window. Restore one medium at a time.
+
+Before the first overwrite, reread the loaded file and compare length and checksum. Save the original in `0:/saves/previous/` and retain it during subsequent writes in this session. Protection or write failure keeps the dirty flag set. Keep independent backups against power loss or media failure.
+
+## BIOS and reset
+
+The PL initializes from [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem). [Rebuild](build-and-test.md#embedded-bios) and [test](verification.md) without Vivado. After optional LCD reset, `RegisterRamReset` (SWI 01h) writes `DISPCNT=0x0080` even for a zero mask. Forced blank covers graphics memory clearing until the game enables display. Checking for an empty mask before shifting preserves the last selected region's carry bit. Both `0xFE` and `0xFF` clear OAM and preserve the last 512 bytes of IWRAM.
+
+## Mode recovery
+
+`video_modes.def` lists 480p60, 720p60, 1080p30 and 1080p60. Preview has a confirmation countdown. Failure restores the last confirmed mode, then tries 480p60. DVI recovery persists until manual selection. A brief blackout is possible. EmbeddedVideoIP uses MMCM, BUFIO, BUFR and OSERDESE2 for TMDS. GBA owns board design, pins and integration Tcl.
+
+## Build and observation
+
+Open `vivado/gba-zynq7020.xpr`. FPGAFlow builds hardware, platform, app and boot, reusing hash-matched inputs. Use sibling repositories and `fpga-workspace.toml` for IP updates. Runs live in `build/fpga-flow/runs/`. EmbeddedVideoIP is pinned to 1.1.2, coreRevision 5, `panfpga.org:video:embedded_video_ip:2.0`. CPU Turbo defaults off.
+
+For EWRAM writes, `gba_memorymux` aligns data and `ddram_mux` places the four byte enables in the appropriate half of the 64-bit bus. Direct and queued requests retain the mask. Other targets retain read-modify-write. ROM, working RAM and saves use distinct access semantics.
+
+The [PS–PL contract](../../config/ps-pl-contract.json) generates C and RTL definitions. Separate mailboxes use sequence numbers and toggles for frame and performance snapshots. See [performance](performance.md) and [software architecture](software-architecture.md).
