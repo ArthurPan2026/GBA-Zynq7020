@@ -18,9 +18,9 @@ PL 从 [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem) 初始化 BIOS �
 
 ## PS、PL 与存储
 
-![系统总览](../architecture/gba-overview.svg)
+![系统总览](../architecture/gba-overview.zh-CN.svg)
 
-[图源](../architecture/gba-overview.drawio)
+[图源](../architecture/gba-overview.zh-CN.drawio)
 
 图 1　箭头仅表示数据流向。Zynq-7000 PS 运行 FreeRTOS 应用，PL 运行 GBA 核心、帧采集、PCM 和显示接口。PS 将 SD ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布与 VDMA 帧缓冲。PL Capture BRAM 保存 240×160 RGB565 游戏帧快照。
 
@@ -40,9 +40,9 @@ PS/PL 契约由 `config/ps-pl-contract.json` 描述，生成 C 与 RTL 定义。
 
 ## 帧缓冲交接
 
-![菜单到游戏交接](../architecture/frame-handoff.svg)
+![菜单到游戏交接](../architecture/frame-handoff.zh-CN.svg)
 
-[图源](../architecture/frame-handoff.drawio)
+[图源](../architecture/frame-handoff.zh-CN.drawio)
 
 图 2　VDMA 所有权锁串行化菜单与游戏提交。首帧扫描确认按 ROM generation 保存，UI 据此进入 GAME。
 

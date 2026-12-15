@@ -35,6 +35,29 @@ def links(path, other):
     require(other in targets, f'{path}: missing language switch')
 
 
+def check_figure(name):
+    source = DOCS / 'architecture' / (name + '.drawio')
+    cells = ET.parse(source).findall('.//mxCell')
+    ids = {c.get('id') for c in cells}
+    require(len(ids) == len(cells), f'{name}: duplicate ID')
+    svg = ET.parse(source.with_suffix('.svg'))
+    labels = [' '.join(t.itertext()).strip() for t in svg.findall('.//{*}text')]
+    require(labels and not svg.findall('.//{*}image') and not svg.findall('.//{*}foreignObject'),
+            f'{name}: use native vector text')
+    require(bool(re.search(r'[\u4e00-\u9fff]', ''.join(labels))) == name.endswith('.zh-CN'),
+            f'{name}: wrong figure language')
+    layout = {}
+    for c in cells:
+        for key in ('source', 'target', 'parent'):
+            if key in c.attrib:
+                require(c.get(key) in ids, f'{name}: dangling {key}')
+        for line in c.get('value', '').splitlines():
+            require(line.strip() in labels, f'{name}: missing SVG label {line}')
+        layout[c.get('id')] = (c.get('source'), c.get('target'), c.get('parent'),
+                               [dict(g.attrib) for g in c.iter() if g is not c])
+    return layout
+
+
 def check():
     evidence = json.loads(read(DOCS / 'evidence/verification-summary.json'))
     version = 'v' + evidence['release']['version']
@@ -79,18 +102,15 @@ def check():
             require(cells == ' | '.join(rates + [f'{m} / {t}', str(m * 1000000 // t)]) + ' |',
                     f'{path}: incorrect measurement for {mode}')
     for name in ('gba-overview', 'frame-handoff'):
-        source = DOCS / 'architecture' / (name + '.drawio')
-        cells = ET.parse(source).findall('.//mxCell')
-        ids = {c.get('id') for c in cells}
-        require(len(ids) == len(cells), f'{name}: duplicate ID')
-        for c in cells:
-            for key in ('source', 'target', 'parent'):
-                if key in c.attrib:
-                    require(c.get(key) in ids, f'{name}: dangling {key}')
-        svg = ET.parse(source.with_suffix('.svg'))
-        require(svg.findall('.//{*}text') and not svg.findall('.//{*}image') and
-                not svg.findall('.//{*}foreignObject'), f'{name}: use native vector text')
-    print(f'Checked {len(pairs)} pairs, 4 measurements and 2 figures')
+        require(check_figure(name) == check_figure(name + '.zh-CN'), f'{name}: layouts differ')
+        for index, (lang, suffix) in enumerate((('en', ''), ('zh-CN', '.zh-CN'))):
+            page = read(DOCS / lang / 'architecture.md')
+            stem = f'architecture/{name}{suffix}'
+            for ext in ('svg', 'drawio'):
+                require(f'](../{stem}.{ext})' in page, f'{lang}: missing {stem}.{ext}')
+            if name == 'gba-overview':
+                require(f'](docs/{stem}.svg)' in read(pairs[0][index]), f'{lang}: wrong README figure')
+    print(f'Checked {len(pairs)} pairs, 4 measurements and 2 figure pairs')
 
 
 if __name__ == '__main__':

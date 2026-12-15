@@ -20,7 +20,7 @@
 
 ## 系统架构
 
-![游戏像素从采集 RAM 经 PS 进入 DDR 和 VDMA，I²S 与 HDMI 共用 PCM。](docs/architecture/gba-overview.svg)
+![游戏像素从采集 RAM 经 PS 进入 DDR 和 VDMA，I²S 与 HDMI 共用 PCM。](docs/architecture/gba-overview.zh-CN.svg)
 
 *图 1　PS 转换采集帧并写入显示缓冲，音频处理在 PL 内完成。箭头只表示数据流向。* [架构说明](docs/zh-CN/architecture.md)
 
