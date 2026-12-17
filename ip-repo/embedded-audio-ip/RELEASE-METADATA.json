@@ -1,8 +1,8 @@
 {
-  "version": "0.2.0",
-  "vlnv": "panfpga.org:audio:embedded_audio_ip:1.0",
+  "version": "0.3.0",
+  "vlnv": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
   "core_revision": 1,
   "vivado_version": "2025.2.1",
-  "source_commit": "tree-sha256:46a800307346c456e09e0a7cfd05d8519757cb976ca39d0f94be30a716be8e18",
-  "canonical_source_sha256": "46a800307346c456e09e0a7cfd05d8519757cb976ca39d0f94be30a716be8e18"
+  "source_commit": "tree-sha256:2d43cb4117054dd7e9427cf67bdd3cfb817d69a530c4ab5b023d1c80e5d16c43",
+  "canonical_source_sha256": "2d43cb4117054dd7e9427cf67bdd3cfb817d69a530c4ab5b023d1c80e5d16c43"
 }

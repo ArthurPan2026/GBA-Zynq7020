@@ -1,0 +1,12 @@
+{
+  "header_sha256": "8fb0a30b12d43c1b69752b44e9faa42e630c32f97cdf093ce9d58ee39b8a389f",
+  "installed_trees": {
+    "ip-repo/led-controller": "ed060eebcd86595a3016e55411a00a47b7c72ba4966b28fdd70be8a66bcf44f4"
+  },
+  "ip_archive": {
+    "filename": "LedController-1.0.0-vivado.zip",
+    "sha256": "89ff0d5e441903e630a5f685697eeba6f3dbd2d55516ee24de36c659277f6541"
+  },
+  "version": "1.0.0",
+  "vlnv": "local.control:peripheral:LedController:1.0"
+}

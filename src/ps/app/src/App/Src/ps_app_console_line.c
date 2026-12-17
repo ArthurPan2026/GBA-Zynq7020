@@ -2,6 +2,21 @@
 
 #include <string.h>
 
+char *PsConsole_Request(char *line, unsigned *id) {
+    unsigned value = 0;
+    if (!id) return NULL;
+    *id = 0;
+    if (!line || *line++ != '@' || *line < '1' || *line > '9') return NULL;
+    while (*line >= '0' && *line <= '9') {
+        unsigned digit = (unsigned)(*line++ - '0');
+        if (value > (2147483647U - digit) / 10U) return NULL;
+        value = value * 10U + digit;
+    }
+    if (*line++ != ' ' || !*line || *line == ' ' || *line == '@') return NULL;
+    *id = value;
+    return line;
+}
+
 static size_t PsAppConsoleLineInput_Utf8SequenceLength(uint8_t lead_byte) {
     if (lead_byte < 0x80U) {
         return 1U;

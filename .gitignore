@@ -78,6 +78,7 @@ temp_*.tcl
 
 # Maintainer-only FPGAFlow host and board settings
 fpga-flow.local.toml
+.fpga-flow-ip/
 
 # Local diagnostics and interrupted package import staging
 .vivado-ai/

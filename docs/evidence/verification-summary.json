@@ -1,5 +1,26 @@
 {
   "release": {
+    "version": "1.1.3",
+    "date": "2026-12-17",
+    "hardware_run": "20261217T075207Z-da83d36553",
+    "platform_run": "20261217T080547Z-9840cd8c33",
+    "app_run": "game-controls",
+    "app_sha256": "7edaaa91960afd0fb93b9139c91ed9285f6977d15271058250728829def827b8",
+    "boot_sha256": "3fa3554393f0d5e1e790fb3d7b7c1e45ae7cb2cae6e3bfba4db04e8e856c5a66",
+    "qspi_run": "game-controls/qspi",
+    "qspi_programmed": true,
+    "qspi_verify": false,
+    "power_cycle": "unverified",
+    "wns_ns": 0.524,
+    "whs_ns": 0.240,
+    "serializer_min_period_slack_ns_1080p60": -0.320,
+    "release_notes": {
+      "python_tests": 81,
+      "host_c_groups": 13,
+      "iverilog_benches": 2
+    }
+  },
+  "save_protection_release": {
     "version": "1.1.2",
     "date": "2026-12-14",
     "hardware_run": "20261214T041717Z-18192d429a",

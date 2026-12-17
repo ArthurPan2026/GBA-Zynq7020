@@ -24,7 +24,7 @@ PL 从 [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem) 初始化 BIOS �
 
 图 1　箭头仅表示数据流向。Zynq-7000 PS 运行 FreeRTOS 应用，PL 运行 GBA 核心、帧采集、PCM 和显示接口。PS 将 SD ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布与 VDMA 帧缓冲。PL Capture BRAM 保存 240×160 RGB565 游戏帧快照。
 
-PS 应用管理 SD ROM、存档、USB 手柄和中文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 1.1.2 输出 HDMI 视频流。
+PS 应用管理 SD ROM、存档、USB 手柄和中英文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 2.1.0 输出 HDMI 视频流。
 
 ## 音频路径
 
@@ -60,10 +60,14 @@ EmbeddedVideoIP 使用 MMCM、BUFIO、BUFR 和 OSERDESE2 输出 TMDS。GBA 保�
 
 Vivado 入口为 `vivado/gba-zynq7020.xpr`。FPGAFlow 使用项目清单构建 hardware、platform、app 和 boot，输入未变时按哈希复用。IP 更新使用相邻 canonical 仓库和 `fpga-workspace.toml`。运行档案保存于 `build/fpga-flow/runs/`。
 
-当前 EmbeddedVideoIP 版本为 `1.1.2 / coreRevision 5`（VLNV `panfpga.org:video:embedded_video_ip:2.0`）。内置 Cult-of-GBA Open BIOS，默认关闭 CPU Turbo。核心按目标周期调度，性能测量采用实际目标事件计数。
+当前 EmbeddedVideoIP 版本为 `2.1.0 / coreRevision 6`（VLNV `ArthurPanFPGA:video:embedded_video_ip:2.1`）。内置 Cult-of-GBA Open BIOS，默认关闭 CPU Turbo。核心按目标周期调度，性能测量采用实际目标事件计数。
 
 ## 外部工作内存与观测
 
 Zynq 的 EWRAM 写路径在 gba_memorymux 中对齐数据，ddram_mux 将四位字节掩码放到目标 64 位总线的相应半部。直接和排队请求均携带掩码。非原生字节选通实例仍支持读改写。游戏代码、工作内存和存档的访问语义分别处理。
 
 性能快照和视频帧快照各自使用独立邮箱。PS 通过[硬件契约](../../config/ps-pl-contract.json)定义的序号与翻转位请求一致数据。参阅[性能测量](performance.md)和[软件架构](software-architecture.md)。
+
+## LedController 1.0.0
+
+LED 控制器的 AXI4-Lite 基地址为 `0x43030000`，使用 100 MHz FCLK1 与该域的同步复位。音频旁路在 PCM 握手时取样，每 20 ms 发布峰值，通过现有请求与应答邮箱送入 PS 调试快照的高 16 位。PS 统一生成十通道亮度字。PS–PL ABI 为 `0x00020002`。

@@ -1,0 +1,7 @@
+[dependencies.EmbeddedAudioIP]
+version = "0.3.0"
+parameters = { CLOCK_SOURCE = 1, RATE = 48000, BITS = 24, SLOT = 32, DEPTH = 16, ENABLE_TX = 1, ENABLE_RX = 1, ENABLE_MONITOR = 1 }
+
+[dependencies.EmbeddedVideoIP]
+version = "2.1.0"
+parameters = { DIRECTION = 0, SUPPORTED_VICS = 15, AUDIO_SAMPLE_RATE_HZ = 48000, ENABLE_HDMI_AUDIO = 1, DVI_ONLY = 0 }

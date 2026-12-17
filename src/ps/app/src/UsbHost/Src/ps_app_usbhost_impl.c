@@ -6,29 +6,14 @@
 #include <string.h>
 
 #include "xil_io.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #include "Input/Inc/ps_app_input.h"
 #include "Input/Inc/ps_app_input_driver.h"
 
 #include "usb_osal.h"
 
-/* Register the exact 8BitDo HID interface from the PS application layer so
- * the vendored CherryUSB driver remains unchanged. */
-extern const struct usbh_class_driver xbox_class_driver;
-static const uint16_t s_ps_app_xbox_hid_id_table[][2] = {
-    { 0x2dc8, 0x6013 },
-    { 0x0000, 0x0000 }
-};
-CLASS_INFO_DEFINE const struct usbh_class_info s_ps_app_xbox_hid_class_info = {
-    .match_flags = USB_CLASS_MATCH_VID_PID | USB_CLASS_MATCH_INTF_CLASS | USB_CLASS_MATCH_INTF_NUM,
-    .bInterfaceClass = USB_DEVICE_CLASS_HID,
-    .bInterfaceSubClass = 0x00,
-    .bInterfaceProtocol = 0x00,
-    .bInterfaceNumber = 0x00,
-    .id_table = s_ps_app_xbox_hid_id_table,
-    .class_driver = &xbox_class_driver
-};
+#include "Gamepad/pad_service.h"
 
 static PsAppUsbHostImplContext *s_ps_app_usbhost_impl_context_ptr = NULL;
 static USB_NOCACHE_RAM_SECTION USB_MEM_ALIGNX u8 s_ps_app_usbhost_int_in_report_buffer[PS_APP_USBHOST_INTIN_BUFFER_SIZE];
@@ -78,6 +63,10 @@ static const char *PsAppUsbHost_BindModeName(u8 bind_mode)
             return "vendor-fallback";
         case PS_APP_USBHOST_BIND_MODE_SWITCH_HID:
             return "switch-hid";
+        case PS_APP_USBHOST_BIND_MODE_HID:
+            return "gamepad-hid";
+        case PS_APP_USBHOST_BIND_MODE_GIP:
+            return "xbox-gip";
         case PS_APP_USBHOST_BIND_MODE_NONE:
         default:
             return "none";
@@ -174,7 +163,7 @@ XStatus PsAppUsbHost_InitImpl(PsAppUsbHostContext *ctx)
     state = ctx->state;
 
     if (state->enabled == 0U) {
-        xil_printf("[USBH] disabled by configuration\r\n");
+        PsLog_Event("usb", PS_LOG_INFO, "[USBH] disabled by configuration\r\n");
         return XST_SUCCESS;
     }
     if (state->initialized != 0U) {
@@ -257,7 +246,7 @@ XStatus PsAppUsbHost_InitImpl(PsAppUsbHostContext *ctx)
                           (uintptr_t)PS_APP_USBHOST_BASE_ADDR,
                           PsAppUsbHost_OnEvent);
     if (ret < 0) {
-        xil_printf("[USBH] usbh_initialize failed: %d\r\n", ret);
+        PsLog_Event("usb", PS_LOG_ERROR, "[USBH] usbh_initialize failed: %d\r\n", ret);
         return XST_FAILURE;
     }
 
@@ -274,10 +263,10 @@ XStatus PsAppUsbHost_InitImpl(PsAppUsbHostContext *ctx)
      */
     impl_ctx->recover_cooldown_ticks = 0U;
     impl_ctx->recover_attempts = 0U;
-    xil_printf("[USBH] init ok: bus=%u base=0x%08x\r\n",
+    PsLog_Event("usb", PS_LOG_INFO, "[USBH] init ok: bus=%u base=0x%08x\r\n",
                (unsigned int)state->bus_id,
                (unsigned int)PS_APP_USBHOST_BASE_ADDR);
-    xil_printf("[USBH] recovery build=%s\r\n", PS_APP_USBH_RECOVERY_BUILD_TAG);
+    PsLog_Event("usb", PS_LOG_DEBUG, "[USBH] recovery build=%s\r\n", PS_APP_USBH_RECOVERY_BUILD_TAG);
     return XST_SUCCESS;
 }
 
@@ -392,7 +381,7 @@ void PsAppUsbHost_ServiceImpl(PsAppUsbHostContext *ctx)
             impl_ctx->recover_attempts = 0U;
         }
         PsAppUsbHost_RequestRootHubScan();
-        xil_printf("[USBH] physical %s stable (debounce=%u)\r\n",
+        PsLog_Event("usb", PS_LOG_INFO, "[USBH] physical %s stable (debounce=%u)\r\n",
                    (raw_ccs != 0U) ? "connect" : "disconnect",
                    (unsigned int)debounce_ticks);
     }
@@ -485,7 +474,7 @@ void PsAppUsbHost_ServiceImpl(PsAppUsbHostContext *ctx)
                     /* 端口复位是第一层恢复手段：先于更重的 VBUS bounce。 */
                     rst_status = PsAppUsbHost_PortResetImpl(impl_ctx->public_context_ptr);
                 }
-                xil_printf("[USBH] recovery decision attempt_prev=%u present=%u active=%u mode=%s\r\n",
+                PsLog_Event("usb", PS_LOG_DEBUG, "[USBH] recovery decision attempt_prev=%u present=%u active=%u mode=%s\r\n",
                            (unsigned int)impl_ctx->recover_attempts,
                            (unsigned int)logical_present,
                            (unsigned int)logical_active,
@@ -497,7 +486,7 @@ void PsAppUsbHost_ServiceImpl(PsAppUsbHostContext *ctx)
                 impl_ctx->recover_cooldown_ticks =
                     PsAppUsbHost_GetRecoverCooldownTicks(impl_ctx->recover_attempts);
                 impl_ctx->enum_observe_ticks = 0U;
-                xil_printf("[USBH] enumerate/bind recovery retry=%u present=%u active=%u status=%d cooldown=%u mode=%s\r\n",
+                PsLog_Event("usb", PS_LOG_WARN, "[USBH] enumerate/bind recovery retry=%u present=%u active=%u status=%d cooldown=%u mode=%s\r\n",
                            (unsigned int)impl_ctx->recover_attempts,
                            (unsigned int)logical_present,
                            (unsigned int)logical_active,
@@ -554,9 +543,9 @@ void PsAppUsbHost_ServiceImpl(PsAppUsbHostContext *ctx)
                     if ((impl_ctx->retry_sideband_log_count < 3U) ||
                         ((impl_ctx->retry_sideband_log_count % 32U) == 0U)) {
                         if (one_shot != 0U) {
-                            xil_printf("[USBH] sideband one-shot fallback after attach timeout\\r\\n");
+                            PsLog_Event("usb", PS_LOG_WARN, "[USBH] sideband one-shot fallback after attach timeout\r\n");
                         } else {
-                            xil_printf("[USBH] sideband retry after attach-timeout(no first input)\\r\\n");
+                            PsLog_Event("usb", PS_LOG_WARN, "[USBH] sideband retry after attach-timeout(no first input)\r\n");
                         }
                     }
                     if (impl_ctx->retry_sideband_log_count < 0xFFFFFFFFU) {
@@ -632,12 +621,12 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
     }
 
     if ((effective_ctx == NULL) || (effective_ctx->state == NULL)) {
-        xil_printf("[USBH] status unavailable\r\n");
+        PsLog_Printf("[USBH] status unavailable\r\n");
         return;
     }
 
     state = effective_ctx->state;
-    xil_printf("[USBH] en=%u init=%u irq=%u dev=%u xbox=%u bus=%u speed=%u\r\n",
+    PsLog_Printf("[USBH] en=%u init=%u irq=%u dev=%u xbox=%u bus=%u speed=%u\r\n",
                (unsigned int)state->enabled,
                (unsigned int)state->initialized,
                (unsigned int)state->irq_connected,
@@ -645,7 +634,7 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
                (unsigned int)state->xbox_interface_active,
                (unsigned int)state->bus_id,
                (unsigned int)state->port_speed);
-    xil_printf("[USBH] vid=0x%04x pid=0x%04x intf=%u cls=%02x/%02x/%02x ep_in=0x%02x ep_out=0x%02x\r\n",
+    PsLog_Printf("[USBH] vid=0x%04x pid=0x%04x intf=%u cls=%02x/%02x/%02x ep_in=0x%02x ep_out=0x%02x\r\n",
                (unsigned int)state->vendor_id,
                (unsigned int)state->product_id,
                (unsigned int)state->interface_number,
@@ -654,7 +643,7 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
                (unsigned int)state->interface_protocol,
                (unsigned int)state->ep_in_addr,
                (unsigned int)state->ep_out_addr);
-    xil_printf("[USBH] irq_cnt=%u events=%u attach=%u detach=%u in_ok=%u in_err=%u out_ok=%u out_err=%u\r\n",
+    PsLog_Printf("[USBH] irq_cnt=%u events=%u attach=%u detach=%u in_ok=%u in_err=%u out_ok=%u out_err=%u\r\n",
                (unsigned int)state->irq_count,
                (unsigned int)state->event_count,
                (unsigned int)state->attach_count,
@@ -663,13 +652,16 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
                (unsigned int)state->in_report_error_count,
                (unsigned int)state->out_report_count,
                (unsigned int)state->out_report_error_count);
-    xil_printf("[USBH] intin pending=%u streak=%u last_error=%d recovery=%u quarantined=%u\r\n",
+    if (impl_ctx) PsLog_Printf("[USBH] input_queue high=%u depth=%u deferred=%u pauses=%u\r\n",
+        (unsigned)impl_ctx->high_water,PS_APP_INPUT_EVENT_QUEUE_DEPTH,
+        (unsigned)impl_ctx->poll_deferred,(unsigned)impl_ctx->deferrals);
+    PsLog_Printf("[USBH] intin pending=%u streak=%u last_error=%d recovery=%u quarantined=%u\r\n",
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->intin_retry_pending : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->intin_error_streak : 0U),
                (int)((impl_ctx != NULL) ? impl_ctx->intin_last_error : 0),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->intin_recovery_attempts : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->intin_quarantined : 0U));
-    xil_printf("[USBH] phy debounced=%u raw=%u stable=%u enum_wait=%u detach_wait=%u retry=%u cooldown=%u\r\n",
+    PsLog_Printf("[USBH] phy debounced=%u raw=%u stable=%u enum_wait=%u detach_wait=%u retry=%u cooldown=%u\r\n",
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->phy_connected : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->phy_raw_ccs : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->phy_stable_ticks : 0U),
@@ -677,7 +669,7 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->stale_detach_ticks : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->recover_attempts : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->recover_cooldown_ticks : 0U));
-    xil_printf("[USBH] sticky dev vid=0x%04x pid=0x%04x intf=%u cls=%02x/%02x/%02x ep_in=0x%02x ep_out=0x%02x speed=%u bind=%s\r\n",
+    PsLog_Printf("[USBH] sticky dev vid=0x%04x pid=0x%04x intf=%u cls=%02x/%02x/%02x ep_in=0x%02x ep_out=0x%02x speed=%u bind=%s\r\n",
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_vid : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_pid : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_intf : 0U),
@@ -688,7 +680,7 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_ep_out : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_speed : 0U),
                PsAppUsbHost_BindModeName((impl_ctx != NULL) ? impl_ctx->sticky_last_bind_mode : 0U));
-    xil_printf("[USBH] sticky event=%s hub=%u port=%u intf=%u phy_ccs=%u\r\n",
+    PsLog_Printf("[USBH] sticky event=%s hub=%u port=%u intf=%u phy_ccs=%u\r\n",
                PsAppUsbHost_EventName((impl_ctx != NULL) ? impl_ctx->sticky_last_event : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_event_hub : 0U),
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_event_port : 0U),
@@ -696,19 +688,19 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
                (unsigned int)((impl_ctx != NULL) ? impl_ctx->sticky_last_event_phy_ccs : 0U));
     if ((impl_ctx != NULL) && (impl_ctx->sticky_first_report_valid != 0U)) {
         u32 i;
-        xil_printf("[USBH] sticky first_report len=%u raw=",
+        PsLog_Printf("[USBH] sticky first_report len=%u raw=",
                    (unsigned int)impl_ctx->sticky_first_report_len);
         for (i = 0U; i < (u32)impl_ctx->sticky_first_report_dump_len; ++i) {
-            xil_printf("%s%02x",
+            PsLog_Printf("%s%02x",
                        (i == 0U) ? "" : " ",
                        (unsigned int)impl_ctx->sticky_first_report[i]);
         }
         if (impl_ctx->sticky_first_report_len > impl_ctx->sticky_first_report_dump_len) {
-            xil_printf(" ...");
+            PsLog_Printf(" ...");
         }
-        xil_printf("\r\n");
+        PsLog_Printf("\r\n");
     } else {
-        xil_printf("[USBH] sticky first_report none\r\n");
+        PsLog_Printf("[USBH] sticky first_report none\r\n");
     }
 
     if (state->initialized != 0U) {
@@ -725,17 +717,17 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
         line_status = (portsc & XUSBPS_PORTSCR_LS_MASK) >> 10;
         port_speed = (portsc & XUSBPS_PORTSCR_PSPD_MASK) >> 26;
 
-        xil_printf("[USBH] reg cmd=0x%08x mode=0x%08x isr=0x%08x ier=0x%08x hcs=0x%08x\r\n",
+        PsLog_Printf("[USBH] reg cmd=0x%08x mode=0x%08x isr=0x%08x ier=0x%08x hcs=0x%08x\r\n",
                    (unsigned int)cmd,
                    (unsigned int)mode,
                    (unsigned int)isr,
                    (unsigned int)ier,
                    (unsigned int)hcsparams);
-        xil_printf("[USBH] reg portsc=0x%08x otg=0x%08x ulpi=0x%08x\r\n",
+        PsLog_Printf("[USBH] reg portsc=0x%08x otg=0x%08x ulpi=0x%08x\r\n",
                    (unsigned int)portsc,
                    (unsigned int)otgcsr,
                    (unsigned int)ulpiview);
-        xil_printf("[USBH] port1 ccs=%u csc=%u pe=%u pec=%u oca=%u occ=%u susp=%u pr=%u pp=%u owner=%u phcd=%u ls=%u pspd=%u\r\n",
+        PsLog_Printf("[USBH] port1 ccs=%u csc=%u pe=%u pec=%u oca=%u occ=%u susp=%u pr=%u pp=%u owner=%u phcd=%u ls=%u pspd=%u\r\n",
                    (unsigned int)((portsc & XUSBPS_PORTSCR_CCS_MASK) != 0U),
                    (unsigned int)((portsc & XUSBPS_PORTSCR_CSC_MASK) != 0U),
                    (unsigned int)((portsc & XUSBPS_PORTSCR_PE_MASK) != 0U),
@@ -749,7 +741,7 @@ void PsAppUsbHost_PrintStatusImpl(const PsAppUsbHostContext *ctx)
                    (unsigned int)((portsc & XUSBPS_PORTSCR_PHCD_MASK) != 0U),
                    (unsigned int)line_status,
                    (unsigned int)port_speed);
-        xil_printf("[USBH] intr ui=%u ue=%u pc=%u aa=%u hch=%u ps=%u as=%u ulpi=%u\r\n",
+        PsLog_Printf("[USBH] intr ui=%u ue=%u pc=%u aa=%u hch=%u ps=%u as=%u ulpi=%u\r\n",
                    (unsigned int)((isr & XUSBPS_IXR_UI_MASK) != 0U),
                    (unsigned int)((isr & XUSBPS_IXR_UE_MASK) != 0U),
                    (unsigned int)((isr & XUSBPS_IXR_PC_MASK) != 0U),
@@ -837,11 +829,11 @@ XStatus PsAppUsbHost_DumpUlpiImpl(PsAppUsbHostContext *ctx)
         (PsAppUsbHost_UlpiRead(impl_ctx, (UINTPTR)PS_APP_USBHOST_BASE_ADDR, PS_APP_USBHOST_ULPI_REG_OTG_CTRL, &otg_ctrl) != XST_SUCCESS) ||
         (PsAppUsbHost_UlpiRead(impl_ctx, (UINTPTR)PS_APP_USBHOST_BASE_ADDR, PS_APP_USBHOST_ULPI_REG_FUNC_CTRL, &func_ctrl) != XST_SUCCESS) ||
         (PsAppUsbHost_UlpiRead(impl_ctx, (UINTPTR)PS_APP_USBHOST_BASE_ADDR, PS_APP_USBHOST_ULPI_REG_IFACE_CTRL, &iface_ctrl) != XST_SUCCESS)) {
-        xil_printf("[USBH] ulpi dump failed (viewport timeout)\r\n");
+        PsLog_Printf("[USBH] ulpi dump failed (viewport timeout)\r\n");
         return XST_FAILURE;
     }
 
-    xil_printf("[USBH] ulpi phy vid=0x%02x%02x pid=0x%02x%02x otg=0x%02x func=0x%02x iface=0x%02x\r\n",
+    PsLog_Printf("[USBH] ulpi phy vid=0x%02x%02x pid=0x%02x%02x otg=0x%02x func=0x%02x iface=0x%02x\r\n",
                (unsigned int)vid_high,
                (unsigned int)vid_low,
                (unsigned int)pid_high,
@@ -997,6 +989,12 @@ XStatus PsAppUsbHost_SetRumbleImpl(PsAppUsbHostContext *ctx, u8 large_motor, u8 
         return XST_FAILURE;
     }
 
+    /* Legacy 8-byte motor commands are never valid for generic HID or GIP. */
+    if (impl_ctx->protocol_id != PAD_LEGACY) return XST_FAILURE;
+    if ((large_motor || small_motor) && !PadService_RumbleEnabled()) {
+        large_motor = 0U;
+        small_motor = 0U;
+    }
     status = PsAppInput_BuildRumbleReportForDriver(impl_ctx->active_input_driver_id,
                                                      NULL,
                                                      large_motor,

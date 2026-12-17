@@ -2,8 +2,9 @@
 #include "Input/Inc/ps_app_input_driver.h"
 
 #include <string.h>
+#include "Gamepad/pad_service.h"
 
-#include "xil_printf.h"
+#include "ps_log.h"
 #include "queue.h"
 #include "semphr.h"
 #include "portmacro.h"
@@ -19,9 +20,7 @@
 #define PS_APP_INPUT_MAP_AB_BY_POSITION 1U
 #endif
 
-#ifndef PS_APP_INPUT_LSTICK_DEADZONE
-#define PS_APP_INPUT_LSTICK_DEADZONE 12000
-#endif
+
 
 #ifndef PS_APP_INPUT_TRIGGER_THRESHOLD
 #define PS_APP_INPUT_TRIGGER_THRESHOLD 80U
@@ -78,16 +77,8 @@ static XStatus PsAppInput_UpdateFromReport(PsAppInputContext *ctx,
                                            u32 report_len);
 
 static u8 PsAppInput_ShouldSwapAbByPosition(const PsAppInputContext *ctx) {
-    if ((ctx != NULL) && (ctx->active_driver != NULL) &&
-        (ctx->active_driver->id == PS_APP_INPUT_DRIVER_ID_SWITCH_HID)) {
-        return 0U;
-    }
-
-#if (PS_APP_INPUT_MAP_AB_BY_POSITION != 0U)
-    return 1U;
-#else
-    return 0U;
-#endif
+    (void)ctx;
+    return PadService_SwapAB();
 }
 
 static u32 PsAppInput_MapXinputToGbaKeys(const PsAppInputContext *ctx, const PsXinputPadState *pad) {
@@ -145,15 +136,15 @@ static u32 PsAppInput_MapXinputToGbaKeys(const PsAppInputContext *ctx, const PsX
         keys |= PS_APP_GBA_KEY_R;
     }
 
-    if (pad->lx >= PS_APP_INPUT_LSTICK_DEADZONE) {
+    if (pad->lx >= PadService_Threshold()) {
         keys |= PS_APP_GBA_KEY_RIGHT;
-    } else if (pad->lx <= (-PS_APP_INPUT_LSTICK_DEADZONE)) {
+    } else if (pad->lx <= (-PadService_Threshold())) {
         keys |= PS_APP_GBA_KEY_LEFT;
     }
 
-    if (pad->ly >= PS_APP_INPUT_LSTICK_DEADZONE) {
+    if (pad->ly >= PadService_Threshold()) {
         keys |= PS_APP_GBA_KEY_UP;
-    } else if (pad->ly <= (-PS_APP_INPUT_LSTICK_DEADZONE)) {
+    } else if (pad->ly <= (-PadService_Threshold())) {
         keys |= PS_APP_GBA_KEY_DOWN;
     }
 
@@ -183,14 +174,14 @@ static u32 PsAppInput_BuildSourceMaskFromPad(const PsXinputPadState *pad) {
     if (pad->rt >= PS_APP_INPUT_TRIGGER_THRESHOLD) {
         source_mask |= PS_APP_INPUT_SRC_MASK_RT;
     }
-    if (pad->lx >= PS_APP_INPUT_LSTICK_DEADZONE) {
+    if (pad->lx >= PadService_Threshold()) {
         source_mask |= PS_APP_INPUT_SRC_MASK_LS_RIGHT;
-    } else if (pad->lx <= (-PS_APP_INPUT_LSTICK_DEADZONE)) {
+    } else if (pad->lx <= (-PadService_Threshold())) {
         source_mask |= PS_APP_INPUT_SRC_MASK_LS_LEFT;
     }
-    if (pad->ly >= PS_APP_INPUT_LSTICK_DEADZONE) {
+    if (pad->ly >= PadService_Threshold()) {
         source_mask |= PS_APP_INPUT_SRC_MASK_LS_UP;
-    } else if (pad->ly <= (-PS_APP_INPUT_LSTICK_DEADZONE)) {
+    } else if (pad->ly <= (-PadService_Threshold())) {
         source_mask |= PS_APP_INPUT_SRC_MASK_LS_DOWN;
     }
 
@@ -223,21 +214,21 @@ static void PsAppInput_LogParseDrop(const PsAppInputState *state,
         dump_len = 16U;
     }
 
-    xil_printf("[INPUT] parse drop reason=%s err=%u len=%u vid=0x%04x pid=0x%04x raw=",
+    PsLog_Event("input", PS_LOG_WARN, "[INPUT] parse drop reason=%s err=%u len=%u vid=0x%04x pid=0x%04x raw=",
                (reason != NULL) ? reason : "unknown",
                (unsigned int)state->parse_error_count,
                (unsigned int)report_len,
                (unsigned int)state->vendor_id,
                (unsigned int)state->product_id);
     for (idx = 0U; idx < dump_len; ++idx) {
-        xil_printf("%s%02x",
+        PsLog_Event("input", PS_LOG_WARN, "%s%02x",
                    (idx == 0U) ? "" : " ",
                    (unsigned int)report[idx]);
     }
     if (report_len > dump_len) {
-        xil_printf(" ...");
+        PsLog_Event("input", PS_LOG_WARN, " ...");
     }
-    xil_printf("\r\n");
+    PsLog_Event("input", PS_LOG_WARN, "\r\n");
 }
 
 static void PsAppInput_ResetGameKeys(PsAppInputState *state) {
@@ -261,6 +252,8 @@ static void PsAppInput_ResetGameKeys(PsAppInputState *state) {
 
 static void PsAppInput_ResetKeyConditioner(PsAppInputContext *ctx) {
     ctx->blocked_sources = 0U;
+    ctx->state->shortcut=ctx->state->shortcut_captured=0;
+    ++ctx->state->shortcut_epoch;
     ctx->state->source_snapshot_mask = 0U;
     ctx->state->last_logged_source_mask = 0U;
     PsAppInput_ResetGameKeys(ctx->state);
@@ -270,6 +263,8 @@ void PsAppInput_EndGame(PsAppInputContext *ctx) {
     if (ctx == NULL || ctx->state == NULL) return;
     ctx->game_active = 0U;
     ctx->blocked_sources = 0U;
+    ctx->state->shortcut=ctx->state->shortcut_captured=0;
+    ++ctx->state->shortcut_epoch;
     PsAppInput_ResetGameKeys(ctx->state);
 }
 
@@ -497,34 +492,66 @@ static XStatus PsAppInput_UpdateFromReport(PsAppInputContext *ctx,
     }
     if ((ops->accept_report != NULL) &&
         (ops->accept_report(&ctx->active_device, report, report_len) == 0U)) {
+        PadService_Report(report,report_len,0);
         state->parse_error_count++;
         PsAppInput_LogParseDrop(state, "unexpected-main-report", report, report_len);
         return XST_FAILURE;
     }
-    if (ops->parse_input == NULL) return XST_FAILURE;
-    status = ops->parse_input(&ctx->active_device, report, report_len, &parsed);
+    if (ctx->active_driver->id == PS_APP_INPUT_DRIVER_ID_GAMEPAD) {
+        int rc=PadService_Decode(&ctx->active_device,report,report_len,&parsed);
+        if (rc==0) return XST_SUCCESS;
+        status=rc==1 ? XST_SUCCESS:XST_FAILURE;
+    } else {
+        if (ops->parse_input == NULL) return XST_FAILURE;
+        status = ops->parse_input(&ctx->active_device, report, report_len, &parsed);
+    }
     if (status != XST_SUCCESS) {
         state->parse_error_count++;
+        PadService_Report(report,report_len,0);
         PsAppInput_LogParseDrop(state, "driver-parse-failed", report, report_len);
         return status;
     }
 
+    PadService_Report(report,report_len,1);
+    PadService_Apply(&parsed);
     /* Preserve the original menu snapshot. A release re-arms its source
      * even if the next press arrives in this same service pass. */
     state->source_snapshot_mask = PsAppInput_BuildSourceMaskFromPad(&parsed);
     ctx->blocked_sources &= state->source_snapshot_mask;
+    /* Take ownership before the transient-press latch and debounce paths.
+     * Release Y first or last without leaking a direction or START. */
+    const u32 live=state->source_snapshot_mask & ~ctx->blocked_sources;
+    state->shortcut_captured &= live;
+    u32 shortcut=0;
+    if(ctx->game_active && (live & PS_XINPUT_BUTTON_MASK_Y)) {
+        const u32 up=PS_XINPUT_BUTTON_MASK_UP|PS_APP_INPUT_SRC_MASK_LS_UP;
+        const u32 down=PS_XINPUT_BUTTON_MASK_DOWN|PS_APP_INPUT_SRC_MASK_LS_DOWN;
+        const u32 dirs=up|down|PS_XINPUT_BUTTON_MASK_LEFT|PS_XINPUT_BUTTON_MASK_RIGHT|
+                       PS_APP_INPUT_SRC_MASK_LS_LEFT|PS_APP_INPUT_SRC_MASK_LS_RIGHT;
+        state->shortcut_captured |= live & (dirs|PS_XINPUT_BUTTON_MASK_START);
+        if(live & PS_XINPUT_BUTTON_MASK_START) {
+            if(!(live & (dirs|PS_XINPUT_BUTTON_MASK_BACK))) shortcut=4;
+        } else shortcut=((live&up)?1U:0U)|((live&down)?2U:0U);
+    } else if(ctx->game_active && !(state->shortcut_captured & PS_XINPUT_BUTTON_MASK_START) &&
+              (live & (PS_XINPUT_BUTTON_MASK_START|PS_XINPUT_BUTTON_MASK_BACK)) ==
+                      (PS_XINPUT_BUTTON_MASK_START|PS_XINPUT_BUTTON_MASK_BACK)) {
+        shortcut=8;
+    }
+    if(state->shortcut!=shortcut) ++state->shortcut_epoch;
+    state->shortcut=shortcut;
+    const u32 blocked=ctx->blocked_sources|state->shortcut_captured;
     PsAppInputPadState guest = parsed;
-    guest.buttons &= (u16)~ctx->blocked_sources;
+    guest.buttons &= (u16)~blocked;
     if (ctx->blocked_sources & PS_APP_INPUT_SRC_MASK_LT) guest.lt = 0;
     if (ctx->blocked_sources & PS_APP_INPUT_SRC_MASK_RT) guest.rt = 0;
-    if (ctx->blocked_sources & (PS_APP_INPUT_SRC_MASK_LS_LEFT | PS_APP_INPUT_SRC_MASK_LS_RIGHT)) guest.lx = 0;
-    if (ctx->blocked_sources & (PS_APP_INPUT_SRC_MASK_LS_UP | PS_APP_INPUT_SRC_MASK_LS_DOWN)) guest.ly = 0;
+    if (blocked & (PS_APP_INPUT_SRC_MASK_LS_LEFT | PS_APP_INPUT_SRC_MASK_LS_RIGHT)) guest.lx = 0;
+    if (blocked & (PS_APP_INPUT_SRC_MASK_LS_UP | PS_APP_INPUT_SRC_MASK_LS_DOWN)) guest.ly = 0;
     raw_mapped_keys = ctx->game_active ? PsAppInput_MapXinputToGbaKeys(ctx, &guest) : 0U;
     previous_raw_mapped_keys = state->raw_mapped_keys & PS_APP_GBA_KEY_MASK_ALL;
     state->report_press_latch_keys |=
         raw_mapped_keys & ~previous_raw_mapped_keys & PS_APP_GBA_KEY_MASK_ALL;
     state->active = 1U;
-    state->protocol_is_xinput = 1U;
+    state->protocol_is_xinput = (ctx->active_device.interface_class==0xff && ctx->active_device.interface_subclass==0x5d);
     state->device_generation = ctx->active_device_generation;
     state->report_valid = 1U;
     state->buttons = parsed.buttons;
@@ -561,6 +588,9 @@ void PsAppInput_Init(PsAppInputContext *ctx) {
     ctx->active_driver = NULL;
     ctx->active_device_generation = 0U;
     ctx->producer_generation = 0U;
+    ctx->physical_generation = 0U;
+    ctx->loss_ticks = 0U;
+    PadService_Start();
     ctx->game_active = 0U;
     memset(&ctx->active_device, 0, sizeof(ctx->active_device));
     if (ctx->event_control_lock == NULL) {
@@ -576,19 +606,14 @@ void PsAppInput_Init(PsAppInputContext *ctx) {
     }
     if ((ctx->event_queue == NULL) || (ctx->event_control_lock == NULL)) {
         state->enabled = 0U;
-        xil_printf("[INPUT] event queue/lock allocation failed; input disabled\r\n");
+        PsLog_Event("input", PS_LOG_ERROR, "[INPUT] event queue/lock allocation failed; input disabled\r\n");
     }
 }
 
-void PsAppInput_Service(PsAppInputContext *ctx) {
+void PsAppInput_Drain(PsAppInputContext *ctx) {
     PsAppInputEvent event;
-    u32 prev_sampled_keys;
-    u32 curr_sampled_keys;
-    u32 transient_report_press_keys;
-
-    if ((ctx == NULL) || (ctx->state == NULL) || (ctx->event_queue == NULL)) return;
-
-    while (xQueueReceive(ctx->event_queue, &event, 0U) == pdTRUE) {
+    unsigned budget=PS_APP_INPUT_EVENT_QUEUE_DEPTH;
+    while (budget-- && xQueueReceive(ctx->event_queue, &event, 0U) == pdTRUE) {
         switch ((PsAppInputEventType)event.type) {
             case PS_APP_INPUT_EVENT_ATTACHED:
                 (void)PsAppInput_ApplyUsbAttached(ctx, &event.data.device);
@@ -603,9 +628,11 @@ void PsAppInput_Service(PsAppInputContext *ctx) {
                                                   event.report_len);
                 break;
             case PS_APP_INPUT_EVENT_INJECT_REPORT:
+                if (ctx->state->active && !ctx->active_device.synthetic) break;
                 if (ctx->state->active == 0U) {
                     PsAppInputUsbDeviceInfo fake_info;
                     memset(&fake_info, 0, sizeof(fake_info));
+                    fake_info.synthetic = 1U;
                     fake_info.vendor_id = 0x2DC8U;
                     fake_info.product_id = 0x3106U;
                     fake_info.interface_class = PS_XINPUT_INTERFACE_CLASS;
@@ -634,12 +661,21 @@ void PsAppInput_Service(PsAppInputContext *ctx) {
         }
     }
 
+}
+void PsAppInput_Service(PsAppInputContext *ctx) {
+    u32 prev_sampled_keys, curr_sampled_keys, transient_report_press_keys;
+    if (!ctx || !ctx->state || !ctx->event_queue) return;
+    PadService_Poll();
+    PsAppInput_Drain(ctx);
     if (ctx->state->enabled == 0U) return;
+    if (ctx->loss_ticks && --ctx->loss_ticks==0) ctx->state->release_pending=1;
     if (!ctx->game_active) {
+        ctx->loss_ticks=0;
         PsAppInput_BackendPoll(ctx);
         return;
     }
-    const u32 game_sources = ctx->state->source_snapshot_mask & ~ctx->blocked_sources;
+    const u32 game_sources = ctx->state->source_snapshot_mask &
+                             ~(ctx->blocked_sources|ctx->state->shortcut_captured);
     /*
      * Keep a press that was observed and released before this service pass.
      * The normal conditioner still owns stable levels; this latch only
@@ -698,12 +734,14 @@ static XStatus PsAppInput_ApplyUsbAttached(PsAppInputContext *ctx,
         generation = ctx->active_device_generation + 1U;
         if (generation == 0U) generation = 1U;
     }
-    if ((ctx->active_device_generation != 0U) &&
-        (PsAppInputDriver_IsNewerGeneration(generation, ctx->active_device_generation) == 0U)) {
+    /* Synthetic sessions never advance the physical transport watermark. */
+    if (!info->synthetic && ctx->physical_generation &&
+        !PsAppInputDriver_IsNewerGeneration(generation,ctx->physical_generation)) {
         if (state->stale_report_count < 0xFFFFFFFFU) state->stale_report_count++;
         return XST_FAILURE;
     }
 
+    if (!info->synthetic) ctx->physical_generation=generation;
     if (driver == NULL) {
         if (ctx->active_device_generation != 0U) {
             PsAppInput_ApplyUsbDetached(ctx, ctx->active_device_generation);
@@ -730,6 +768,14 @@ static XStatus PsAppInput_ApplyUsbAttached(PsAppInputContext *ctx,
         return XST_FAILURE;
     }
 
+    PsAppInputUsbDeviceInfo binding=*info;
+    binding.device_generation=generation;
+    if (!PadService_Attach(&binding,driver->name,
+            info->ep_out_addr && driver->ops->build_output)) {
+        PsAppInput_ApplyUsbDetached(ctx,ctx->active_device_generation);
+        return XST_FAILURE;
+    }
+    ctx->loss_ticks=0;
     ctx->active_device = *info;
     ctx->active_device.device_generation = generation;
     ctx->active_device_generation = generation;
@@ -738,7 +784,7 @@ static XStatus PsAppInput_ApplyUsbAttached(PsAppInputContext *ctx,
     state->active = 1U;
     state->release_pending = 0U;
     state->report_valid = 0U;
-    state->protocol_is_xinput = 1U;
+    state->protocol_is_xinput = (ctx->active_device.interface_class==0xff && ctx->active_device.interface_subclass==0x5d);
     state->output_capable = (u8)((info->ep_out_addr != 0U) &&
                                  (driver->ops->build_output != NULL));
     state->vendor_id = info->vendor_id;
@@ -762,7 +808,7 @@ static XStatus PsAppInput_ApplyUsbAttached(PsAppInputContext *ctx,
     state->ry = 0;
     state->last_report_len = 0U;
 
-    xil_printf("[INPUT] attached driver=%s vid=0x%04x pid=0x%04x intf=%u gen=%u ep_in=0x%02x ep_out=0x%02x\\r\\n",
+    PsLog_Event("input", PS_LOG_INFO, "[INPUT] attached driver=%s vid=0x%04x pid=0x%04x intf=%u gen=%u ep_in=0x%02x ep_out=0x%02x\r\n",
                driver->name,
                (unsigned int)state->vendor_id,
                (unsigned int)state->product_id,
@@ -791,12 +837,13 @@ static void PsAppInput_ApplyUsbDetached(PsAppInputContext *ctx, u32 device_gener
                                         ctx->active_device_generation);
     }
     if (state->active != 0U) {
-        xil_printf("[INPUT] detached gen=%u\\r\\n",
+        PsLog_Event("input", PS_LOG_INFO, "[INPUT] detached gen=%u\r\n",
                    (unsigned int)ctx->active_device_generation);
     }
     need_release = ((state->active != 0U) ||
                     (state->report_valid != 0U) ||
                     (state->mapped_keys != 0U)) ? 1U : 0U;
+    ctx->loss_ticks=(PadService_Detach() && ctx->game_active) ? 7U:0U;
     ctx->active_driver = NULL;
     memset(&ctx->active_device, 0, sizeof(ctx->active_device));
     state->active = 0U;
@@ -1026,6 +1073,7 @@ XStatus PsAppInput_InjectRawReport(PsAppInputContext *ctx,
     if ((ctx == NULL) || (report == NULL) || (report_len == 0U) ||
         (report_len > PS_XINPUT_MAX_REPORT_BYTES)) return XST_INVALID_PARAM;
     memset(&event, 0, sizeof(event));
+    if (ctx->state && ctx->state->active && !ctx->active_device.synthetic) return XST_DEVICE_BUSY;
     event.type = (u8)PS_APP_INPUT_EVENT_INJECT_REPORT;
     event.report_len = (u8)report_len;
     memcpy(event.data.report, report, report_len);
@@ -1039,7 +1087,7 @@ u8 PsAppInput_ShouldOverrideKeys(const PsAppInputContext *ctx) {
     if (ctx->state->enabled == 0U) {
         return 0U;
     }
-    if ((ctx->state->active != 0U) || (ctx->state->release_pending != 0U)) {
+    if (ctx->loss_ticks || (ctx->state->active != 0U) || (ctx->state->release_pending != 0U)) {
         return 1U;
     }
     return 0U;
@@ -1063,6 +1111,7 @@ u32 PsAppInput_GetMappedKeys(const PsAppInputContext *ctx) {
     if ((ctx == NULL) || (ctx->state == NULL)) {
         return 0U;
     }
+    if (ctx->loss_ticks && ctx->game_active) return PS_APP_GBA_KEY_START;
     return (ctx->state->mapped_keys & PS_APP_GBA_KEY_MASK_ALL);
 }
 
@@ -1097,7 +1146,7 @@ void PsAppInput_PrintStatus(const PsAppInputContext *ctx) {
     u32 idx;
 
     if ((ctx == NULL) || (ctx->state == NULL)) {
-        xil_printf("[INPUT] status unavailable\r\n");
+        PsLog_Printf("[INPUT] status unavailable\r\n");
         return;
     }
 
@@ -1105,7 +1154,7 @@ void PsAppInput_PrintStatus(const PsAppInputContext *ctx) {
     driver_id = (ctx->active_driver != NULL) ?
                 (u8)ctx->active_driver->id :
                 (u8)PS_APP_INPUT_DRIVER_ID_NONE;
-    xil_printf("[INPUT] en=%u active=%u rel=%u valid=%u proto=%u out=%u driver=%u gen=%u stale=%u queue_overflow=%u queue_reset=%u\r\n",
+    PsLog_Printf("[INPUT] en=%u active=%u rel=%u valid=%u proto=%u out=%u driver=%u gen=%u stale=%u queue_overflow=%u queue_reset=%u\r\n",
                (unsigned int)state->enabled,
                (unsigned int)state->active,
                (unsigned int)state->release_pending,
@@ -1117,7 +1166,7 @@ void PsAppInput_PrintStatus(const PsAppInputContext *ctx) {
                (unsigned int)state->stale_report_count,
                (unsigned int)state->event_queue_overflow_count,
                (unsigned int)state->event_queue_reset_count);
-    xil_printf("[INPUT] vid=0x%04x pid=0x%04x intf=%u class=%02x/%02x/%02x ep_in=0x%02x@%ums ep_out=0x%02x@%ums\r\n",
+    PsLog_Printf("[INPUT] vid=0x%04x pid=0x%04x intf=%u class=%02x/%02x/%02x ep_in=0x%02x@%ums ep_out=0x%02x@%ums\r\n",
                (unsigned int)state->vendor_id,
                (unsigned int)state->product_id,
                (unsigned int)state->interface_number,
@@ -1128,7 +1177,7 @@ void PsAppInput_PrintStatus(const PsAppInputContext *ctx) {
                (unsigned int)state->ep_in_interval_ms,
                (unsigned int)state->ep_out_addr,
                (unsigned int)state->ep_out_interval_ms);
-    xil_printf("[INPUT] reports=%u parse_err=%u unsupported=%u raw=0x%03x src_nonstick=0x%08x deb_nonstick=0x%03x mapped=0x%03x committed=0x%03x btn=0x%04x lt=%u rt=%u lx=%d ly=%d rx=%d ry=%d\r\n",
+    PsLog_Printf("[INPUT] reports=%u parse_err=%u unsupported=%u raw=0x%03x src_nonstick=0x%08x deb_nonstick=0x%03x mapped=0x%03x committed=0x%03x btn=0x%04x lt=%u rt=%u lx=%d ly=%d rx=%d ry=%d\r\n",
                (unsigned int)state->report_count,
                (unsigned int)state->parse_error_count,
                (unsigned int)state->unsupported_report_count,
@@ -1144,23 +1193,15 @@ void PsAppInput_PrintStatus(const PsAppInputContext *ctx) {
                (int)state->ly,
                (int)state->rx,
                (int)state->ry);
-    if (PsAppInput_ShouldSwapAbByPosition(ctx) != 0U) {
-        xil_printf("[INPUT] map=A<=B(right) B<=A(bottom) deadzone=%d trigger_th=%u\r\n",
-                   (int)PS_APP_INPUT_LSTICK_DEADZONE,
-                   (unsigned int)PS_APP_INPUT_TRIGGER_THRESHOLD);
-    } else {
-        xil_printf("[INPUT] map=A<=A(bottom) B<=B(right) deadzone=%d trigger_th=%u\r\n",
-                   (int)PS_APP_INPUT_LSTICK_DEADZONE,
-                   (unsigned int)PS_APP_INPUT_TRIGGER_THRESHOLD);
-    }
+    PadService_Dump();
 
     if (state->last_report_len != 0U) {
-        xil_printf("[INPUT] last_report(%u)=", (unsigned int)state->last_report_len);
+        PsLog_Printf("[INPUT] last_report(%u)=", (unsigned int)state->last_report_len);
         for (idx = 0U; idx < (u32)state->last_report_len; ++idx) {
-            xil_printf("%s%02x",
+            PsLog_Printf("%s%02x",
                        (idx == 0U) ? "" : " ",
                        (unsigned int)state->last_report[idx]);
         }
-        xil_printf("\r\n");
+        PsLog_Printf("\r\n");
     }
 }

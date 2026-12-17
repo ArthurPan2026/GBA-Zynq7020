@@ -7,7 +7,7 @@
 #include <string.h>
 
 #include "sleep.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #include "Diagnostics/Inc/ps_app_diag.h"
 #include "Gba/Inc/ps_gba_regs.h"
@@ -112,7 +112,7 @@ static XStatus PsAppRuntimeRom_RunMemoryCommand(PsAppRuntimeContext *ctx,
         }
     }
     if (result != XST_SUCCESS) {
-        xil_printf("[ROM] memory command=%u failed status=0x%08x error=0x%08x result=%d\r\n",
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] memory command=%u failed status=0x%08x error=0x%08x result=%d\r\n",
                    (unsigned int)command,
                    (unsigned int)status,
                    (unsigned int)error,
@@ -149,7 +149,7 @@ static XStatus PsAppRuntimeRom_ResumeAfterAbort(PsAppRuntimeContext *ctx) {
                                                NULL,
                                                NULL);
     if (status != XST_SUCCESS) {
-        xil_printf("[ROM] abort cleanup: ROM flush failed\r\n");
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] abort cleanup: ROM flush failed\r\n");
         return status;
     }
 
@@ -158,7 +158,7 @@ static XStatus PsAppRuntimeRom_ResumeAfterAbort(PsAppRuntimeContext *ctx) {
                                                NULL,
                                                NULL);
     if (status != XST_SUCCESS) {
-        xil_printf("[ROM] abort cleanup: memory resume failed\r\n");
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] abort cleanup: memory resume failed\r\n");
     }
     return status;
 }
@@ -329,7 +329,7 @@ static XStatus PsAppRuntime_PrepareBiosForRom(PsAppRuntimeContext *ctx) {
     if (load_result > 0) {
         ctx->rom->bios_mode = (u8)PS_APP_BIOS_MODE_EXTERNAL;
         ctx->rom->bios_load_ok = 1U;
-        xil_printf("[BIOS] mode=%s path=%s bytes=%u\r\n",
+        PsLog_Event("bios", PS_LOG_INFO, "[BIOS] mode=%s path=%s bytes=%u\r\n",
                    PsAppRuntime_BiosModeName(ctx->rom->bios_mode),
                    PS_APP_BIOS_SD_PATH,
                    (unsigned int)ctx->rom->bios_bytes_loaded);
@@ -339,14 +339,14 @@ static XStatus PsAppRuntime_PrepareBiosForRom(PsAppRuntimeContext *ctx) {
     ctx->rom->bios_mode = (u8)PS_APP_BIOS_MODE_FALLBACK;
     ctx->rom->bios_load_ok = 0U;
     if (load_result == 0) {
-        xil_printf("[BIOS] mode=%s path=%s reason=%s (use internal BIOS)\r\n",
+        PsLog_Event("bios", PS_LOG_WARN, "[BIOS] mode=%s path=%s reason=%s (use internal BIOS)\r\n",
                    PsAppRuntime_BiosModeName(ctx->rom->bios_mode),
                    PS_APP_BIOS_SD_PATH,
                    (reason != NULL) ? reason : "unknown");
         return XST_SUCCESS;
     }
 
-    xil_printf("[BIOS] mode=%s fatal reason=%s\r\n",
+    PsLog_Event("bios", PS_LOG_ERROR, "[BIOS] mode=%s fatal reason=%s\r\n",
                PsAppRuntime_BiosModeName(ctx->rom->bios_mode),
                (reason != NULL) ? reason : "unknown");
     return XST_FAILURE;
@@ -470,14 +470,14 @@ static void PsAppRuntime_ApplyRomDetection(PsAppRuntimeContext *ctx,
     if (quirk_sram_disable != 0U) {
         ctx->config->ctrl &= ~GBA_CTRL_SRAM_FLASH_EN;
     }
-    xil_printf("[ROMCFG] code=%s maker=%s sig flash1m=%u flash=%u sram=%u eeprom=%u\r\n",
+    PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] code=%s maker=%s sig flash1m=%u flash=%u sram=%u eeprom=%u\r\n",
                ctx->rom->game_code[0] != '\0' ? ctx->rom->game_code : "....",
                ctx->rom->maker_code[0] != '\0' ? ctx->rom->maker_code : "..",
                (unsigned int)ctx->rom->sig_flash1m,
                (unsigned int)ctx->rom->sig_flash,
                (unsigned int)ctx->rom->sig_sram,
                (unsigned int)ctx->rom->sig_eeprom);
-    xil_printf("[ROMCFG] quirk remap=%u sram_dis=%u gpio=%u tilt=%u solar=%u ctrl=0x%08x\r\n",
+    PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] quirk remap=%u sram_dis=%u gpio=%u tilt=%u solar=%u ctrl=0x%08x\r\n",
                (unsigned int)ctx->rom->quirk_remap,
                (unsigned int)ctx->rom->quirk_sram_disable,
                (unsigned int)ctx->rom->quirk_gpio,
@@ -526,7 +526,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
 
     if ((ctx == NULL) ||
         (PsAppRuntime_ResolveRomPath(requested_path, resolved_path, sizeof(resolved_path)) != 0)) {
-        xil_printf("[ROM] invalid path\r\n");
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] invalid path\r\n");
         return XST_INVALID_PARAM;
     }
 
@@ -610,8 +610,8 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     usleep(2000U);
     PsAppDiag_PrintConfigReadback(ctx->diag_ctx, "reset-assert");
 
-    xil_printf("[ROM] load %s\r\n", ctx->rom->path);
-    xil_printf("[ROM] target addr=0x%08x limit=%u\r\n",
+    PsLog_Event("rom", PS_LOG_INFO, "[ROM] load %s\r\n", ctx->rom->path);
+    PsLog_Event("rom", PS_LOG_INFO, "[ROM] target addr=0x%08x limit=%u\r\n",
                (unsigned int)PS_APP_GBA_ROM_REGION_BASE_ADDR,
                (unsigned int)PS_APP_GBA_ROM_REGION_MAX_BYTES);
     status = PsRomLoader_LoadSdFile(ctx->rom->path,
@@ -636,7 +636,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->size_aligned = 0U;
         (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
         ctx->rom->is_loading = 0U;
-        xil_printf("[ROM] load failed: %s\r\n", PsRomLoader_StrError(load_result.fs_result));
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] load failed: %s\r\n", PsRomLoader_StrError(load_result.fs_result));
         return status;
     }
 
@@ -653,7 +653,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->size_aligned = 0U;
         (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
         ctx->rom->is_loading = 0U;
-        xil_printf("[ROM] aborted: BIOS prepare failed\r\n");
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] aborted: BIOS prepare failed\r\n");
         return status;
     }
 
@@ -670,7 +670,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->size_aligned = 0U;
         (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
         ctx->rom->is_loading = 0U;
-        xil_printf("[ROM] aborted: save preload failed status=%d\r\n", status);
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] aborted: save preload failed status=%d\r\n", status);
         return status;
     }
 
@@ -709,7 +709,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->size_bytes = 0U;
         ctx->rom->size_aligned = 0U;
         ctx->rom->is_loading = 0U;
-        xil_printf("[ROM] resume failed; core remains stopped\r\n");
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] resume failed; core remains stopped\r\n");
         return status;
     }
     /* Keep the loading page parked until a complete game frame is ready.
@@ -735,12 +735,12 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     PsAppRuntimeFeature_OnRomLoaded(ctx);
     ctx->rom->is_loading = 0U;
 
-    xil_printf("[ROM] ready bytes=%u aligned=%u maxpak=0x%08x addr=0x%08x\r\n",
+    PsLog_Event("rom", PS_LOG_INFO, "[ROM] ready bytes=%u aligned=%u maxpak=0x%08x addr=0x%08x\r\n",
                (unsigned int)ctx->rom->size_bytes,
                (unsigned int)ctx->rom->size_aligned,
                (unsigned int)ctx->config->max_pak_addr,
                (unsigned int)PS_APP_GBA_ROM_REGION_BASE_ADDR);
-    xil_printf("[ROM] bios mode=%s ext=%u load_ok=%u bytes=%u\r\n",
+    PsLog_Event("rom", PS_LOG_INFO, "[ROM] bios mode=%s ext=%u load_ok=%u bytes=%u\r\n",
                PsAppRuntime_BiosModeName(ctx->rom->bios_mode),
                (unsigned int)ctx->rom->bios_external_present,
                (unsigned int)ctx->rom->bios_load_ok,

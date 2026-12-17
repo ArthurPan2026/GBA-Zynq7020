@@ -97,7 +97,6 @@ module tb_zynq_gba_top_smoke;
   always @(posedge clk_100)
     if (!rst_n) pcm_phase <= 0;
     else pcm_phase <= pcm_tick ? pcm_phase - 13'd6247 : pcm_phase + 13'd3;
-  logic [3:0]  leds;
   logic        irq;
 
   // DDR 内部模拟空间：ROM A / ROM B 与 EWRAM
@@ -175,7 +174,6 @@ module tb_zynq_gba_top_smoke;
     .audio_pcm_tready (1'b1),
     .btns             (4'b0000),
     .sws              (4'b0000),
-    .leds             (leds),
     .irq              (irq)
   );
 

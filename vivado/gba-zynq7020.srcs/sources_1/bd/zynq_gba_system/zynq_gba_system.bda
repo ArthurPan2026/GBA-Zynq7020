@@ -280,7 +280,7 @@
                 "SX": "/hdmi_video_pipeline",
                 "SI": "s_axi",
                 "SS": "reg0",
-                "SV": "panfpga.org:video:embedded_video_ip:2.0",
+                "SV": "ArthurPanFPGA:video:embedded_video_ip:2.1",
                 "TM": "both",
                 "TU": "register"
             },
@@ -298,11 +298,29 @@
                 "SX": "/audio",
                 "SI": "s_axi",
                 "SS": "reg0",
-                "SV": "panfpga.org:audio:embedded_audio_ip:1.0",
+                "SV": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
                 "TM": "both",
                 "TU": "register"
             },
             "V9": {
+                "VT": "AC",
+                "BA": "0x43030000",
+                "HA": "0x43030FFF",
+                "BP": "C_BASEADDR",
+                "HP": "C_HIGHADDR",
+                "MA": "Data",
+                "MX": "/ps_core",
+                "MI": "M_AXI_GP0",
+                "MS": "SEG_led_ctrl",
+                "MV": "xilinx.com:ip:processing_system7:5.5",
+                "SX": "/led_ctrl",
+                "SI": "s_axi",
+                "SS": "reg0",
+                "SV": "local.control:peripheral:LedController:1.0",
+                "TM": "both",
+                "TU": "register"
+            },
+            "V10": {
                 "VT": "AC",
                 "BA": "0x43120000",
                 "HA": "0x4312FFFF",
@@ -320,7 +338,7 @@
                 "TM": "both",
                 "TU": "register"
             },
-            "V10": {
+            "V11": {
                 "VT": "AC",
                 "BA": "0x44000000",
                 "HA": "0x4403FFFF",
@@ -385,6 +403,11 @@
             },
             {
                 "src": "V10",
+                "trg": "V2",
+                "EH": "2"
+            },
+            {
+                "src": "V11",
                 "trg": "V2",
                 "EH": "2"
             }

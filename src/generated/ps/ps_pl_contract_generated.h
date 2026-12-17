@@ -3,8 +3,8 @@
 
 /* Generated from config/ps-pl-contract.json. Do not edit. */
 #define PS_PL_ABI_MAGIC 1514619457U
-#define PS_PL_ABI_VERSION 131073U
-#define PS_PL_ABI_BUILD_ID 0x8D739093U
+#define PS_PL_ABI_VERSION 131074U
+#define PS_PL_ABI_BUILD_ID 0x02E77A91U
 
 #define GBA_REG_ABI_MAGIC 512U
 #define GBA_REG_ABI_VERSION 516U

@@ -4,7 +4,7 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
-#include "xil_printf.h"
+#include "App/Inc/ps_log.h"
 #include "xiltimer.h"
 
 #include "Diagnostics/Inc/ps_app_diag.h"
@@ -57,13 +57,13 @@ static void PsAppConsole_RunPowerMeasurement(void) {
         (duration_seconds == 0U) ||
         (duration_seconds > PS_APP_POWER_MAX_SECONDS) ||
         (input_mv < 4500U) || (input_mv > 5500U)) {
-        xil_printf("[POWER] usage: power [seconds 1-600] [input_mV 4500-5500]\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[POWER] usage: power [seconds 1-600] [input_mV 4500-5500]\r\n");
         return;
     }
 
     status = PsAppPowerMonitor_Init();
     if (status != XST_SUCCESS) {
-        xil_printf("[POWER] XADC init failed status=%d\r\n", status);
+        PS_CMD_ERROR(PS_CMD_FAILED, "[POWER] XADC init failed status=%d\r\n", status);
         return;
     }
 
@@ -75,7 +75,7 @@ static void PsAppConsole_RunPowerMeasurement(void) {
     raw12_sum = 0U;
     current_ma_sum = 0U;
 
-    xil_printf("[POWER] start seconds=%u input_mV_assumed=%u source=IMON(VP/VN) avg=256\r\n",
+    PsLog_Printf("[POWER] start seconds=%u input_mV_assumed=%u source=IMON(VP/VN) avg=256\r\n",
                (unsigned int)duration_seconds,
                (unsigned int)input_mv);
 
@@ -102,7 +102,7 @@ static void PsAppConsole_RunPowerMeasurement(void) {
     }
 
     if (valid_samples == 0U) {
-        xil_printf("[POWER] no valid XADC samples invalid=%u\r\n",
+        PS_CMD_ERROR(PS_CMD_FAILED, "[POWER] no valid XADC samples invalid=%u\r\n",
                    (unsigned int)invalid_samples);
         return;
     }
@@ -111,7 +111,7 @@ static void PsAppConsole_RunPowerMeasurement(void) {
     average_current_ma = (u32)((current_ma_sum + (valid_samples / 2U)) / valid_samples);
     average_power_mw = (u32)(((u64)average_current_ma * input_mv + 500U) / 1000U);
 
-    xil_printf("[POWER] done samples=%u invalid=%u raw12_avg=%u current_avg_mA=%u current_min_mA=%u current_max_mA=%u input_mV_assumed=%u power_est_mW=%u\r\n",
+    PsLog_Printf("[POWER] done samples=%u invalid=%u raw12_avg=%u current_avg_mA=%u current_min_mA=%u current_max_mA=%u input_mV_assumed=%u power_est_mW=%u\r\n",
                (unsigned int)valid_samples,
                (unsigned int)invalid_samples,
                (unsigned int)average_raw12,
@@ -214,14 +214,14 @@ static void PsAppConsole_PrintVramWhySnapshot(PsAppRuntimeContext *app) {
     wait3 = PsGbaRegs_Read(app->regs, GBA_REG_DEBUG_WAIT3);
     dma_dbg = PsGbaRegs_Read(app->regs, GBA_REG_DEBUG_DMA);
 
-    xil_printf("[VRREG] last dispcnt=0x%04x bldcnt=0x%04x bg0=0x%04x bg1=0x%04x bg2=0x%04x bg3=0x%04x\r\n",
+    PsLog_Printf("[VRREG] last dispcnt=0x%04x bldcnt=0x%04x bg0=0x%04x bg1=0x%04x bg2=0x%04x bg3=0x%04x\r\n",
                (unsigned int)(regs0 & 0xFFFFU),
                (unsigned int)((regs0 >> 16) & 0xFFFFU),
                (unsigned int)(regs1 & 0xFFFFU),
                (unsigned int)((regs1 >> 16) & 0xFFFFU),
                (unsigned int)(regs2 & 0xFFFFU),
                (unsigned int)((regs2 >> 16) & 0xFFFFU));
-    xil_printf("[VRREG] cnt dispcnt=%u bldcnt=%u bg0=%u bg1=%u bg2=%u bg3=%u hits_cpu=%u hits_dma=%u\r\n",
+    PsLog_Printf("[VRREG] cnt dispcnt=%u bldcnt=%u bg0=%u bg1=%u bg2=%u bg3=%u hits_cpu=%u hits_dma=%u\r\n",
                (unsigned int)(regs3 & 0xFFU),
                (unsigned int)((regs3 >> 8) & 0xFFU),
                (unsigned int)((regs3 >> 16) & 0xFFU),
@@ -230,7 +230,7 @@ static void PsAppConsole_PrintVramWhySnapshot(PsAppRuntimeContext *app) {
                (unsigned int)((regs4 >> 8) & 0xFFU),
                (unsigned int)(hits & 0xFFFFU),
                (unsigned int)((hits >> 16) & 0xFFFFU));
-    xil_printf("[VRREG] dist pal=%u vram=%u oam=%u\r\n",
+    PsLog_Printf("[VRREG] dist pal=%u vram=%u oam=%u\r\n",
                (unsigned int)(dist0 & 0xFFFFU),
                (unsigned int)((dist0 >> 16) & 0xFFFFU),
                (unsigned int)(dist1 & 0xFFFFU));
@@ -242,7 +242,7 @@ static void PsAppConsole_PrintVramWhySnapshot(PsAppRuntimeContext *app) {
         u32 be = (raw >> 26) & 0xFU;
         u32 acc = (raw >> 24) & 0x3U;
         u32 ofs = (raw >> 6) & 0x3FFFFU;
-        xil_printf("[VRREG] ring%u src=%s ofs=0x%05x acc=%u be=0x%x nz=%u raw=0x%08x\r\n",
+        PsLog_Printf("[VRREG] ring%u src=%s ofs=0x%05x acc=%u be=0x%x nz=%u raw=0x%08x\r\n",
                    (unsigned int)i,
                    (src_dma != 0U) ? "DMA" : "CPU",
                    (unsigned int)ofs,
@@ -259,19 +259,19 @@ static void PsAppConsole_PrintVramWhySnapshot(PsAppRuntimeContext *app) {
         u32 start_valid = (dma_dbg >> (28U + i)) & 0x1U;
         u32 finish_valid = (dma_dbg >> (24U + i)) & 0x1U;
         u32 vram_seen = (dma_dbg >> (20U + i)) & 0x1U;
-        xil_printf("[DMATR] ch%u start_src=0x%07x finish_dst=0x%07x start_cnt_l8=%u\r\n",
+        PsLog_Printf("[DMATR] ch%u start_src=0x%07x finish_dst=0x%07x start_cnt_l8=%u\r\n",
                    (unsigned int)i,
                    (unsigned int)start_src,
                    (unsigned int)finish_dst,
                    (unsigned int)start_cnt);
-        xil_printf("[DMATR] ch%u start=%u finish=%u dst_vram_seen=%u\r\n",
+        PsLog_Printf("[DMATR] ch%u start=%u finish=%u dst_vram_seen=%u\r\n",
                    (unsigned int)i,
                    (unsigned int)start_valid,
                    (unsigned int)finish_valid,
                    (unsigned int)vram_seen);
     }
 
-    xil_printf("[WAIT] ie_chg=%u if_chg=%u wake_cnt=%u ime_chg=%u last_src=%u flags(ime/irq/dma/idle)=%u%u%u%u\r\n",
+    PsLog_Printf("[WAIT] ie_chg=%u if_chg=%u wake_cnt=%u ime_chg=%u last_src=%u flags(ime/irq/dma/idle)=%u%u%u%u\r\n",
                (unsigned int)((wait0 >> 16) & 0xFFFFU),
                (unsigned int)(wait0 & 0xFFFFU),
                (unsigned int)((wait1 >> 16) & 0xFFFFU),
@@ -281,7 +281,7 @@ static void PsAppConsole_PrintVramWhySnapshot(PsAppRuntimeContext *app) {
                (unsigned int)((wait1 >> 2) & 0x1U),
                (unsigned int)((wait1 >> 1) & 0x1U),
                (unsigned int)(wait1 & 0x1U));
-    xil_printf("[WAIT] last_ie=0x%04x last_if=0x%04x cur_ie=0x%04x cur_if=0x%04x\r\n",
+    PsLog_Printf("[WAIT] last_ie=0x%04x last_if=0x%04x cur_ie=0x%04x cur_if=0x%04x\r\n",
                (unsigned int)((wait2 >> 16) & 0xFFFFU),
                (unsigned int)(wait2 & 0xFFFFU),
                (unsigned int)((wait3 >> 16) & 0xFFFFU),
@@ -335,12 +335,12 @@ static void PsAppConsole_RunVramProbe(PsAppConsoleContext *ctx,
         interval_ms = 5000U;
     }
 
-    xil_printf("[VRAM] begin samples=%u interval_ms=%u pc_win=0x%08x..0x%08x\r\n",
+    PsLog_Printf("[VRAM] begin samples=%u interval_ms=%u pc_win=0x%08x..0x%08x\r\n",
                (unsigned int)samples,
                (unsigned int)interval_ms,
                (unsigned int)PS_APP_CPUSET_PC_START,
                (unsigned int)PS_APP_CPUSET_PC_END);
-    xil_printf("[VRAM] fields: state/miss/fbseq/vreq/vwe/vblk/vnz + cpuset(sw/hw) + iwram(iw_win/iw_seen/iw_cnt)\r\n");
+    PsLog_Printf("[VRAM] fields: state/miss/fbseq/vreq/vwe/vblk/vnz + cpuset(sw/hw) + iwram(iw_win/iw_seen/iw_cnt)\r\n");
 
     for (idx = 0U; idx < samples; ++idx) {
         u32 ctrl = PsGbaRegs_Read(app->regs, GBA_REG_CTRL);
@@ -420,7 +420,7 @@ static void PsAppConsole_RunVramProbe(PsAppConsoleContext *ctx,
             rom_pc_hits++;
         }
 
-        xil_printf("[VRAM] i=%u pc=0x%08x region=%s state=0x%02x(%s) thumb=%u mode=0x%x frame=%u miss=%u vsync=%u fbseq=%u fbbuf=%u park=%u vreq=%u dreq=%u vwe=%u dwe=%u vblk=%u dblk=%u vnz=%u sw_win=%u hw_win=%u seen=%u cs_cnt=%u iw_win=%u iw_seen=%u iw_cnt=%u mem=0x%08x dma=0x%08x romsafe=%u\r\n",
+        PsLog_Printf("[VRAM] i=%u pc=0x%08x region=%s state=0x%02x(%s) thumb=%u mode=0x%x frame=%u miss=%u vsync=%u fbseq=%u fbbuf=%u park=%u vreq=%u dreq=%u vwe=%u dwe=%u vblk=%u dblk=%u vnz=%u sw_win=%u hw_win=%u seen=%u cs_cnt=%u iw_win=%u iw_seen=%u iw_cnt=%u mem=0x%08x dma=0x%08x romsafe=%u\r\n",
                    (unsigned int)idx,
                    (unsigned int)pc,
                    PsAppConsole_PcRegionName(pc),
@@ -457,7 +457,7 @@ static void PsAppConsole_RunVramProbe(PsAppConsoleContext *ctx,
         }
     }
 
-    xil_printf("[VRAM] summary dseq=%u dvreq=%u dvwe=%u dvblk=%u dpal=%u dvram=%u doam=%u sw_hits=%u hw_hits=%u write_state=%u waitwrite_state=%u pc_hits(bios=%u iwram=%u rom=%u)\r\n",
+    PsLog_Printf("[VRAM] summary dseq=%u dvreq=%u dvwe=%u dvblk=%u dpal=%u dvram=%u doam=%u sw_hits=%u hw_hits=%u write_state=%u waitwrite_state=%u pc_hits(bios=%u iwram=%u rom=%u)\r\n",
                (unsigned int)PsAppConsole_DeltaMasked(first_seq, last_seq, 0xFFFFFFFFU),
                (unsigned int)PsAppConsole_DeltaMasked(first_vreq, last_vreq, 0xFFU),
                (unsigned int)PsAppConsole_DeltaMasked(first_vwe, last_vwe, 0xFFU),
@@ -479,7 +479,7 @@ static void PsAppConsole_RunVramProbe(PsAppConsoleContext *ctx,
         u32 n0 = PsGbaRegs_Read(app->regs, GBA_REG_DDR_ATOM_NEXT0);
         u32 n1 = PsGbaRegs_Read(app->regs, GBA_REG_DDR_ATOM_NEXT1);
         u32 st = PsGbaRegs_Read(app->regs, GBA_REG_DDR_ATOM_STAT);
-        xil_printf("[VRAM] ddratom w0=0x%08x w1=0x%08x n0=0x%08x n1=0x%08x st=0x%08x sw_d0=%u sw_d1=%u\r\n",
+        PsLog_Printf("[VRAM] ddratom w0=0x%08x w1=0x%08x n0=0x%08x n1=0x%08x st=0x%08x sw_d0=%u sw_d1=%u\r\n",
                    (unsigned int)w0,
                    (unsigned int)w1,
                    (unsigned int)n0,
@@ -570,7 +570,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
         sample_ms = duration_ms;
     }
     if ((app->vdma == NULL) || (app->vdma->is_ready == 0U) || (app->vdma->frame_count == 0U)) {
-        xil_printf("[FPS] hdmi vdma not ready\r\n");
+        PS_CMD_ERROR(PS_CMD_FAILED, "[FPS] hdmi vdma not ready\r\n");
         return;
     }
 
@@ -594,7 +594,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
     /* EVIP FRAME_COUNT increments when it accepts a new input SOF. */
     evip_io = VideoOutXilinx_GetIo(&app->vdma->video_out);
     if (VideoOut_GetStatus(&evip_io, &evip_status) != 0) {
-        xil_printf("[FPS] EVIP status unavailable; frame rate not measured\r\n");
+        PS_CMD_ERROR(PS_CMD_FAILED, "[FPS] EVIP status unavailable; frame rate not measured\r\n");
         return;
     }
     start_evip_input_sof_count = evip_status.frame_count;
@@ -625,7 +625,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
         effective_sample_ms = sample_ms;
     }
 
-    xil_printf("[FPS] test start mode=display window=%u ms sample_req=%u ms sample_eff=%u ms\r\n",
+    PsLog_Printf("[FPS] test start mode=display window=%u ms sample_req=%u ms sample_eff=%u ms\r\n",
                (unsigned int)duration_ms,
                (unsigned int)sample_ms,
                (unsigned int)effective_sample_ms);
@@ -686,7 +686,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
     end_blit_count = app->video->blit_count;
     end_blit_total_us = app->video->window_copy_us;
     if (VideoOut_GetStatus(&evip_io, &evip_status) != 0) {
-        xil_printf("[FPS] EVIP status unavailable; frame rate not measured\r\n");
+        PS_CMD_ERROR(PS_CMD_FAILED, "[FPS] EVIP status unavailable; frame rate not measured\r\n");
         return;
     }
     end_evip_input_sof_count = evip_status.frame_count;
@@ -739,7 +739,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
                                ((u64)delta_blit_count * (u64)xtime_elapsed_ms)) :
                          0U;
 
-    xil_printf("[FPS] elapsed=%u ms xtime_scaled=%u ms tick_delta=%u park_idx_poll_delta=%u frame_begin=%u frame_end=%u cap_delta=%u blit_delta=%u ctrl=0x%08x->0x%08x lock=%u->%u cputurbo=%u->%u cycles_vsync_speed=%u->%u cycles_missing=%u->%u cycles_missing_delta=%u\r\n",
+    PsLog_Printf("[FPS] elapsed=%u ms xtime_scaled=%u ms tick_delta=%u park_idx_poll_delta=%u frame_begin=%u frame_end=%u cap_delta=%u blit_delta=%u ctrl=0x%08x->0x%08x lock=%u->%u cputurbo=%u->%u cycles_vsync_speed=%u->%u cycles_missing=%u->%u cycles_missing_delta=%u\r\n",
                (unsigned int)elapsed_ms,
                (unsigned int)xtime_elapsed_ms,
                (unsigned int)tick_delta,
@@ -759,7 +759,7 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
                (unsigned int)start_miss,
                (unsigned int)end_miss,
                (unsigned int)missing);
-    xil_printf("[FPS] park_idx_poll_hz=%u.%02u capture_seq_fps=%u.%02u ps_frame_submit_fps=%u.%02u evip_input_sof_fps=%u.%02u blit_capture_ratio=%u.%1u%% source_copy_avg_us=%u seq_gap_max=%u\r\n",
+    PsLog_Printf("[FPS] park_idx_poll_hz=%u.%02u capture_seq_fps=%u.%02u ps_frame_submit_fps=%u.%02u evip_input_sof_fps=%u.%02u blit_capture_ratio=%u.%1u%% source_copy_avg_us=%u seq_gap_max=%u\r\n",
                (unsigned int)(fb_flip_fps_x100 / 100U),
                (unsigned int)(fb_flip_fps_x100 % 100U),
                (unsigned int)(cap_fps_x100 / 100U),
@@ -772,21 +772,20 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
                (unsigned int)(present_ratio_x10 % 10U),
                (unsigned int)window_blit_avg_us,
                (unsigned int)app->video->blit_seq_gap_max);
-    xil_printf("[FPS] source_frame_content_changes=%u source_frame_content_change_hz=%u.%02u\r\n",
+    PsLog_Printf("[FPS] source_frame_content_changes=%u source_frame_content_change_hz=%u.%02u\r\n",
                (unsigned int)delta_blit_shadow_hash_change_count,
                (unsigned int)(blit_shadow_hash_change_hz_x100 / 100U),
                (unsigned int)(blit_shadow_hash_change_hz_x100 % 100U));
-    xil_printf("[BLIT_WINDOW] unsafe=%u timeout=%u bank=%u rom=%u writer=%u descriptor=%u submit=%u consecutive=%u\r\n",
+    PsLog_Printf("[BLIT_WINDOW] unsafe=%u timeout=%u bank=%u rom=%u writer=%u descriptor=%u submit=%u consecutive=%u\r\n",
                faults[0], faults[1], faults[2], faults[3], faults[4], faults[5], faults[6],
                peak_fail);
     if (last.peak > 16666U || (game && !PsGbaPerf_WithinLimit(missing, target))) {
         for (unsigned i=0; i<nburst; i++)
-            xil_printf("[MISS] ms=%u total=%u pc=%08x dma=%08x mem=%08x addr=%08x meta=%08x\r\n",
+            PsLog_Printf("[MISS] ms=%u total=%u pc=%08x dma=%08x mem=%08x addr=%08x meta=%08x\r\n",
                        burst[i].ms,burst[i].miss,burst[i].pc,burst[i].dma,burst[i].mem,burst[i].addr,burst[i].meta);
     }
-    /* Serialize only the final record, leaving interrupts enabled. */
-    vTaskSuspendAll();
-    xil_printf("\r\n[FPS_RESULT] valid=1 game=%u elapsed_ms=%u capture_seq_fps=%u.%02u ps_frame_submit_fps=%u.%02u evip_input_sof_fps=%u.%02u "
+
+    PsLog_Printf("\r\n[FPS_RESULT] valid=1 game=%u elapsed_ms=%u capture_seq_fps=%u.%02u ps_frame_submit_fps=%u.%02u evip_input_sof_fps=%u.%02u "
                "miss_start=%u miss_end=%u cycles_missing_delta=%u target_cycles_delta=%u cycles_missing_ppm=%u budget_ok=%u "
                "peak_miss=%u cap_gap_ms=%u submit_gap_ms=%u faults=%u ahead=%u dma_errors=%u consecutive=%u\r\n",
                game, elapsed_ms, cap_fps_x100/100U, cap_fps_x100%100U,
@@ -795,18 +794,13 @@ static void PsAppConsole_RunFpsTest(PsAppConsoleContext *ctx, u32 duration_ms, u
                (unsigned)PsGbaPerf_WithinLimit(missing, target), last.peak,
                PsAppTime_TicksToMsFloor(cap_gap), PsAppTime_TicksToMsFloor(submit_gap),
                faults[1]+faults[5]+faults[6]+dma_errors, last.ahead, dma_errors, peak_fail);
-    (void)xTaskResumeAll();
     return;
 invalid:
     app->video->perf_monitor = 0U;
-    vTaskSuspendAll();
-    xil_printf("\r\n[FPS_RESULT] valid=0 reason=runtime_changed\r\n");
-    (void)xTaskResumeAll();
+    PS_CMD_ERROR(PS_CMD_FAILED, "\r\n[FPS_RESULT] valid=0 reason=runtime_changed\r\n");
     return;
 timeout:
-    vTaskSuspendAll();
-    xil_printf("\r\n[FPS_RESULT] valid=0 reason=snapshot_timeout\r\n");
-    (void)xTaskResumeAll();
+    PS_CMD_ERROR(PS_CMD_FAILED, "\r\n[FPS_RESULT] valid=0 reason=snapshot_timeout\r\n");
 }
 
 #define CACHEPROF_BITMAP_WORDS 256U  /* 256*32 = 8192 bits */
@@ -827,7 +821,7 @@ static void PsAppConsole_RunCacheProf(PsAppConsoleContext *ctx, u32 duration_ms)
 
     for (u32 i = 0U; i < CACHEPROF_BITMAP_WORDS; i++) bitmap[i] = 0U;
 
-    xil_printf("[CACHEPROF] sampling %ums (free-running read loop)\r\n",
+    PsLog_Printf("[CACHEPROF] sampling %ums (free-running read loop)\r\n",
                (unsigned)duration_ms);
 
     XTime_GetTime(&tick_start);
@@ -851,9 +845,10 @@ static void PsAppConsole_RunCacheProf(PsAppConsoleContext *ctx, u32 duration_ms)
         while (w != 0U) { w &= (w - 1U); unique_sets++; }
     }
 
-    xil_printf("[CACHEPROF] elapsed=%llu us rom_samples=%u other=%u sets=%u/8192 coverage=%.1f%%\r\n",
+    const unsigned permille = (unique_sets * 1000U + 4096U) / 8192U;
+    PsLog_Printf("[CACHEPROF] elapsed=%llu us rom_samples=%u other=%u sets=%u/8192 coverage=%u.%u%%\r\n",
                elapsed_us, (unsigned)rom_samples, (unsigned)other_samples,
-               (unsigned)unique_sets, ((float)unique_sets * 100.0f) / 8192.0f);
+               (unsigned)unique_sets, permille / 10U, permille % 10U);
 }
 #undef CACHEPROF_BITMAP_WORDS
 
@@ -880,7 +875,7 @@ static void PsAppConsole_RunCpuSetProbe(PsAppConsoleContext *ctx, u32 samples, u
         interval_ms = 5000U;
     }
 
-    xil_printf("[CPUSET] begin samples=%u interval_ms=%u range=0x%08x..0x%08x\r\n",
+    PsLog_Printf("[CPUSET] begin samples=%u interval_ms=%u range=0x%08x..0x%08x\r\n",
                (unsigned int)samples,
                (unsigned int)interval_ms,
                (unsigned int)PS_APP_CPUSET_PC_START,
@@ -909,7 +904,7 @@ static void PsAppConsole_RunCpuSetProbe(PsAppConsoleContext *ctx, u32 samples, u
             hw_window_hits++;
         }
 
-        xil_printf("[CPUSET] i=%u pc=0x%08x sw_win=%u hw_win=%u seen=%u cnt=%u r0=0x%08x r1=0x%08x r2=0x%08x r4=0x%08x\r\n",
+        PsLog_Printf("[CPUSET] i=%u pc=0x%08x sw_win=%u hw_win=%u seen=%u cnt=%u r0=0x%08x r1=0x%08x r2=0x%08x r4=0x%08x\r\n",
                    (unsigned int)idx,
                    (unsigned int)pc,
                    (unsigned int)sw_in_window,
@@ -926,7 +921,7 @@ static void PsAppConsole_RunCpuSetProbe(PsAppConsoleContext *ctx, u32 samples, u
         }
     }
 
-    xil_printf("[CPUSET] summary cnt_first=%u cnt_last=%u delta=%u sw_hits=%u hw_hits=%u\r\n",
+    PsLog_Printf("[CPUSET] summary cnt_first=%u cnt_last=%u delta=%u sw_hits=%u hw_hits=%u\r\n",
                (unsigned int)first_count,
                (unsigned int)last_count,
                (unsigned int)((last_count - first_count) & 0xFFFFU),
@@ -954,10 +949,10 @@ static void PsAppConsole_RunDdrAtomProbe(PsAppConsoleContext *ctx, u32 samples, 
         interval_ms = 5000U;
     }
 
-    xil_printf("[DDRATOM] begin samples=%u interval_ms=%u\r\n",
+    PsLog_Printf("[DDRATOM] begin samples=%u interval_ms=%u\r\n",
                (unsigned int)samples,
                (unsigned int)interval_ms);
-    xil_printf("[DDRATOM] stat bits: b0=last_drift0 b1=last_drift1 b2=last_any b3=pending cnt_cmp/cnt_d0/cnt_d1 in [15:8]/[23:16]/[31:24]\r\n");
+    PsLog_Printf("[DDRATOM] stat bits: b0=last_drift0 b1=last_drift1 b2=last_any b3=pending cnt_cmp/cnt_d0/cnt_d1 in [15:8]/[23:16]/[31:24]\r\n");
 
     for (idx = 0U; idx < samples; ++idx) {
         u32 w0 = PsGbaRegs_Read(app->regs, GBA_REG_DDR_ATOM_WORD0);
@@ -969,7 +964,7 @@ static void PsAppConsole_RunDdrAtomProbe(PsAppConsoleContext *ctx, u32 samples, 
         u32 sw_d1 = (w1 != n1) ? 1U : 0U;
 
         last_stat = st;
-        xil_printf("[DDRATOM] i=%u w0=0x%08x w1=0x%08x n0=0x%08x n1=0x%08x st=0x%08x sw_d0=%u sw_d1=%u\r\n",
+        PsLog_Printf("[DDRATOM] i=%u w0=0x%08x w1=0x%08x n0=0x%08x n1=0x%08x st=0x%08x sw_d0=%u sw_d1=%u\r\n",
                    (unsigned int)idx,
                    (unsigned int)w0,
                    (unsigned int)w1,
@@ -984,7 +979,7 @@ static void PsAppConsole_RunDdrAtomProbe(PsAppConsoleContext *ctx, u32 samples, 
         }
     }
 
-    xil_printf("[DDRATOM] summary last_stat=0x%08x cmp=%u drift0=%u drift1=%u last(b0,b1,b2,b3)=(%u,%u,%u,%u)\r\n",
+    PsLog_Printf("[DDRATOM] summary last_stat=0x%08x cmp=%u drift0=%u drift1=%u last(b0,b1,b2,b3)=(%u,%u,%u,%u)\r\n",
                (unsigned int)last_stat,
                (unsigned int)((last_stat >> 8) & 0xFFU),
                (unsigned int)((last_stat >> 16) & 0xFFU),
@@ -1009,7 +1004,7 @@ static void PsAppConsole_RunPcTrace(PsAppConsoleContext *ctx, u32 samples) {
     app = ctx->runtime;
     if ((samples == 0U) || (samples > PCTRACE_MAX)) samples = 1024U;
 
-    xil_printf("[PCTRACE] capturing %u samples (pc+r0+r2)...\r\n", (unsigned)samples);
+    PsLog_Printf("[PCTRACE] capturing %u samples (pc+r0+r2)...\r\n", (unsigned)samples);
 
     for (i = 0U; i < samples; i++) {
         u32 mem = PsGbaRegs_Read(app->regs, GBA_REG_DEBUG_MEM);
@@ -1032,41 +1027,41 @@ static void PsAppConsole_RunPcTrace(PsAppConsoleContext *ctx, u32 samples) {
         else if (pc == 0U)         region = "NULL";
         else                       region = "OTHER";
 
-        xil_printf("%5u: 0x%08X %-5s st=0x%02X r0=0x%08X r2=0x%08X\r\n",
+        PsLog_Printf("%5u: 0x%08X %-5s st=0x%02X r0=0x%08X r2=0x%08X\r\n",
                    (unsigned)i, (unsigned)pc, region, (unsigned)st,
                    (unsigned)r0, (unsigned)r2);
     }
-    xil_printf("[PCTRACE] done %u samples\r\n", (unsigned)samples);
+    PsLog_Printf("[PCTRACE] done %u samples\r\n", (unsigned)samples);
 }
 #undef PCTRACE_MAX
 
 void PsAppConsole_PrintDiagnosticHelp(void) {
-    xil_printf("  status\r\n");
-    xil_printf("  diag\r\n");
-    xil_printf("  probe\r\n");
-    xil_printf("  chain\r\n");
-    xil_printf("  audit\r\n");
-    xil_printf("  fbscan\r\n");
-    xil_printf("  log input on|off\r\n");
-    xil_printf("  log fbscan on|off\r\n");
-    xil_printf("  log ddr on|off [interval_ticks]\r\n");
-    xil_printf("  log status\r\n");
-    xil_printf("  guard status|on|off|clear\r\n");
-    xil_printf("  ddrlog once\r\n");
-    xil_printf("  pixcap summary [buf]\r\n");
-    xil_printf("  pixcap row <y> [buf]\r\n");
-    xil_printf("  pixcap cmp <x> <y> [buf] [frame]\r\n");
-    xil_printf("  trace [samples] [interval_ms]\r\n");
-    xil_printf("  hangsnap [samples] [interval_ms]\r\n");
-    xil_printf("  cpusetprobe [samples] [interval_ms]\r\n");
-    xil_printf("  ddratomprobe [samples] [interval_ms]\r\n");
-    xil_printf("  vramonce\r\n");
-    xil_printf("  vramprobe [samples] [interval_ms]\r\n");
-    xil_printf("  vramdiag [samples] [interval_ms]\r\n");
-    xil_printf("  fps [seconds] [sample_ms]\r\n");
-    xil_printf("  power [seconds 1-600] [input_mV 4500-5500]\r\n");
-    xil_printf("  cacheprof [duration_ms]\r\n");
-    xil_printf("  pctrace [samples]\r\n");
+    PsLog_Printf("  status\r\n");
+    PsLog_Printf("  diag\r\n");
+    PsLog_Printf("  probe\r\n");
+    PsLog_Printf("  chain\r\n");
+    PsLog_Printf("  audit\r\n");
+    PsLog_Printf("  fbscan\r\n");
+    PsLog_Printf("  log input on|off\r\n");
+    PsLog_Printf("  log fbscan on|off\r\n");
+    PsLog_Printf("  log ddr on|off [interval_ticks]\r\n");
+    PsLog_Printf("  log status\r\n");
+    PsLog_Printf("  guard status|on|off|clear\r\n");
+    PsLog_Printf("  ddrlog once\r\n");
+    PsLog_Printf("  pixcap summary [buf]\r\n");
+    PsLog_Printf("  pixcap row <y> [buf]\r\n");
+    PsLog_Printf("  pixcap cmp <x> <y> [buf] [frame]\r\n");
+    PsLog_Printf("  trace [samples] [interval_ms]\r\n");
+    PsLog_Printf("  hangsnap [samples] [interval_ms]\r\n");
+    PsLog_Printf("  cpusetprobe [samples] [interval_ms]\r\n");
+    PsLog_Printf("  ddratomprobe [samples] [interval_ms]\r\n");
+    PsLog_Printf("  vramonce\r\n");
+    PsLog_Printf("  vramprobe [samples] [interval_ms]\r\n");
+    PsLog_Printf("  vramdiag [samples] [interval_ms]\r\n");
+    PsLog_Printf("  fps [seconds] [sample_ms]\r\n");
+    PsLog_Printf("  power [seconds 1-600] [input_mV 4500-5500]\r\n");
+    PsLog_Printf("  cacheprof [duration_ms]\r\n");
+    PsLog_Printf("  pctrace [samples]\r\n");
 }
 
 u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *cmd) {
@@ -1124,7 +1119,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
     if (strcmp(cmd, "guard") == 0) {
         arg1 = strtok(NULL, " \t");
         if ((arg1 == NULL) || (strcmp(arg1, "status") == 0)) {
-            xil_printf("[CMD] guard enable=%u active=%u cooldown=%u hold=%u recoveries=%u streak=%u last_bad_pc=0x%08x last_bad_mem=0x%08x last_bad_dma=0x%08x last_bad_status1=0x%08x\r\n",
+            PsLog_Printf("[CMD] guard enable=%u active=%u cooldown=%u hold=%u recoveries=%u streak=%u last_bad_pc=0x%08x last_bad_mem=0x%08x last_bad_dma=0x%08x last_bad_status1=0x%08x\r\n",
                        (unsigned int)(app->diag->pc_guard_enable != 0U),
                        (unsigned int)(app->diag->pc_guard_recovery_active != 0U),
                        (unsigned int)app->diag->pc_guard_cooldown_ticks,
@@ -1147,7 +1142,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
                     app->config->ctrl &= ~GBA_CTRL_ROM_LOADING;
                     commit_status = PsAppRuntime_ApplyShadowConfig(app);
                     if (commit_status != XST_SUCCESS) {
-                        xil_printf("[CMD] guard config commit failed status=%d\r\n", commit_status);
+                        PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] guard config commit failed status=%d\r\n", commit_status);
                     }
                 }
                 if ((app->diag->pc_guard_audio_restore_pending != 0U) &&
@@ -1160,7 +1155,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
                 app->diag->pc_guard_cooldown_ticks = 0U;
                 app->diag->pc_guard_reset_hold_ticks = 0U;
             }
-            xil_printf("[CMD] guard=%s\r\n",
+            PsLog_Printf("[CMD] guard=%s\r\n",
                        (app->diag->pc_guard_enable != 0U) ? "on" : "off");
             return 1U;
         }
@@ -1172,7 +1167,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
                 app->config->ctrl &= ~GBA_CTRL_ROM_LOADING;
                 commit_status = PsAppRuntime_ApplyShadowConfig(app);
                 if (commit_status != XST_SUCCESS) {
-                    xil_printf("[CMD] guard config commit failed status=%d\r\n", commit_status);
+                    PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] guard config commit failed status=%d\r\n", commit_status);
                 }
             }
             if ((app->diag->pc_guard_audio_restore_pending != 0U) &&
@@ -1189,11 +1184,11 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
             app->diag->pc_guard_last_bad_mem = 0U;
             app->diag->pc_guard_last_bad_dma = 0U;
             app->diag->pc_guard_last_trigger_tick = 0U;
-            xil_printf("[CMD] guard counters cleared\r\n");
+            PsLog_Printf("[CMD] guard counters cleared\r\n");
             return 1U;
         }
 
-        xil_printf("[CMD] usage: guard status|on|off|clear\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: guard status|on|off|clear\r\n");
         return 1U;
     }
 
@@ -1201,8 +1196,31 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         arg1 = strtok(NULL, " \t");
         arg2 = strtok(NULL, " \t");
 
+        if (arg1 && !strcmp(arg1, "level")) {
+            arg3 = strtok(NULL, " \t");
+            const char *module = arg3 ? arg2 : "all";
+            const char *level = arg3 ? arg3 : arg2;
+            if (!level || strtok(NULL, " \t") || !PsLog_SetLevel(module, level)) {
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: log level [module] <level>\r\n");
+            } else {
+                PsLog_Printf("[LOG] module=%s level=%s\r\n", module, level);
+            }
+            return 1U;
+        }
+        if (arg1 && !strcmp(arg1, "clear") && !arg2) {
+            PsLog_Clear();
+            PsLog_Printf("[LOG] counters cleared\r\n");
+            return 1U;
+        }
+        if (arg1 && !strcmp(arg1, "stats") && !arg2) {
+            PsLog_Status();
+            PsConsole_RxStats();
+            return 1U;
+        }
         if ((arg1 == NULL) || (strcmp(arg1, "status") == 0)) {
-            xil_printf("[CMD] log input=%s fbscan=%s ddr=%s interval_ticks=%u\r\n",
+            PsLog_Status();
+            PsConsole_RxStats();
+            PsLog_Printf("[CMD] log input=%s fbscan=%s ddr=%s interval_ticks=%u\r\n",
                        (app->diag->log_input_delta_enable != 0U) ? "on" : "off",
                        (app->diag->log_fbscan_auto_enable != 0U) ? "on" : "off",
                        (app->diag->log_ddr_enable != 0U) ? "on" : "off",
@@ -1212,25 +1230,25 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
 
         if (strcmp(arg1, "input") == 0) {
             if (PsAppConsole_ParseOnOff(arg2, &value) != 0) {
-                xil_printf("[CMD] usage: log input on|off\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: log input on|off\r\n");
                 return 1U;
             }
             app->diag->log_input_delta_enable = (u8)(value & 0x1U);
-            xil_printf("[CMD] log input=%s\r\n",
+            PsLog_Printf("[CMD] log input=%s\r\n",
                        (app->diag->log_input_delta_enable != 0U) ? "on" : "off");
             return 1U;
         }
 
         if (strcmp(arg1, "fbscan") == 0) {
             if (PsAppConsole_ParseOnOff(arg2, &value) != 0) {
-                xil_printf("[CMD] usage: log fbscan on|off\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: log fbscan on|off\r\n");
                 return 1U;
             }
             app->diag->log_fbscan_auto_enable = (u8)(value & 0x1U);
             if (app->diag->log_fbscan_auto_enable == 0U) {
                 app->diag->fbscan_tick = 0U;
             }
-            xil_printf("[CMD] log fbscan=%s\r\n",
+            PsLog_Printf("[CMD] log fbscan=%s\r\n",
                        (app->diag->log_fbscan_auto_enable != 0U) ? "on" : "off");
             return 1U;
         }
@@ -1239,7 +1257,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
             u32 interval_ticks;
             arg3 = strtok(NULL, " \t");
             if (PsAppConsole_ParseOnOff(arg2, &value) != 0) {
-                xil_printf("[CMD] usage: log ddr on|off [interval_ticks]\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: log ddr on|off [interval_ticks]\r\n");
                 return 1U;
             }
 
@@ -1248,7 +1266,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
                 if ((PsAppConsole_ParseU32Value(arg3, &interval_ticks) != 0) ||
                     (interval_ticks < PS_APP_DDRLOG_MIN_INTERVAL_TICKS) ||
                     (interval_ticks > PS_APP_DDRLOG_MAX_INTERVAL_TICKS)) {
-                    xil_printf("[CMD] range: interval_ticks=%u..%u\r\n",
+                    PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: interval_ticks=%u..%u\r\n",
                                (unsigned int)PS_APP_DDRLOG_MIN_INTERVAL_TICKS,
                                (unsigned int)PS_APP_DDRLOG_MAX_INTERVAL_TICKS);
                     return 1U;
@@ -1269,13 +1287,13 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
             app->diag->ddrlog_last_counts0 = 0U;
             app->diag->ddrlog_last_counts1 = 0U;
             app->diag->ddrlog_same_sample_count = 0U;
-            xil_printf("[CMD] log ddr=%s interval_ticks=%u\r\n",
+            PsLog_Printf("[CMD] log ddr=%s interval_ticks=%u\r\n",
                        (app->diag->log_ddr_enable != 0U) ? "on" : "off",
                        (unsigned int)app->diag->ddrlog_interval_ticks);
             return 1U;
         }
 
-        xil_printf("[CMD] usage: log input on|off | log fbscan on|off | log ddr on|off [interval_ticks] | log status\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: log input on|off | log fbscan on|off | log ddr on|off [interval_ticks] | log status\r\n");
         return 1U;
     }
 
@@ -1285,7 +1303,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
             PsAppDiag_PrintDdrLogSnapshot(diag, "cmd");
             return 1U;
         }
-        xil_printf("[CMD] usage: ddrlog once\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: ddrlog once\r\n");
         return 1U;
     }
 
@@ -1295,7 +1313,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
 
         arg1 = strtok(NULL, " \t");
         if (arg1 == NULL) {
-            xil_printf("[CMD] usage: pixcap summary [buf] | row <y> [buf] | cmp <x> <y> [buf] [frame]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap summary [buf] | row <y> [buf] | cmp <x> <y> [buf] [frame]\r\n");
             return 1U;
         }
 
@@ -1303,7 +1321,7 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
             arg2 = strtok(NULL, " \t");
             buf_idx = PsAppVideo_DefaultCaptureBuffer(video);
             if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &buf_idx) != 0)) {
-                xil_printf("[CMD] usage: pixcap summary [buf]\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap summary [buf]\r\n");
                 return 1U;
             }
             PsAppDiag_PrintPixcapSummary(diag, buf_idx & 0x1U);
@@ -1315,12 +1333,12 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
             arg3 = strtok(NULL, " \t");
             if ((arg2 == NULL) || (PsAppConsole_ParseU32Value(arg2, &value) != 0) ||
                 (value >= PS_APP_GBA_FRAME_HEIGHT)) {
-                xil_printf("[CMD] usage: pixcap row <y> [buf]\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap row <y> [buf]\r\n");
                 return 1U;
             }
             buf_idx = PsAppVideo_DefaultCaptureBuffer(video);
             if ((arg3 != NULL) && (PsAppConsole_ParseU32Value(arg3, &buf_idx) != 0)) {
-                xil_printf("[CMD] usage: pixcap row <y> [buf]\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap row <y> [buf]\r\n");
                 return 1U;
             }
             PsAppDiag_PrintPixcapRow(diag, buf_idx & 0x1U, value);
@@ -1339,28 +1357,28 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
                 (PsAppConsole_ParseU32Value(arg2, &x) != 0) ||
                 (PsAppConsole_ParseU32Value(arg3, &y) != 0) ||
                 (x >= PS_APP_GBA_FRAME_WIDTH) || (y >= PS_APP_GBA_FRAME_HEIGHT)) {
-                xil_printf("[CMD] usage: pixcap cmp <x> <y> [buf] [frame]\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap cmp <x> <y> [buf] [frame]\r\n");
                 return 1U;
             }
             buf_idx = PsAppVideo_DefaultCaptureBuffer(video);
             if ((arg4 != NULL) && (PsAppConsole_ParseU32Value(arg4, &buf_idx) != 0)) {
-                xil_printf("[CMD] usage: pixcap cmp <x> <y> [buf] [frame]\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap cmp <x> <y> [buf] [frame]\r\n");
                 return 1U;
             }
             frame_idx = PsAppVideo_DefaultFrameIndex(video);
             if ((arg5 != NULL) && (PsAppConsole_ParseU32Value(arg5, &frame_idx) != 0)) {
-                xil_printf("[CMD] usage: pixcap cmp <x> <y> [buf] [frame]\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap cmp <x> <y> [buf] [frame]\r\n");
                 return 1U;
             }
             if ((app->vdma->is_ready == 0U) || (frame_idx >= app->vdma->frame_count)) {
-                xil_printf("[CMD] pixcap cmp: invalid frame idx\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] pixcap cmp: invalid frame idx\r\n");
                 return 1U;
             }
             PsAppDiag_PrintPixcapCompare(diag, buf_idx & 0x1U, frame_idx, x, y);
             return 1U;
         }
 
-        xil_printf("[CMD] usage: pixcap summary [buf] | row <y> [buf] | cmp <x> <y> [buf] [frame]\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pixcap summary [buf] | row <y> [buf] | cmp <x> <y> [buf] [frame]\r\n");
         return 1U;
     }
 
@@ -1371,11 +1389,11 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         arg1 = strtok(NULL, " \t");
         arg2 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &samples) != 0)) {
-            xil_printf("[CMD] usage: trace [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: trace [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &interval_ms) != 0)) {
-            xil_printf("[CMD] usage: trace [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: trace [samples] [interval_ms]\r\n");
             return 1U;
         }
         PsAppDiag_PrintTrace(diag, samples, interval_ms);
@@ -1389,16 +1407,16 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         arg1 = strtok(NULL, " \t");
         arg2 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &samples) != 0)) {
-            xil_printf("[CMD] usage: hangsnap [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: hangsnap [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &interval_ms) != 0)) {
-            xil_printf("[CMD] usage: hangsnap [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: hangsnap [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((samples == 0U) || (samples > PS_APP_TRACE_MAX_SAMPLES) ||
             (interval_ms > 5000U)) {
-            xil_printf("[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
                        (unsigned int)PS_APP_TRACE_MAX_SAMPLES);
             return 1U;
         }
@@ -1414,15 +1432,15 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         arg1 = strtok(NULL, " \t");
         arg2 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &samples) != 0)) {
-            xil_printf("[CMD] usage: cpusetprobe [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cpusetprobe [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &interval_ms) != 0)) {
-            xil_printf("[CMD] usage: cpusetprobe [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cpusetprobe [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((samples == 0U) || (samples > PS_APP_TRACE_MAX_SAMPLES) || (interval_ms > 5000U)) {
-            xil_printf("[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
                        (unsigned int)PS_APP_TRACE_MAX_SAMPLES);
             return 1U;
         }
@@ -1438,15 +1456,15 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         arg1 = strtok(NULL, " \t");
         arg2 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &samples) != 0)) {
-            xil_printf("[CMD] usage: ddratomprobe [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: ddratomprobe [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &interval_ms) != 0)) {
-            xil_printf("[CMD] usage: ddratomprobe [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: ddratomprobe [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((samples == 0U) || (samples > PS_APP_TRACE_MAX_SAMPLES) || (interval_ms > 5000U)) {
-            xil_printf("[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
                        (unsigned int)PS_APP_TRACE_MAX_SAMPLES);
             return 1U;
         }
@@ -1467,15 +1485,15 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         arg1 = strtok(NULL, " \t");
         arg2 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &samples) != 0)) {
-            xil_printf("[CMD] usage: vramprobe [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: vramprobe [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &interval_ms) != 0)) {
-            xil_printf("[CMD] usage: vramprobe [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: vramprobe [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((samples == 0U) || (samples > PS_APP_TRACE_MAX_SAMPLES) || (interval_ms > 5000U)) {
-            xil_printf("[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
                        (unsigned int)PS_APP_TRACE_MAX_SAMPLES);
             return 1U;
         }
@@ -1491,15 +1509,15 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         arg1 = strtok(NULL, " \t");
         arg2 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &samples) != 0)) {
-            xil_printf("[CMD] usage: vramdiag [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: vramdiag [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &interval_ms) != 0)) {
-            xil_printf("[CMD] usage: vramdiag [samples] [interval_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: vramdiag [samples] [interval_ms]\r\n");
             return 1U;
         }
         if ((samples == 0U) || (samples > PS_APP_TRACE_MAX_SAMPLES) || (interval_ms > 5000U)) {
-            xil_printf("[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: samples=1..%u interval_ms=0..5000\r\n",
                        (unsigned int)PS_APP_TRACE_MAX_SAMPLES);
             return 1U;
         }
@@ -1520,15 +1538,15 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         }
 
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &seconds) != 0)) {
-            xil_printf("[CMD] usage: fps [seconds] [sample_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: fps [seconds] [sample_ms]\r\n");
             return 1U;
         }
         if ((arg2 != NULL) && (PsAppConsole_ParseU32Value(arg2, &sample_ms) != 0)) {
-            xil_printf("[CMD] usage: fps [seconds] [sample_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: fps [seconds] [sample_ms]\r\n");
             return 1U;
         }
         if ((seconds == 0U) || (seconds > 120U) || (sample_ms == 0U) || (sample_ms > 5000U)) {
-            xil_printf("[CMD] range: seconds=1..120 sample_ms=1..5000\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: seconds=1..120 sample_ms=1..5000\r\n");
             return 1U;
         }
 
@@ -1540,11 +1558,11 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         u32 duration_ms = 5000U;
         arg1 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &duration_ms) != 0)) {
-            xil_printf("[CMD] usage: cacheprof [duration_ms]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cacheprof [duration_ms]\r\n");
             return 1U;
         }
         if ((duration_ms == 0U) || (duration_ms > 30000U)) {
-            xil_printf("[CMD] range: duration_ms=1..30000\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: duration_ms=1..30000\r\n");
             return 1U;
         }
         PsAppConsole_RunCacheProf(ctx, duration_ms);
@@ -1555,11 +1573,11 @@ u8 PsAppConsole_HandleDiagnosticCommands(PsAppConsoleContext *ctx, const char *c
         u32 samples = 1024U;
         arg1 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &samples) != 0)) {
-            xil_printf("[CMD] usage: pctrace [samples]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: pctrace [samples]\r\n");
             return 1U;
         }
         if ((samples == 0U) || (samples > 4096U)) {
-            xil_printf("[CMD] range: samples=1..4096\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] range: samples=1..4096\r\n");
             return 1U;
         }
         PsAppConsole_RunPcTrace(ctx, samples);

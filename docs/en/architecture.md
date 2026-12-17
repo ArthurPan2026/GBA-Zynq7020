@@ -8,7 +8,7 @@
 
 *Fig. 1. Main payload paths on Zynq-7020. Capture BRAM belongs to the PL. Both DDR regions reside in external memory. Arrows omit control and acknowledgements.* [Draw.io source](../architecture/gba-overview.drawio)
 
-The processing system (PS) runs FreeRTOS, manages SD, saves, USB and the Chinese LVGL interface, and loads games into DDR. The GBA core in programmable logic (PL) reads ROM through the SDRAM channel. The PS reads completed 240 × 160 RGB565 frames from capture BRAM over AXI, converts them to XRGB8888 and submits safe DDR buffers. VDMA MM2S streams the selected menu or game frame to `gba_axis_nn_canvas` and `gba_axis_video_mode_route`. The PL scales by nearest neighbor and fills the border before EmbeddedVideoIP outputs HDMI.
+The processing system (PS) runs FreeRTOS, manages SD, saves, USB and the bilingual LVGL interface, and loads games into DDR. The GBA core in programmable logic (PL) reads ROM through the SDRAM channel. The PS reads completed 240 × 160 RGB565 frames from capture BRAM over AXI, converts them to XRGB8888 and submits safe DDR buffers. VDMA MM2S streams the selected menu or game frame to `gba_axis_nn_canvas` and `gba_axis_video_mode_route`. The PL scales by nearest neighbor and fills the border before EmbeddedVideoIP outputs HDMI.
 
 ## Audio
 
@@ -46,8 +46,12 @@ The PL initializes from [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem).
 
 ## Build and observation
 
-Open `vivado/gba-zynq7020.xpr`. FPGAFlow builds hardware, platform, app and boot, reusing hash-matched inputs. Use sibling repositories and `fpga-workspace.toml` for IP updates. Runs live in `build/fpga-flow/runs/`. EmbeddedVideoIP is pinned to 1.1.2, coreRevision 5, `panfpga.org:video:embedded_video_ip:2.0`. CPU Turbo defaults off.
+Open `vivado/gba-zynq7020.xpr`. FPGAFlow builds hardware, platform, app and boot, reusing hash-matched inputs. Use sibling repositories and `fpga-workspace.toml` for IP updates. Runs live in `build/fpga-flow/runs/`. EmbeddedVideoIP is pinned to 2.1.0, coreRevision 6, `ArthurPanFPGA:video:embedded_video_ip:2.1`. CPU Turbo defaults off.
 
 For EWRAM writes, `gba_memorymux` aligns data and `ddram_mux` places the four byte enables in the appropriate half of the 64-bit bus. Direct and queued requests retain the mask. Other targets retain read-modify-write. ROM, working RAM and saves use distinct access semantics.
 
 The [PS–PL contract](../../config/ps-pl-contract.json) generates C and RTL definitions. Separate mailboxes use sequence numbers and toggles for frame and performance snapshots. See [performance](performance.md) and [software architecture](software-architecture.md).
+
+## LedController 1.0.0
+
+The AXI4-Lite LED controller at `0x43030000` uses 100 MHz FCLK1 and its synchronized reset. A passive PCM tap samples accepted transfers. Every 20 ms the existing request/acknowledge mailbox carries the peak in the upper 16 bits of the audio debug word. A single PS service writes all ten brightness levels. The PS–PL ABI is `0x00020002`.

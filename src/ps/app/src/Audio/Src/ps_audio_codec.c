@@ -3,7 +3,7 @@
 #include "Audio/Lib/ea.h"
 #include "Audio/Lib/ea_zynq.h"
 #include "xparameters.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #if XPAR_EMBEDDED_AUDIO_IP_0_BASEADDR != 0x43020000U
 #error "Rebuild the Vitis platform from the audio-enabled GBA design"
@@ -13,13 +13,13 @@ static const AudioIP ip = {XPAR_EMBEDDED_AUDIO_IP_0_BASEADDR};
 void PsAudioCodec_PrintStats(void) {
     AudioStats snap;
     if (ea_snapshot(ip, &snap)) {
-        xil_printf("[AUDIO_IP] valid=0\r\n");
+        PsLog_Printf("[AUDIO_IP] valid=0\r\n");
         return;
     }
-    xil_printf("[AUDIO_IP] valid=1 epoch=%u status=%u flags=%u fill=%u",
+    PsLog_Printf("[AUDIO_IP] valid=1 epoch=%u status=%u flags=%u fill=%u",
         (unsigned)snap.epoch, (unsigned)ea_read(ip,EA_STATUS),
         (unsigned)ea_read(ip,EA_IRQ_STATUS), (unsigned)ea_read(ip,EA_TX_FILL));
-    xil_printf(" frames_lo=%u played_lo=%u underrun_lo=%u monitor_drop_lo=%u max_gap_lo=%u\r\n",
+    PsLog_Printf(" frames_lo=%u played_lo=%u underrun_lo=%u monitor_drop_lo=%u max_gap_lo=%u\r\n",
         (unsigned)snap.value[0], (unsigned)snap.value[1], (unsigned)snap.value[3],
         (unsigned)snap.value[5], (unsigned)snap.value[9]);
 }

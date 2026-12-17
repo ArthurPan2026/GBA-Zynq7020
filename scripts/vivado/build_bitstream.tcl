@@ -35,7 +35,7 @@ source [file join $script_dir profile_timing_scenarios.tcl]
 set evip_root [file normalize [file join $repo_root ip-repo embedded-video-ip]]
 set evip_version_file [file join $evip_root VERSION]
 set evip_ip_repo [file join $evip_root ip_repo]
-set evip_component [file join $evip_ip_repo panfpga embedded_video_ip component.xml]
+set evip_component [file join $evip_ip_repo ArthurPanFPGA embedded_video_ip component.xml]
 if {![file isfile $evip_version_file] || ![file isfile $evip_component]} {
     error "EmbeddedVideoIP release package is missing: $evip_root"
 }
@@ -196,14 +196,9 @@ proc verify_1080p60_mmcm_topology {} {
             error "serializer_mmcm/$source_pin is not connected to $buffer_cell/I"
         }
     }
-    foreach mode {480 720 1080p30 1080p60} {
-        set mode_clocks [get_clocks -quiet "evip_${mode}_*"]
-        if {[llength $mode_clocks] != 4} {
-            error "1080p60 experiment expected four constrained clocks for mode $mode, found [llength $mode_clocks]"
-        }
-    }
+    # V2.1 constrains the shared SD reference even for a four-mode TX.
     set profile_clock_names {}
-    foreach mode {480 720 1080p30 1080p60} {
+    foreach mode {480 sd 720 1080p30 1080p60} {
         set mode_clocks [get_clocks -quiet "evip_${mode}_*"]
         if {[llength $mode_clocks] != 4} {
             error "1080p60 experiment expected four constrained clocks for mode $mode, found [llength $mode_clocks]"
@@ -214,6 +209,7 @@ proc verify_1080p60_mmcm_topology {} {
         mmcm_feedback mmcm_feedback_1 raw_serial raw_serial_1 raw_pixel raw_pixel_1
         logic_pixel_raw logic_pixel_raw_1 monitor_raw monitor_raw_1
         serdes_pixel_clk serdes_pixel_clk_1
+        mmcm_feedback_2 raw_serial_2 raw_pixel_2 logic_pixel_raw_2 monitor_raw_2 serdes_pixel_clk_2
     }
     foreach {pin_pattern suffix} {
         *video_output/clocks/u_tmds_bufio/O serial
@@ -226,7 +222,7 @@ proc verify_1080p60_mmcm_topology {} {
         if {[llength $profile_pin] != 1} {
             error "Expected one clock output pin for $pin_pattern"
         }
-        foreach mode {480 720 1080p30 1080p60} {
+        foreach mode {480 sd 720 1080p30 1080p60} {
             set expected_clock "evip_${mode}_${suffix}"
             if {[lsearch -exact $profile_clocks $expected_clock] < 0} {
                 error "Clock output $pin_pattern is missing $expected_clock"
@@ -533,7 +529,7 @@ if {$synth_resume_ok} {
         error "Tracked project must contain exactly one zynq_gba_system.bd"
     }
     set audio_root [file join $repo_root ip-repo embedded-audio-ip]
-    set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo]] [current_project]
+    set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo] [file join $repo_root ip-repo led-controller ip_repo]] [current_project]
     if {![llength [get_files -quiet *ea_held_pcm.sv]]} {
         add_files -norecurse [file join $audio_root ip adapters ea_held_pcm.sv]
     }
@@ -549,9 +545,25 @@ if {$synth_resume_ok} {
     if {[llength $embedded_video_ip_bd_cell] != 1} {
         error "Tracked Block Design must contain exactly one hdmi_video_pipeline IP cell"
     }
-    log_step "Rebuild the Block Design for EmbeddedVideoIP 1.1 and the GBA NN canvas path"
+    log_step "Configure EmbeddedVideoIP 2.1 TX, EmbeddedAudioIP and LedController"
     evip_bd_configure_composite
     gba_bd_connect_audio
+    gba_bd_connect_led
+    # A frequency match alone does not prove synchronous operation.
+    foreach {driver sinks} {
+        ps_core/FCLK_CLK0 {hdmi_video_pipeline/hdmi_ref_clk}
+        ps_core/FCLK_CLK1 {gba_pl_top_0/clk_100 audio/aclk audio/audio_ref_clk hdmi_video_pipeline/audio_pcm_clk led_ctrl/s_axi_aclk hdmi_video_ctrl_ic/M02_ACLK hdmi_video_ctrl_ic/M03_ACLK}
+        ps_core/FCLK_CLK2 {hdmi_video_pipeline/aclk}
+        rst_100M/peripheral_aresetn {audio/aresetn led_ctrl/s_axi_aresetn hdmi_video_ctrl_ic/M02_ARESETN hdmi_video_ctrl_ic/M03_ARESETN}
+        rst_video_150M/peripheral_aresetn {hdmi_video_pipeline/aresetn}
+    } {
+        set expected_net [get_bd_nets -of_objects [get_bd_pins $driver]]
+        foreach sink $sinks {
+            if {[llength $expected_net] != 1 || [get_bd_nets -of_objects [get_bd_pins $sink]] ne $expected_net} {
+                error "Clock/reset domain mismatch: $driver -> $sink"
+            }
+        }
+    }
     if {[llength [get_bd_pins -quiet gba_pl_top_0/audio_sample_ce]] != 1 ||
         [get_property CONFIG.BITS [get_bd_cells audio]] != 24} {
         error "GBA PCM bridge or audio profile is stale"
@@ -559,9 +571,8 @@ if {$synth_resume_ok} {
     validate_bd_design
     set pipeline [get_bd_cells hdmi_video_pipeline]
     foreach {parameter expected} [list \
-        ENABLE_720P60 $evip_enable_720p60 \
-        ENABLE_1080P30 $evip_enable_1080p30 \
-        ENABLE_1080P60 $evip_enable_1080p60 \
+        DIRECTION 0 \
+        SUPPORTED_VICS $evip_supported_vics \
         DVI_ONLY $evip_dvi_only \
         ENABLE_HDMI_AUDIO $evip_enable_hdmi_audio \
         AUDIO_SAMPLE_RATE_HZ $evip_audio_sample_rate_hz \
@@ -584,6 +595,8 @@ if {$synth_resume_ok} {
     log_step "Applied current EmbeddedVideoIP consumer parameters to the Block Design"
     log_step "Refresh Block Design output products from current IP sources"
     generate_target all $bd
+    make_wrapper -files $bd -top -import -force
+    set_property top zynq_gba_system_wrapper [get_filesets sources_1]
     set bridge [file join $project_dir $project_name.gen sources_1 bd zynq_gba_system ip zynq_gba_system_gba_pl_top_0_0 synth zynq_gba_system_gba_pl_top_0_0.v]
     set bridge_fd [open $bridge r]
     set bridge_text [read $bridge_fd]
@@ -700,6 +713,29 @@ if {!$synth_complete} {
 set synth_checkpoint [file join $project_dir "$project_name.runs" synth_1 zynq_gba_system_wrapper.dcp]
 resume_checkpoint_record $repo_root $python_cmd $cache_script \
     $resume_manifest $resume_state $vivado_version synth $synth_checkpoint
+
+# Check the linked netlist before placement. Use the same pointer endpoints
+# and clock multiplicities as signoff, never a blanket CDC severity waiver.
+if {!$routed_resume_ok} {
+    set pre [file join $out_root reports pre-place]
+    file mkdir $pre
+    open_run synth_1
+    report_clocks -file [file join $pre clocks.rpt]
+    report_timing_summary -delay_type min_max -file [file join $pre timing.rpt]
+    report_exceptions -ignored -file [file join $pre ignored.rpt]
+    report_cdc -details -file [file join $pre cdc.rpt]
+    if {[llength [get_ports -quiet {leds[*]}]] != 10} { error "Missing LED channels" }
+    foreach group {480 sd 720 1080p30 1080p60} {
+        if {[llength [get_clocks -quiet "evip_${group}_*"]] != 4} { error "Incomplete EVIP clocks for $group" }
+    }
+    puts [run_cache_tool $python_cmd -c {import sys,pathlib;sys.path.insert(0,sys.argv[1]);from incremental_build_cache import combined_cdc_gate;ok,details=combined_cdc_gate(pathlib.Path(sys.argv[2]));print(details);sys.exit(int(not ok))} [file dirname $cache_script] [file join $pre cdc.rpt]]
+    set linked_synth [file join $pre linked_synth.dcp]
+    write_checkpoint -force $linked_synth
+    close_design
+    log_step "Pre-placement CDC checks passed"
+    qor_report_static_profile_scenarios $linked_synth [file join $pre profiles] \
+        $qor_policy_file $python_cmd $cache_script 1
+}
 
 #-----------------------------------------------------------------------------
 # Stage 3 — Implementation (incremental when possible)

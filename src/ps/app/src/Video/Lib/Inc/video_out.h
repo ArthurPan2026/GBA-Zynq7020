@@ -5,13 +5,19 @@
 
 #include <stdint.h>
 
-#define VIDEO_OUT_VERSION "1.1.2"
+#define VIDEO_OUT_VERSION "2.1.0"
 
 #define VIDEO_OUT_MODE_VIC_1_MASK  (1U << 0)
 #define VIDEO_OUT_MODE_VIC_4_MASK  (1U << 1)
 #define VIDEO_OUT_MODE_VIC_34_MASK (1U << 2)
 #define VIDEO_OUT_MODE_VIC_16_MASK (1U << 3)
-#define VIDEO_OUT_SUPPORTED_MODE_MASK 0x0fU
+#define VIDEO_OUT_MODE_VIC_2_MASK  (1U << 4)
+#define VIDEO_OUT_MODE_VIC_3_MASK  (1U << 5)
+#define VIDEO_OUT_MODE_VIC_17_MASK (1U << 6)
+#define VIDEO_OUT_MODE_VIC_18_MASK (1U << 7)
+#define VIDEO_OUT_MODE_VIC_19_MASK (1U << 8)
+#define VIDEO_OUT_MODE_COUNT 9U
+#define VIDEO_OUT_SUPPORTED_MODE_MASK 0x1ffU
 #define VIDEO_OUT_EDID_RETRY_LIMIT 3U
 
 #ifdef __cplusplus
@@ -19,10 +25,15 @@ extern "C" {
 #endif
 
 typedef enum {
-    VIDEO_OUT_MODE_480P60 = 0,
+    VIDEO_OUT_MODE_VGA = 0,
     VIDEO_OUT_MODE_720P60 = 1,
     VIDEO_OUT_MODE_1080P30 = 2,
-    VIDEO_OUT_MODE_1080P60 = 3
+    VIDEO_OUT_MODE_1080P60 = 3,
+    VIDEO_OUT_MODE_480P_4_3 = 4,
+    VIDEO_OUT_MODE_480P_16_9 = 5,
+    VIDEO_OUT_MODE_576P_4_3 = 6,
+    VIDEO_OUT_MODE_576P_16_9 = 7,
+    VIDEO_OUT_MODE_720P50 = 8
 } VideoOutMode;
 
 typedef enum {
@@ -45,7 +56,7 @@ typedef enum {
 } VideoOutPolicyStatus;
 
 typedef struct {
-    uint8_t output_mode_mask; /* Bit order is VIC 1, 4, 34, 16; VIC 1 is required. */
+    uint16_t output_mode_mask; /* Bit order is VIC 1, 4, 34, 16, 2, 3, 17, 18, 19; VIC 1 is required. */
     uint8_t dvi_only;
     uint8_t hdmi_audio_enabled;
     uint32_t max_tmds_clock_khz;
@@ -68,7 +79,7 @@ typedef struct {
     uint8_t mode_busy;
     uint8_t mode_error;
     uint8_t config_ready;
-    uint8_t output_mode_mask;
+    uint16_t output_mode_mask;
     uint8_t dvi_only;
     uint8_t hdmi_link_mode;
     uint8_t hdmi_audio_capable;
@@ -104,6 +115,7 @@ int VideoOut_GetBuildCapabilities(const VideoOutIo *io,
                                  VideoOutBuildCapabilities *capabilities);
 
 /* Select from the intersection of valid EDID timings and the XGUI build mask. */
+/* On success profile_index is the hardware VideoOutMode ID even for sparse masks. */
 VideoEdidStatus VideoOut_SelectEdidMode(
     const VideoEdidSinkCaps *sink,
     const VideoEdidTxCaps *transmitter,

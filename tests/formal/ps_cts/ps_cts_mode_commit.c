@@ -19,6 +19,7 @@ enum {
 
 typedef struct {
     uint32_t status;
+    uint32_t supported_vics;
     uint32_t control;
     uint32_t frame_count;
     uint32_t frame_errors;
@@ -35,6 +36,7 @@ static uint32_t formal_read_reg(void *context, uint32_t offset)
     switch (offset) {
     case FORMAL_CONTROL: return io->control;
     case FORMAL_STATUS: return io->status;
+    case 0x1cU: return io->supported_vics;
     case FORMAL_FRAME_COUNT: return io->frame_count;
     case FORMAL_ERRORS: return io->frame_errors;
     case FORMAL_AUDIO_STATUS: return io->audio_status;
@@ -65,7 +67,8 @@ void harness_video_mode_register_status_all_words(void)
     uint32_t rate_code = (value >> 22U) & 7U;
     uint32_t dvi_only = (value >> 10U) & 1U;
     uint32_t hdmi_link = (value >> 11U) & 1U;
-    uint32_t mode_mask = (value >> 6U) & 15U;
+    uint32_t mode_mask = nondet_uint() & 511U;
+    fake.supported_vics = mode_mask;
     int result;
 
     fake.status = value;
@@ -86,7 +89,7 @@ void harness_video_mode_register_status_all_words(void)
     assert(decoded.enabled == (value & 1U));
     assert(decoded.mode_busy == ((value >> 1U) & 1U));
     assert(decoded.mode_error == ((value >> 2U) & 1U));
-    assert(decoded.active_mode == ((value >> 3U) & 3U));
+    assert(decoded.active_mode == ((value >> 25U) & 15U));
     assert(decoded.config_ready == ((value >> 5U) & 1U));
     assert(decoded.output_mode_mask == mode_mask);
     assert(decoded.dvi_only == dvi_only);
@@ -112,7 +115,9 @@ typedef struct {
 
 static const FormalMode modes[] = {
     {1U, 640U, 480U}, {4U, 1280U, 720U},
-    {34U, 1920U, 1080U}, {16U, 1920U, 1080U}
+    {34U, 1920U, 1080U}, {16U, 1920U, 1080U},
+    {2U, 720U, 480U}, {3U, 720U, 480U}, {17U, 720U, 576U},
+    {18U, 720U, 576U}, {19U, 1280U, 720U}
 };
 
 void harness_video_mode_commit_atomic_register_protocol(void)
@@ -170,7 +175,7 @@ void harness_video_mode_commit_atomic_register_protocol(void)
     assert(fake.write_values[0] ==
            ((uint32_t)modes[mode].height << 16U) + modes[mode].width);
     assert(fake.write_offsets[1] == FORMAL_CONTROL);
-    expected_control = 0x80U | ((uint32_t)mode << 1U) | enabled;
+    expected_control = 0x80U | ((uint32_t)mode << 9U) | enabled;
     expected_control |= ((uint32_t)hdmi << 3U) | ((uint32_t)ycbcr << 4U);
     expected_control |= ((uint32_t)audio << 5U) | ((uint32_t)(muted || !hdmi) << 6U);
     assert(fake.write_values[1] == expected_control);
@@ -192,7 +197,7 @@ void harness_video_mode_commit_rejects_invalid_request(void)
     uint8_t missing = nondet_uchar();
     uint16_t width = nondet_ushort();
     uint16_t height = nondet_ushort();
-    uint8_t mode_bit = 0U;
+    uint16_t mode_bit = 0U;
     uint8_t geometry_valid = 0U;
     uint8_t hdmi;
     unsigned int index;
@@ -203,15 +208,15 @@ void harness_video_mode_commit_rejects_invalid_request(void)
     selection.lpcm_channels = nondet_uchar();
     selection.lpcm_sample_rates = nondet_uchar();
     selection.lpcm_sample_sizes = nondet_uchar();
-    caps.output_mode_mask = nondet_uchar();
+    caps.output_mode_mask = nondet_ushort();
     caps.dvi_only = nondet_uchar();
     caps.hdmi_audio_enabled = nondet_uchar();
     caps.lpcm_max_channels = nondet_uchar();
     caps.lpcm_sample_rates = nondet_uchar();
     caps.lpcm_sample_sizes = nondet_uchar();
-    for (index = 0U; index < 4U; ++index) {
+    for (index = 0U; index < 9U; ++index) {
         if (vic == modes[index].vic) {
-            mode_bit = (uint8_t)(1U << index);
+            mode_bit = (uint16_t)(1U << index);
             geometry_valid = (uint8_t)(width == modes[index].width && height == modes[index].height);
         }
     }
@@ -224,7 +229,7 @@ void harness_video_mode_commit_rejects_invalid_request(void)
     /* 任一约束失效即可构成无效请求，包括多个条件同时失效。 */
     __CPROVER_assume((missing & 31U) != 0U || protocol > 1U ||
                      !(caps.output_mode_mask & mode_bit) || !geometry_valid ||
-                     !(caps.output_mode_mask & 1U) || caps.output_mode_mask > 0x0fU ||
+                     !(caps.output_mode_mask & 1U) || caps.output_mode_mask > 511U ||
                      caps.dvi_only > 1U || caps.hdmi_audio_enabled > 1U ||
                      color > 1U || audio > 1U || muted > 1U || enabled > 1U ||
                      (caps.hdmi_audio_enabled &&
@@ -262,7 +267,7 @@ void harness_video_mode_dvi_safe_and_disconnect(void)
         assert(fake.write_offsets[0] == FORMAL_INPUT_SIZE);
         assert(fake.write_values[0] == ((480U << 16U) | 640U));
         assert(fake.write_offsets[1] == FORMAL_CONTROL);
-        assert(fake.write_values[1] == ((fake.control & ~0xfeU) | 0xc0U));
+        assert(fake.write_values[1] == ((fake.control & ~0x1ef8U) | 0xc0U));
     }
     assert(fake.write_overflow == 0U);
 }

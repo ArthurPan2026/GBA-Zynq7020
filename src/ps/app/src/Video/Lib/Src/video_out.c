@@ -11,7 +11,7 @@
 #define REG_AUDIO_STATUS  0x18U
 
 #define CTRL_ENABLE       (1U << 0)
-#define CTRL_MODE_SHIFT   1U
+#define CTRL_MODE_SHIFT   9U
 #define CTRL_HDMI_LINK    (1U << 3)
 #define CTRL_YCBCR        (1U << 4)
 #define CTRL_HDMI_AUDIO   (1U << 5)
@@ -22,9 +22,9 @@
 #define STATUS_ENABLED       (1U << 0)
 #define STATUS_MODE_BUSY    (1U << 1)
 #define STATUS_MODE_ERROR   (1U << 2)
-#define STATUS_ACTIVE_SHIFT 3U
+#define STATUS_ACTIVE_SHIFT 25U
 #define STATUS_CONFIG_READY (1U << 5)
-#define STATUS_MODE_MASK_SHIFT 6U
+#define REG_SUPPORTED_VICS 0x1cU
 #define STATUS_DVI_ONLY     (1U << 10)
 #define STATUS_HDMI_LINK    (1U << 11)
 #define STATUS_HDMI_AUDIO_CAPABLE (1U << 21)
@@ -53,11 +53,8 @@ typedef struct {
     uint8_t rank;
 } VideoOutModeProfile;
 
-static const VideoOutModeProfile kVideoOutProfiles[4] = {
-    {1U, 640U, 480U, 25179U, 160U, 16U, 96U, 45U, 10U, 2U, 0U, 0U, 1U},
-    {4U, 1280U, 720U, 74250U, 370U, 110U, 40U, 30U, 5U, 5U, 1U, 1U, 2U},
-    {34U, 1920U, 1080U, 74250U, 280U, 88U, 44U, 45U, 4U, 5U, 1U, 1U, 3U},
-    {16U, 1920U, 1080U, 148500U, 280U, 88U, 44U, 45U, 4U, 5U, 1U, 1U, 4U}
+static const VideoOutModeProfile kVideoOutProfiles[VIDEO_OUT_MODE_COUNT] = {
+#include "video_modes.inc"
 };
 
 static int VideoOut_ValidIo(const VideoOutIo *io)
@@ -65,22 +62,19 @@ static int VideoOut_ValidIo(const VideoOutIo *io)
     return io != 0 && io->read_reg != 0 && io->write_reg != 0;
 }
 
-static uint8_t VideoOut_ModeBit(uint8_t vic)
+static uint16_t VideoOut_ModeBit(uint8_t vic)
 {
-    switch (vic) {
-    case 1U: return (uint8_t)VIDEO_OUT_MODE_VIC_1_MASK;
-    case 4U: return (uint8_t)VIDEO_OUT_MODE_VIC_4_MASK;
-    case 34U: return (uint8_t)VIDEO_OUT_MODE_VIC_34_MASK;
-    case 16U: return (uint8_t)VIDEO_OUT_MODE_VIC_16_MASK;
-    default: return 0U;
-    }
+    for (size_t i = 0; i < VIDEO_OUT_MODE_COUNT; ++i)
+        if (kVideoOutProfiles[i].vic == vic)
+            return (uint16_t)(1U << i);
+    return 0U;
 }
 
 static int VideoOut_ModeId(uint8_t vic, VideoOutMode *mode,
                            uint16_t *width, uint16_t *height)
 {
     size_t index;
-    for (index = 0U; index < 4U; ++index) {
+    for (index = 0U; index < VIDEO_OUT_MODE_COUNT; ++index) {
         if (kVideoOutProfiles[index].vic == vic) {
             if (mode != 0)
                 *mode = (VideoOutMode)index;
@@ -98,7 +92,7 @@ static int VideoOut_ValidCapabilities(const VideoOutBuildCapabilities *caps)
 {
     return caps != 0 &&
            (caps->output_mode_mask & VIDEO_OUT_MODE_VIC_1_MASK) != 0U &&
-           (caps->output_mode_mask & (uint8_t)~VIDEO_OUT_SUPPORTED_MODE_MASK) == 0U &&
+           (caps->output_mode_mask & (uint16_t)~VIDEO_OUT_SUPPORTED_MODE_MASK) == 0U &&
            caps->dvi_only <= 1U &&
            caps->hdmi_audio_enabled <= 1U &&
            (!caps->hdmi_audio_enabled ||
@@ -145,7 +139,7 @@ int VideoOut_GetBuildCapabilities(const VideoOutIo *io,
     state = io->read_reg(io->context, REG_STATUS);
     memset(capabilities, 0, sizeof(*capabilities));
     capabilities->output_mode_mask =
-        (uint8_t)((state >> STATUS_MODE_MASK_SHIFT) & 0x0fU);
+        (uint16_t)io->read_reg(io->context, REG_SUPPORTED_VICS);
     capabilities->dvi_only = (uint8_t)((state & STATUS_DVI_ONLY) != 0U);
     capabilities->hdmi_audio_enabled =
         (uint8_t)((state & STATUS_HDMI_AUDIO_CAPABLE) != 0U);
@@ -185,7 +179,9 @@ VideoEdidStatus VideoOut_SelectEdidMode(
     const VideoOutBuildCapabilities *capabilities,
     VideoEdidSelection *selection)
 {
-    VideoEdidProfile filtered[4];
+    VideoEdidProfile filtered[VIDEO_OUT_MODE_COUNT];
+    uint8_t mode_ids[VIDEO_OUT_MODE_COUNT];
+    VideoEdidStatus result;
     VideoEdidTxCaps tx;
     size_t count = 0U;
     size_t index;
@@ -216,11 +212,12 @@ VideoEdidStatus VideoOut_SelectEdidMode(
     if (capabilities->lpcm_sample_sizes != 0U)
         tx.lpcm_sample_sizes &= capabilities->lpcm_sample_sizes;
 
-    for (index = 0U; index < 4U; ++index) {
+    for (index = 0U; index < VIDEO_OUT_MODE_COUNT; ++index) {
         const VideoOutModeProfile *source = &kVideoOutProfiles[index];
         VideoEdidProfile *target;
-        if ((capabilities->output_mode_mask & VideoOut_ModeBit(source->vic)) == 0U)
+        if ((capabilities->output_mode_mask & (1U << index)) == 0U)
             continue;
+        mode_ids[count] = (uint8_t)index;
         target = &filtered[count++];
         target->vic = source->vic;
         target->rank = source->rank;
@@ -241,7 +238,10 @@ VideoEdidStatus VideoOut_SelectEdidMode(
     }
     if (count == 0U)
         return VIDEO_EDID_STATUS_INVALID_ARGUMENT;
-    return VideoEdid_SelectMode(sink, &tx, filtered, count, selection);
+    result = VideoEdid_SelectMode(sink, &tx, filtered, count, selection);
+    if (result == VIDEO_EDID_STATUS_OK)
+        selection->profile_index = mode_ids[selection->profile_index];
+    return result;
 }
 
 int VideoOut_ConfigureMode(const VideoOutIo *io,
@@ -256,7 +256,7 @@ int VideoOut_ConfigureMode(const VideoOutIo *io,
 {
     VideoOutMode mode;
     uint16_t expected_width, expected_height;
-    uint8_t mode_bit;
+    uint16_t mode_bit;
     uint8_t use_hdmi;
     uint8_t use_ycbcr;
     uint8_t use_audio;
@@ -325,7 +325,20 @@ VideoOutPolicyStatus VideoOut_UpdateConnection(
         connection == 0 || selection == 0 || hpd_high > 1U)
         return VIDEO_OUT_POLICY_ERROR;
 
-    if (!hpd_high) {
+    read_status = VIDEO_EDID_STATUS_READ_ERROR;
+    if (hpd_high) {
+        if (!connection->hpd_was_high) {
+            if (VideoOut_ForceDviSafe(io) != 0)
+                return VIDEO_OUT_POLICY_ERROR;
+            connection->hpd_was_high = 1U;
+            connection->retry_count = 0U;
+            connection->fallback_active = 0U;
+        }
+
+        read_status = VideoEdid_ReadSink(reader, &sink);
+    }
+
+    if (!hpd_high || read_status == VIDEO_EDID_STATUS_HPD_CHANGED) {
         current_control = VideoOut_ReadControl(io);
         if (connection->hpd_was_high || connection->retry_count ||
             connection->fallback_active ||
@@ -337,20 +350,11 @@ VideoOutPolicyStatus VideoOut_UpdateConnection(
         connection->hpd_was_high = 0U;
         connection->retry_count = 0U;
         connection->fallback_active = 0U;
-        connection->last_edid_status = VIDEO_EDID_STATUS_READ_ERROR;
+        connection->last_edid_status = read_status;
         memset(selection, 0, sizeof(*selection));
         return VIDEO_OUT_POLICY_DISCONNECTED;
     }
 
-    if (!connection->hpd_was_high) {
-        if (VideoOut_ForceDviSafe(io) != 0)
-            return VIDEO_OUT_POLICY_ERROR;
-        connection->hpd_was_high = 1U;
-        connection->retry_count = 0U;
-        connection->fallback_active = 0U;
-    }
-
-    read_status = VideoEdid_ReadSink(reader, &sink);
     connection->last_edid_status = read_status;
     if (read_status == VIDEO_EDID_STATUS_OK) {
         select_status = VideoOut_SelectEdidMode(&sink, transmitter,
@@ -391,7 +395,7 @@ int VideoOut_ForceDviSafe(const VideoOutIo *io)
         return -1;
     io->write_reg(io->context, REG_INPUT_SIZE, (480U << 16) | 640U);
     control = VideoOut_ReadControl(io);
-    control &= ~(CTRL_COMMIT | (3U << CTRL_MODE_SHIFT) | CTRL_HDMI_LINK |
+    control &= ~(CTRL_COMMIT | (15U << CTRL_MODE_SHIFT) | CTRL_HDMI_LINK |
                  CTRL_YCBCR | CTRL_HDMI_AUDIO | CTRL_AUDIO_MUTE);
     control |= CTRL_AUDIO_MUTE | CTRL_COMMIT;
     return VideoOut_WriteControl(io, control);
@@ -440,9 +444,9 @@ int VideoOut_GetStatus(const VideoOutIo *io, VideoOutStatus *status)
     status->enabled = (uint8_t)((state & STATUS_ENABLED) != 0U);
     status->mode_busy = (uint8_t)((state & STATUS_MODE_BUSY) != 0U);
     status->mode_error = (uint8_t)((state & STATUS_MODE_ERROR) != 0U);
-    status->active_mode = (state >> STATUS_ACTIVE_SHIFT) & 3U;
+    status->active_mode = (state >> STATUS_ACTIVE_SHIFT) & 15U;
     status->config_ready = (uint8_t)((state & STATUS_CONFIG_READY) != 0U);
-    status->output_mode_mask = (uint8_t)((state >> STATUS_MODE_MASK_SHIFT) & 0x0fU);
+    status->output_mode_mask = (uint16_t)io->read_reg(io->context, REG_SUPPORTED_VICS);
     status->dvi_only = (uint8_t)((state & STATUS_DVI_ONLY) != 0U);
     status->hdmi_link_mode = (uint8_t)((state & STATUS_HDMI_LINK) != 0U);
     status->frame_count = io->read_reg(io->context, REG_FRAME_COUNT);

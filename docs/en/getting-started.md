@@ -4,19 +4,45 @@
 
 ## Boot from SD
 
-1. Back up your card and saves. Download `BOOT.BIN` and `SHA256SUMS` from [v1.1.2](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.2). Check the image with `sha256sum BOOT.BIN`. The ZIP is for developers who need the bitstream, XSA, FSBL, PS initialization files and ELF.
+1. Back up your card and saves. Download `BOOT.BIN` and `SHA256SUMS` from [v1.1.3](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.3). Check the image with `sha256sum BOOT.BIN`. The ZIP is for developers who need the bitstream, XSA, FSBL, PS initialization files and ELF.
 2. Put `BOOT.BIN` at the root of the FAT32 card. Put legally obtained `.gba` files in `games/` with unique base names. Remove any external `boot.rom` from the card root to use the built-in BIOS.
-3. With the Zybo Z7-20 powered off, select SD boot, insert the card, connect HDMI and a controller, then apply power. The menu is in Chinese. Select a title after scanning. See [input](input.md).
+3. With the Zybo Z7-20 powered off, select SD boot, insert the card, connect HDMI and a controller, then apply power. The default menu language is English. Select a title after scanning. See [input](input.md).
 4. At 115200 baud, run `rom list` to inspect the scan and `rom status` to check the loaded title. On `[FATFS] unsafe FAT32`, stop and recover the data on a computer before retrying. Read the [save policy](architecture.md).
+
+## Display and LEDs in v1.1.3
+
+The v1.1.3 menu starts in English unless a saved preference selects Simplified Chinese. Press Y or use SW2 to open settings. Select **Language** and press A. The interface updates in place. Allow at least two seconds of idle time for the SD write. Game filenames retain their original spelling. Select **Controller → Map buttons** to set up a pad. See the [controller guide](input.md).
+
+At startup LD3 through LD0 light in sequence. LD6 and LD5 exchange cyan and violet, meet in white and fade into the normal indicators. The sequence lasts three seconds and runs alongside the UI. Off suppresses it. Game loading, storage alerts and the self-test take priority. Run `led intro` at the idle menu to replay it.
+
+Use matching hardware and software built from v1.1.3 sources. Auto tries supported modes in this order — 1080p60, 720p60, 1080p30 and 640×480. The serializer has a known minimum-period exception at 1080p60. For a blank screen, hold BTN4 and BTN5 together during startup to request VGA-resolution DVI. Check the actual picture as well as the frame counters.
+
+Select LED in system settings. Press A to cycle modes and Up or Down to adjust brightness. In Classic, LD5 indicates system activity and LD3, LD2, LD1 and LD0 show load progress or volume from left to right. LD6 turns blue during loading, amber during writes and briefly green on successful saves. Red indicates a storage error. Check the serial log. Off disables LED alerts. Wait for changes to reach `0:/gba113.cfg` before switching off.
+
+```text
+led status
+led intro
+led mode classic|music|minimal|diagnostic|off
+led brightness 25|50|75|100
+led test
+led auto
+```
+
+Music, load animation and the self-test follow the same direction. After the four single-color LEDs, the test cycles red, green and blue on LD6 (left) and LD5 (right). Diagnostic mode assigns frame activity to LD0, video to LD1, audio to LD2 and save errors to LD3.
+
+## Serial console and time setting
+
+Use 115200 baud, 8N1. Run `log stats` for the transmit queue and receive ring high-water marks and errors. The queue counts messages and the ring counts bytes. Use `log level video warn` to limit video messages and `log level all info` to restore defaults. The `log clear` command resets transmit statistics. Receive errors accumulate from startup. Automation uses `transaction-v1`. After negotiation the host matches BEGIN, DATA and END to the request ID. Background records use !EVENT. Type `protocol exit` on its own to restore interaction after a host disconnect. Input lines include the header and allow up to 191 bytes.
+
+For games that need the current date, check `rtc status`. If the clock is off, verify the host time, close other serial clients and run `python scripts/board/rtc_auto_calibrate.py` to select the board and set the clock. This updates time records. A saved timestamp cannot determine time spent powered off. Most games need no calibration at startup.
 
 ## Build from source
 
-Install Vivado/Vitis 2025.2.1 with Zynq-7000 support and Zybo Z7-20 board files. Use Python 3.15 in a virtual environment.
+Install Vivado/Vitis 2025.2.1 with Zynq-7000 support and Zybo Z7-20 board files. Use Python 3.15 in a virtual environment. Run the following commands from the extracted v1.1.3 archive. The bundled FPGAFlow 1.5.0 wheel is a project build with transaction-v1 support.
 
 ```sh
-git clone --branch v1.2.0 https://github.com/ArthurPan2026/FPGAFlow.git
-python3.15 -m pip install './FPGAFlow[uart]'
-git clone https://github.com/ArthurPan2026/GBA-Zynq7020.git
+python3.15 -m pip install --force-reinstall ./fpga_flow-1.5.0-py3-none-any.whl pyserial
+git clone --branch v1.1.3 https://github.com/ArthurPan2026/GBA-Zynq7020.git
 cd GBA-Zynq7020
 ```
 
@@ -36,9 +62,10 @@ hw_server_url = "tcp:127.0.0.1:3121"
 port = "/dev/ttyUSB1"
 ```
 
-The project already contains both locked IP snapshots. Check inventory before launching a build.
+The project already contains three locked IP snapshots. Check inventory before launching a build.
 
 ```sh
+export FPGA_FLOW_LOCAL_CONFIG="$PWD/fpga-flow.local.toml"
 fpga-flow --project fpga-project.toml inventory
 fpga-flow --project fpga-project.toml plan --target zybo_z7_20
 fpga-flow --project fpga-project.toml build --stage app --with-deps

@@ -22,6 +22,7 @@ extern "C" {
 
 void PsAppInput_Init(PsAppInputContext *ctx);
 void PsAppInput_Service(PsAppInputContext *ctx);
+void PsAppInput_Drain(PsAppInputContext *ctx);
 void PsAppInput_EndGame(PsAppInputContext *ctx);
 void PsAppInput_BeginGame(PsAppInputContext *ctx);
 void PsAppInput_PublishFrame(PsAppInputContext *ctx, u32 frame_token);

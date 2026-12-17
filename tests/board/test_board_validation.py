@@ -42,8 +42,13 @@ class BoardValidationTests(unittest.TestCase):
                     if byte == 13:
                         command = pending.decode("utf-8", errors="replace")
                         pending.clear()
+                        tag, command = command.split(" ", 1)
                         captured.append(command)
-                        if command == "help":
+                        if command == "protocol info":
+                            response = "protocol=1\r\n"
+                        elif command == "protocol exit":
+                            response = ""
+                        elif command == "help":
                             response = "rom status\r\n> "
                         elif command == "rom status":
                             response = (
@@ -74,7 +79,11 @@ class BoardValidationTests(unittest.TestCase):
                             )
                         else:
                             response = f"[CMD] unknown: {command}\r\n> "
-                        os.write(master, response.encode("utf-8"))
+                        rows = response.removesuffix("> ").splitlines()
+                        frames = [tag + " BEGIN", "!EVENT seq=42 module=UI > [CMD] stale"]
+                        frames.extend(tag + " DATA " + row for row in rows)
+                        frames.append(tag + " END status=OK code=0")
+                        os.write(master, ("\r\n".join(frames) + "\r\n").encode())
                     elif byte not in (10,):
                         pending.append(byte)
 

@@ -1,4 +1,5 @@
 #include "App/Src/ps_app_console_internal.h"
+#include "Common/Inc/ps_settings.h"
 #include "App/Inc/ps_app_console_line.h"
 
 #include <stdlib.h>
@@ -6,7 +7,61 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
-#include "xil_printf.h"
+#include "xuartps_hw.h"
+#include "xinterrupt_wrap.h"
+
+/* The 100 Hz scheduler cannot poll a 64-byte FIFO fast enough at 115200.
+ * Single CPU, single ISR producer, single console consumer. Reserve enough
+ * space for two full lines. Only the consumer parses or formats text. */
+enum { RX_SIZE = 512, RX_MASK = RX_SIZE - 1 };
+#define RX_BAD (XUARTPS_IXR_PARITY | XUARTPS_IXR_FRAMING | XUARTPS_IXR_OVER)
+static u8 rx_data[RX_SIZE];
+static unsigned rx_read, rx_write, rx_errors, rx_full, rx_high;
+
+static void rx_isr(void *arg) {
+    XUartPs *uart = arg;
+    const UINTPTR base = uart->Config.BaseAddress;
+    const u32 flags = XUartPs_ReadReg(base, XUARTPS_ISR_OFFSET);
+    XUartPs_WriteReg(base, XUARTPS_ISR_OFFSET, flags & (RX_BAD | XUARTPS_IXR_RXOVR));
+    if (flags & RX_BAD) ++rx_errors;
+    unsigned in = rx_write;
+    unsigned out = __atomic_load_n(&rx_read, __ATOMIC_ACQUIRE);
+    for (unsigned n = 0; n < 64U && XUartPs_IsReceiveData(base); ++n) {
+        u8 byte = (u8)XUartPs_ReadReg(base, XUARTPS_FIFO_OFFSET);
+        if (in - out >= RX_SIZE) {
+            ++rx_full;
+            ++rx_errors;
+        } else {
+            rx_data[in++ & RX_MASK] = byte;
+        }
+    }
+    if (in - out > rx_high) rx_high = in - out;
+    __atomic_store_n(&rx_write, in, __ATOMIC_RELEASE);
+}
+
+static int start_rx(XUartPs *uart) {
+    XUartPs_SetInterruptMask(uart, 0);
+    XUartPs_SetFifoThreshold(uart, 1);
+    if (XSetupInterruptSystem(uart, (void *)rx_isr, uart->Config.IntrId,
+                              uart->Config.IntrParent, XINTERRUPT_DEFAULT_PRIORITY) != XST_SUCCESS)
+        return 0;
+    XUartPs_SetInterruptMask(uart, RX_BAD | XUARTPS_IXR_RXOVR);
+    return 1;
+}
+
+void PsConsole_RxStats(void) {
+    PsLog_Printf("[RX] capacity=%u high=%u errors=%u dropped=%u\r\n", RX_SIZE,
+                 __atomic_load_n(&rx_high, __ATOMIC_RELAXED),
+                 __atomic_load_n(&rx_errors, __ATOMIC_RELAXED),
+                 __atomic_load_n(&rx_full, __ATOMIC_RELAXED));
+}
+static unsigned command_error;
+static unsigned last_id;
+static int machine_mode;
+
+void PsConsole_Fail(unsigned code) {
+    if (!command_error) command_error = code;
+}
 
 #include "Common/Inc/ps_app_time.h"
 int PsAppConsole_ParseOnOff(const char *s, u32 *value_out) {
@@ -114,25 +169,29 @@ int PsAppConsole_ParseHexBytes(const char *text,
 }
 
 static void PsAppConsole_PrintHelp(void) {
-    xil_printf("Commands:\r\n");
-    xil_printf("  help\r\n");
+    PsLog_Printf("Commands:\r\n");
+    PsLog_Printf("  help\r\n");
 
+    PsLog_Printf("  protocol info|exit\r\n");
+    PsLog_Printf("  log stats|clear|level [module] trace|debug|info|warn|error|fatal|off\r\n");
     PsAppConsole_PrintDiagnosticHelp();
 
-    xil_printf("  input status\r\n");
-    xil_printf("  input inject <hex>   (xinput report hex, allow separators : - _ space)\r\n");
-    xil_printf("  input detach\r\n");
-    xil_printf("  xdiag                (one-shot XInput diagnostics)\r\n");
-    xil_printf("  usb status\r\n");
-    xil_printf("  usb diag\r\n");
-    xil_printf("  usb kick\r\n");
-    xil_printf("  usb portreset\r\n");
-    xil_printf("  usb ulpi\r\n");
-    xil_printf("  usb vbus on|off\r\n");
-    xil_printf("  usb rumble <large 0-255> <small 0-255>\r\n");
+    PsLog_Printf("  input status\r\n");
+    PsLog_Printf("  input pad\r\n");
+    PsLog_Printf("  input inject <hex>   (xinput report hex, allow separators : - _ space)\r\n");
+    PsLog_Printf("  input detach\r\n");
+    PsLog_Printf("  xdiag                (one-shot XInput diagnostics)\r\n");
+    PsLog_Printf("  usb status\r\n");
+    PsLog_Printf("  usb diag\r\n");
+    PsLog_Printf("  usb kick\r\n");
+    PsLog_Printf("  usb portreset\r\n");
+    PsLog_Printf("  usb ulpi\r\n");
+    PsLog_Printf("  usb vbus on|off\r\n");
+    PsLog_Printf("  usb rumble <large 0-255> <small 0-255>\r\n");
 
     PsAppConsole_PrintRuntimeHelp();
     PsAppConsole_PrintMediaHelp();
+    PsLog_Printf("  led status|intro|test|auto|mode classic|music|minimal|diagnostic|off|brightness 25|50|75|100\r\n");
 }
 
 static void PsAppConsole_ProcessLine(PsAppConsoleContext *ctx, char *line) {
@@ -142,6 +201,12 @@ static void PsAppConsole_ProcessLine(PsAppConsoleContext *ctx, char *line) {
         return;
     }
 
+    /* LED dispatch consumes the complete line, including its arguments. */
+    unsigned led = PsLed_Command(line + strspn(line, " \t"));
+    if (led) {
+        if (led != 1U) PsConsole_Fail(PS_CMD_FAILED);
+        return;
+    }
     cmd = strtok(line, " \t");
     if (cmd == NULL) {
         return;
@@ -168,57 +233,115 @@ static void PsAppConsole_ProcessLine(PsAppConsoleContext *ctx, char *line) {
         return;
     }
 
-    xil_printf("[CMD] unknown: %s\r\n", cmd);
+    PS_CMD_ERROR(PS_CMD_UNKNOWN, "[CMD] unknown: %s\r\n", cmd);
+}
+
+/* A tagged request can never fall through to the interactive command parser.
+ * A fresh handshake recovers the session if the host disconnected mid-command. */
+static void dispatch(PsAppConsoleContext *ctx, PsAppConsoleLineInput *line) {
+    char *cmd = line->bytes;
+    unsigned id = 0;
+    int tagged = cmd[0] == '@';
+    if (tagged) {
+        cmd = PsConsole_Request(cmd, &id);
+        if (!cmd) {
+            if (!machine_mode) PsLog_Printf("\r\n[CMD] invalid request header\r\n");
+            return;
+        }
+        PsLog_Begin(id);
+    } else if (machine_mode) {
+        /* Manual escape after unplugging a host. Never execute stray text. */
+        if (!line->overflowed && !strcmp(cmd, "protocol exit")) {
+            machine_mode = 0;
+            last_id = 0;
+            PsLog_Interactive();
+        }
+        return;
+    } else {
+        PsLog_Echo("\r\n");
+    }
+
+    command_error = 0U;
+    int leave = 0;
+    if (line->overflowed) {
+        PS_CMD_ERROR(PS_CMD_OVERLONG, "[CMD] damaged or overlong line; maximum %u bytes\r\n",
+                     (unsigned)(PS_APP_CONSOLE_LINE_CAPACITY - 1U));
+    } else if (!strcmp(cmd, "protocol info")) {
+        machine_mode = tagged;
+        PsLog_Printf("protocol=1\r\n");
+    } else if (tagged && !machine_mode) {
+        PS_CMD_ERROR(PS_CMD_SESSION, "handshake required\r\n");
+    } else if (tagged && id == last_id) {
+        PS_CMD_ERROR(PS_CMD_DUPLICATE, "duplicate request\r\n");
+    } else if (!strcmp(cmd, "protocol exit")) {
+        leave = 1;
+    } else {
+        PsAppConsole_ProcessLine(ctx, cmd);
+    }
+
+    if (tagged) {
+        last_id = id;
+        PsLog_End(command_error);
+    }
+    if (leave || (tagged && !machine_mode)) {
+        machine_mode = 0;
+        last_id = 0;
+        PsLog_Interactive();
+    }
 }
 
 void PsAppConsoleTask(void *arg) {
     PsAppConsoleContext *ctx = (PsAppConsoleContext *)arg;
     PsAppConsoleLineInput line;
-    u32 idle_cycles;
-
+    unsigned skip_lf = 0;
+    unsigned seen_errors = 0;
     PsAppConsoleLineInput_Reset(&line);
-    idle_cycles = 0U;
-
-    xil_printf("[PS] Console ready, type 'help'\r\n> ");
-
+    PsLog_AttachConsole();
+    if (!start_rx(ctx->uart)) {
+        PsLog_Event("sys", PS_LOG_FATAL, "[RTOS][FATAL] UART RX interrupt setup failed\r\n");
+        vTaskDelete(NULL);
+        return;
+    }
+    PsLog_Printf("[PS] Console ready, type 'help'\r\n");
+    PsLog_Prompt();
     for (;;) {
         u8 ch;
-        u32 n;
-        PsAppConsoleLineInputEvent event;
-
-        n = XUartPs_Recv(ctx->uart, &ch, 1U);
-        if (n == 1U) {
-            idle_cycles = 0U;
-            event = PsAppConsoleLineInput_Consume(&line, ch);
-            if (event == PS_APP_CONSOLE_LINE_APPENDED) {
-                xil_printf("%c", (int)ch);
-            } else if (event == PS_APP_CONSOLE_LINE_BACKSPACED) {
-                xil_printf("\b \b");
-            } else if (event == PS_APP_CONSOLE_LINE_BACKSPACED_WIDE) {
-                xil_printf("\b \b\b \b");
-            } else if ((event == PS_APP_CONSOLE_LINE_READY) ||
-                       (event == PS_APP_CONSOLE_LINE_TOO_LONG)) {
-                xil_printf("\r\n");
-                if (event == PS_APP_CONSOLE_LINE_TOO_LONG) {
-                    xil_printf("[CMD] line too long; maximum %u bytes\r\n",
-                               (unsigned int)(PS_APP_CONSOLE_LINE_CAPACITY - 1U));
-                } else {
-                    PsAppConsole_ProcessLine(ctx, line.bytes);
-                }
-                PsAppConsoleLineInput_Reset(&line);
-                xil_printf("> ");
-            }
-        } else {
-            idle_cycles++;
-            if (idle_cycles >= 100U) {
-                /* Defensive recovery: if RX/TX got disabled by unexpected side effects,
-                 * periodically re-enable UART and reset RX timeout path. */
-                XUartPs_EnableUart(ctx->uart);
-                XUartPs_SetOptions(ctx->uart,
-                                   (u16)(XUARTPS_OPTION_RESET_RX | XUARTPS_OPTION_RESET_TMOUT));
-                idle_cycles = 0U;
-            }
-            vTaskDelay(PsAppTime_MsToTicksCeil(10U));
+        unsigned out = rx_read;
+        unsigned in = __atomic_load_n(&rx_write, __ATOMIC_ACQUIRE);
+        unsigned errors = __atomic_load_n(&rx_errors, __ATOMIC_ACQUIRE);
+        if (errors != seen_errors) {
+            /* Discard uncertain data through the next delimiter. */
+            seen_errors = errors;
+            __atomic_store_n(&rx_read, in, __ATOMIC_RELEASE);
+            line.overflowed = 1;
+            continue;
+        }
+        if (in == out) {
+            vTaskDelay(1);
+            continue;
+        }
+        ch = rx_data[out & RX_MASK];
+        __atomic_store_n(&rx_read, out + 1U, __ATOMIC_RELEASE);
+        if (skip_lf && ch == '\n') {
+            skip_lf = 0;
+            continue;
+        }
+        skip_lf = ch == '\r';
+        if (line.bytes[0] == '@' && (ch == 0x7f || (ch < 0x20 && ch != '\r' && ch != '\n')))
+            line.overflowed = 1;
+        int echo = !machine_mode && (line.length ? line.bytes[0] != '@' : ch != '@');
+        PsAppConsoleLineInputEvent event = PsAppConsoleLineInput_Consume(&line, ch);
+        if (event == PS_APP_CONSOLE_LINE_READY || event == PS_APP_CONSOLE_LINE_TOO_LONG) {
+            dispatch(ctx, &line);
+            PsAppConsoleLineInput_Reset(&line);
+            if (!machine_mode) PsLog_Prompt();
+        } else if (echo && event == PS_APP_CONSOLE_LINE_APPENDED) {
+            char byte[2] = {(char)ch, '\0'};
+            PsLog_Echo(byte);
+        } else if (echo && event == PS_APP_CONSOLE_LINE_BACKSPACED) {
+            PsLog_Echo("\b \b");
+        } else if (echo && event == PS_APP_CONSOLE_LINE_BACKSPACED_WIDE) {
+            PsLog_Echo("\b \b\b \b");
         }
     }
 }

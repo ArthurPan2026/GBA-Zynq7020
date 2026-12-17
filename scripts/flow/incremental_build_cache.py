@@ -14,6 +14,7 @@ from typing import Any
 
 
 DEFAULT_POLICY = Path(__file__).with_name("qor_policy.toml")
+SERIALIZER_MULTIPLIER = 54.0  # V2.1 holds M constant throughout DRP updates.
 NUMBER = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
 
 
@@ -505,10 +506,20 @@ def cdc_rule_counts(path: Path) -> dict[str, dict[str, int]]:
 def gray_pointer_cdc_path_counts(path: Path, policy: dict[str, Any]) -> dict[str, Any]:
     content = path.read_text(encoding="utf-8", errors="replace")
     row_pattern = re.compile(
-        r"(?m)^\s*\d+\s+CDC-4\s+Critical\s+Multi-bit unknown CDC circuitry"
-        r"\s+0\s+Max Delay Datapath Only\s+(\S+)\s+(\S+)\s*$"
+        r"^\s*\d+\s+CDC-6\s+Warning\s+Multi-bit synchronized with ASYNC_REG property"
+        r"\s+2\s+Max Delay Datapath Only\s+(\S+)\s+(\S+)\s*$"
     )
-    rows = row_pattern.findall(content)
+    rows = []
+    src_clock = dst_clock = ""
+    for line in content.splitlines():
+        if line.startswith("Source Clock:"):
+            src_clock, dst_clock = line.partition(":")[2].strip(), ""
+        elif line.startswith("Destination Clock:"):
+            dst_clock = line.partition(":")[2].strip()
+        elif "u_audio_fifo/" in line and "gray" in line and "CDC-" in line:
+            # Other CDC-6 rows (gain and profile transfers) are not FIFO pointers.
+            match = row_pattern.fullmatch(line)
+            rows.append((*(match.groups() if match else (line.strip(), "")), src_clock, dst_clock))
     spec = policy["cdc"]["gray_pointer_paths"]
     patterns = {
         "read": (re.compile(str(spec["read_source_regex"])), re.compile(str(spec["read_destination_regex"]))),
@@ -516,16 +527,26 @@ def gray_pointer_cdc_path_counts(path: Path, policy: dict[str, Any]) -> dict[str
     }
     counts = {"read": 0, "write": 0}
     unexpected: list[dict[str, str]] = []
-    for source, destination in rows:
+    pairs = {"read": [], "write": []}
+    for source, destination, source_clock, destination_clock in rows:
         matched = False
         for direction, (source_pattern, destination_pattern) in patterns.items():
             if source_pattern.search(source) and destination_pattern.search(destination):
                 counts[direction] += 1
+                pairs[direction].append((source_clock, destination_clock))
                 matched = True
                 break
         if not matched:
             unexpected.append({"source": source, "destination": destination})
-    return {"read": counts["read"], "write": counts["write"], "unexpected": unexpected, "matched_rows": len(rows)}
+    return {**counts, "unexpected": unexpected, "matched_rows": len(rows), "pairs": pairs}
+
+
+def _exact_audio_crossings(gray_paths: dict[str, Any], pixels: list[str]) -> bool:
+    # Reject duplicate clock pairs even when read/write totals are correct.
+    return (
+        sorted(gray_paths["pairs"]["read"]) == sorted((pixel, "clk_fpga_1") for pixel in pixels)
+        and sorted(gray_paths["pairs"]["write"]) == sorted(("clk_fpga_1", pixel) for pixel in pixels)
+    )
 
 
 def combined_cdc_gate(path: Path, policy: dict[str, Any] | None = None) -> tuple[bool, dict[str, Any]]:
@@ -548,6 +569,10 @@ def combined_cdc_gate(path: Path, policy: dict[str, Any] | None = None) -> tuple
         and gray_paths["write"] == per_direction
         and not gray_paths["unexpected"]
         and gray_paths["matched_rows"] == per_direction * 2
+        and _exact_audio_crossings(gray_paths, [
+            clock.removesuffix("_serdes") + "_pixel"
+            for clock in policy["methodology"]["expected_dynamic_timing1_clocks"]
+        ])
     )
     passed = counts_match and gray_paths_ok
     return passed, {
@@ -670,10 +695,10 @@ def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bo
         config_ok = all(config_values.get(key) == value for key, value in expected_config.items())
         clock_map = _read_key_values(required["clock_map"])
         expected_periods = {
-            "serial": float(profile["ref_period_ns"]) * float(profile["clkout0_divide_f"]) / 5.0,
-            "serdes": float(profile["ref_period_ns"]) * int(profile["clkout1_divide"]) / 5.0,
-            "pixel": float(profile["ref_period_ns"]) * int(profile["clkout2_divide"]) / 5.0,
-            "monitor": float(profile["ref_period_ns"]) * int(profile["clkout3_divide"]) / 5.0,
+            "serial": float(profile["ref_period_ns"]) * float(profile["clkout0_divide_f"]) / SERIALIZER_MULTIPLIER,
+            "serdes": float(profile["ref_period_ns"]) * int(profile["clkout1_divide"]) / SERIALIZER_MULTIPLIER,
+            "pixel": float(profile["ref_period_ns"]) * int(profile["clkout2_divide"]) / SERIALIZER_MULTIPLIER,
+            "monitor": float(profile["ref_period_ns"]) * int(profile["clkout3_divide"]) / SERIALIZER_MULTIPLIER,
         }
         clock_periods: dict[str, float] = {}
         clock_map_ok = True
@@ -793,9 +818,11 @@ def _profile_scenarios_gate(directory: Path, policy: dict[str, Any]) -> tuple[bo
             and gray_paths["write"] == per_direction
             and not gray_paths["unexpected"]
             and gray_paths["matched_rows"] == per_direction * 2
+            and _exact_audio_crossings(gray_paths, [clock_map.get("pixel_clock_name", "")])
         )
         cdc_ok = (
-            all(value == 0 for value in cdc_zero_details.values())
+            not any(row.get("Critical", 0) for row in cdc_counts.values())
+            and all(value == 0 for value in cdc_zero_details.values())
             and all(cdc_expected_details[rule] == int(value) for rule, value in cdc_expected.items())
             and gray_paths_ok
         )

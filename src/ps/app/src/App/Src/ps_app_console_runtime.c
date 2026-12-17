@@ -2,7 +2,7 @@
 
 #include <string.h>
 
-#include "xil_printf.h"
+#include "App/Inc/ps_log.h"
 
 #include "Gba/Inc/ps_gba_regs.h"
 
@@ -22,28 +22,28 @@ static int PsAppConsole_KeyBitFromName(const char *name) {
 }
 
 void PsAppConsole_PrintRuntimeHelp(void) {
-    xil_printf("  core on|off\r\n");
-    xil_printf("  turbo on|off\r\n");
-    xil_printf("  lock on|off\r\n");
-    xil_printf("  remap on|off\r\n");
-    xil_printf("  unsafe on|off\r\n");
-    xil_printf("  romsafe on|off      (force ROM DDR single-beat/no-prefetch)\r\n");
-    xil_printf("  key <name> on|off   (a/b/select/start/right/left/up/down/r/l)\r\n");
-    xil_printf("  keymask <hex>\r\n");
-    xil_printf("  btn status           (PS-side BTN4/BTN5 on MIO50/51)\r\n");
-    xil_printf("  rtc status | rtc sync <unix> [uncert_s] | rtc <unix>\r\n");
-    xil_printf("  cycle <dec>\r\n");
-    xil_printf("  maxpak <hex>\r\n");
-    xil_printf("  commit\r\n");
-    xil_printf("  irqen <hex>          (bit0=vsync, bit1=error)\r\n");
-    xil_printf("  irqclr <hex>\r\n");
-    xil_printf("  errclr\r\n");
-    xil_printf("  reset <0|1>\r\n");
-    xil_printf("  savestate slot <0..3>|save|load\r\n");
-    xil_printf("  rewind on|off\r\n");
-    xil_printf("  cheat on|off|clear|list\r\n");
-    xil_printf("  cheat add always <addr> <value> [mask]\r\n");
-    xil_printf("  cheat add if <op> <addr> <compare> then <value> [mask]\r\n");
+    PsLog_Printf("  core on|off\r\n");
+    PsLog_Printf("  turbo on|off\r\n");
+    PsLog_Printf("  lock on|off\r\n");
+    PsLog_Printf("  remap on|off\r\n");
+    PsLog_Printf("  unsafe on|off\r\n");
+    PsLog_Printf("  romsafe on|off      (force ROM DDR single-beat/no-prefetch)\r\n");
+    PsLog_Printf("  key <name> on|off   (a/b/select/start/right/left/up/down/r/l)\r\n");
+    PsLog_Printf("  keymask <hex>\r\n");
+    PsLog_Printf("  btn status           (PS-side BTN4/BTN5 on MIO50/51)\r\n");
+    PsLog_Printf("  rtc status | rtc sync <unix> [uncert_s] | rtc <unix>\r\n");
+    PsLog_Printf("  cycle <dec>\r\n");
+    PsLog_Printf("  maxpak <hex>\r\n");
+    PsLog_Printf("  commit\r\n");
+    PsLog_Printf("  irqen <hex>          (bit0=vsync, bit1=error)\r\n");
+    PsLog_Printf("  irqclr <hex>\r\n");
+    PsLog_Printf("  errclr\r\n");
+    PsLog_Printf("  reset <0|1>\r\n");
+    PsLog_Printf("  savestate slot <0..3>|save|load\r\n");
+    PsLog_Printf("  rewind on|off\r\n");
+    PsLog_Printf("  cheat on|off|clear|list\r\n");
+    PsLog_Printf("  cheat add always <addr> <value> [mask]\r\n");
+    PsLog_Printf("  cheat add if <op> <addr> <compare> then <value> [mask]\r\n");
 }
 
 u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd) {
@@ -66,10 +66,10 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
     if (strcmp(cmd, "commit") == 0) {
         status = PsAppRuntime_ApplyShadowConfig(app);
         if (status != XST_SUCCESS) {
-            xil_printf("[CMD] config commit failed status=%d\r\n", status);
+            PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
             return 1U;
         }
-        xil_printf("[CMD] config committed\r\n");
+        PsLog_Printf("[CMD] config committed\r\n");
         return 1U;
     }
 
@@ -79,13 +79,13 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
             app->config->keys = value & 0x3FFU;
             status = PsAppRuntime_ApplyShadowConfig(app);
             if (status != XST_SUCCESS) {
-                xil_printf("[CMD] config commit failed status=%d\r\n", status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
                 return 1U;
             }
-            xil_printf("[CMD] keys=0x%03x\r\n", (unsigned int)app->config->keys);
+            PsLog_Printf("[CMD] keys=0x%03x\r\n", (unsigned int)app->config->keys);
             return 1U;
         }
-        xil_printf("[CMD] usage: keymask <hex>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: keymask <hex>\r\n");
         return 1U;
     }
 
@@ -103,16 +103,16 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
             }
             status = PsAppRuntime_ApplyShadowConfig(app);
             if (status != XST_SUCCESS) {
-                xil_printf("[CMD] config commit failed status=%d\r\n", status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
                 return 1U;
             }
-            xil_printf("[CMD] key %s=%u keys=0x%03x\r\n",
+            PsLog_Printf("[CMD] key %s=%u keys=0x%03x\r\n",
                        arg1,
                        (unsigned int)value,
                        (unsigned int)app->config->keys);
             return 1U;
         }
-        xil_printf("[CMD] usage: key <name> on|off\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: key <name> on|off\r\n");
         return 1U;
     }
 
@@ -138,7 +138,7 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
                                                &bank1_outen,
                                                &mio50_cfg,
                                                &mio51_cfg);
-            xil_printf("[CMD] ps_gpio_ready=%u BTN4=%u BTN5=%u mask=0x%02x raw50=%u raw51=%u bank1=0x%08x dir1=0x%08x outen1=0x%08x mio50=0x%08x mio51=0x%08x\r\n",
+            PsLog_Printf("[CMD] ps_gpio_ready=%u BTN4=%u BTN5=%u mask=0x%02x raw50=%u raw51=%u bank1=0x%08x dir1=0x%08x outen1=0x%08x mio50=0x%08x mio51=0x%08x\r\n",
                        (unsigned int)app->ps_gpio_ready,
                        (unsigned int)((ps_btn_mask & PS_APP_BTN4_MASK) != 0U),
                        (unsigned int)((ps_btn_mask & PS_APP_BTN5_MASK) != 0U),
@@ -153,7 +153,7 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
             return 1U;
         }
 
-        xil_printf("[CMD] usage: btn status\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: btn status\r\n");
         return 1U;
     }
 
@@ -164,7 +164,7 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
 
         arg1 = strtok(NULL, " \t");
         if (PsAppConsole_ParseOnOff(arg1, &value) != 0) {
-            xil_printf("[CMD] usage: %s on|off\r\n", cmd);
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: %s on|off\r\n", cmd);
             return 1U;
         }
 
@@ -189,10 +189,10 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
         }
         status = PsAppRuntime_ApplyShadowConfig(app);
             if (status != XST_SUCCESS) {
-                xil_printf("[CMD] config commit failed status=%d\r\n", status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
                 return 1U;
             }
-        xil_printf("[CMD] %s=%u ctrl=0x%08x\r\n",
+        PsLog_Printf("[CMD] %s=%u ctrl=0x%08x\r\n",
                    cmd,
                    (unsigned int)value,
                    (unsigned int)app->config->ctrl);
@@ -205,13 +205,13 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
             app->config->rtc_timestamp = value;
             status = PsAppRuntime_ApplyShadowConfig(app);
             if (status != XST_SUCCESS) {
-                xil_printf("[CMD] config commit failed status=%d\r\n", status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
                 return 1U;
             }
-            xil_printf("[CMD] rtc=0x%08x\r\n", (unsigned int)app->config->rtc_timestamp);
+            PsLog_Printf("[CMD] rtc=0x%08x\r\n", (unsigned int)app->config->rtc_timestamp);
             return 1U;
         }
-        xil_printf("[CMD] usage: rtc <hex>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rtc <hex>\r\n");
         return 1U;
     }
 
@@ -221,13 +221,13 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
             app->config->cycle_precalc = value & 0xFFFFU;
             status = PsAppRuntime_ApplyShadowConfig(app);
             if (status != XST_SUCCESS) {
-                xil_printf("[CMD] config commit failed status=%d\r\n", status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
                 return 1U;
             }
-            xil_printf("[CMD] cycle=%u\r\n", (unsigned int)app->config->cycle_precalc);
+            PsLog_Printf("[CMD] cycle=%u\r\n", (unsigned int)app->config->cycle_precalc);
             return 1U;
         }
-        xil_printf("[CMD] usage: cycle <dec>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cycle <dec>\r\n");
         return 1U;
     }
 
@@ -237,13 +237,13 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
             app->config->max_pak_addr = value & 0x1FFFFFFU;
             status = PsAppRuntime_ApplyShadowConfig(app);
             if (status != XST_SUCCESS) {
-                xil_printf("[CMD] config commit failed status=%d\r\n", status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
                 return 1U;
             }
-            xil_printf("[CMD] maxpak=0x%08x\r\n", (unsigned int)app->config->max_pak_addr);
+            PsLog_Printf("[CMD] maxpak=0x%08x\r\n", (unsigned int)app->config->max_pak_addr);
             return 1U;
         }
-        xil_printf("[CMD] usage: maxpak <hex>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: maxpak <hex>\r\n");
         return 1U;
     }
 
@@ -254,10 +254,10 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
             PsGbaRegs_SetIrqEnable(app->regs, app->config->irq_enable);
             PsGbaRegs_ClearIrqStatus(app->regs, PS_APP_IRQ_MASK_VSYNC | PS_APP_IRQ_MASK_ERROR);
             app->diag->last_runtime_irq_sts = 0U;
-            xil_printf("[CMD] irqen=0x%x\r\n", (unsigned int)app->config->irq_enable);
+            PsLog_Printf("[CMD] irqen=0x%x\r\n", (unsigned int)app->config->irq_enable);
             return 1U;
         }
-        xil_printf("[CMD] usage: irqen <hex>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: irqen <hex>\r\n");
         return 1U;
     }
 
@@ -265,16 +265,16 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
         arg1 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &value) == 0)) {
             PsGbaRegs_ClearIrqStatus(app->regs, value & 0x3U);
-            xil_printf("[CMD] irq status cleared: 0x%x\r\n", (unsigned int)(value & 0x3U));
+            PsLog_Printf("[CMD] irq status cleared: 0x%x\r\n", (unsigned int)(value & 0x3U));
             return 1U;
         }
-        xil_printf("[CMD] usage: irqclr <hex>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: irqclr <hex>\r\n");
         return 1U;
     }
 
     if (strcmp(cmd, "errclr") == 0) {
         PsGbaRegs_ClearErrorLatch(app->regs);
-        xil_printf("[CMD] error latch clear requested\r\n");
+        PsLog_Printf("[CMD] error latch clear requested\r\n");
         return 1U;
     }
 
@@ -282,10 +282,10 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
         arg1 = strtok(NULL, " \t");
         if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &value) == 0)) {
             PsGbaRegs_SetSwReset(app->regs, value & 0x1U);
-            xil_printf("[CMD] sw_reset=%u\r\n", (unsigned int)(value & 0x1U));
+            PsLog_Printf("[CMD] sw_reset=%u\r\n", (unsigned int)(value & 0x1U));
             return 1U;
         }
-        xil_printf("[CMD] usage: reset <0|1>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: reset <0|1>\r\n");
         return 1U;
     }
 

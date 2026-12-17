@@ -3,8 +3,8 @@
 
 // Generated from config/ps-pl-contract.json. Do not edit.
 `define PS_PL_ABI_MAGIC 32'h5A474241
-`define PS_PL_ABI_VERSION 32'h00020001
-`define PS_PL_ABI_BUILD_ID 32'h8D739093
+`define PS_PL_ABI_VERSION 32'h00020002
+`define PS_PL_ABI_BUILD_ID 32'h02E77A91
 `define PS_PL_REG_ABI_MAGIC 12'h200
 `define PS_PL_REG_ABI_VERSION 12'h204
 `define PS_PL_REG_ABI_CAPS 12'h208

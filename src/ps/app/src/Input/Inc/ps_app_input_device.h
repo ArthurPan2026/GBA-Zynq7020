@@ -29,6 +29,12 @@ typedef struct PsAppInputUsbDeviceInfo {
     u8 ep_in_interval_ms;
     u8 ep_out_interval_ms;
     u32 device_generation;
+    u32 descriptor_crc;
+    u32 probe_token;
+    u16 device_version;
+    u16 ep_in_mps;
+    u8 protocol_id;
+    u8 synthetic;
 } PsAppInputUsbDeviceInfo;
 
 #ifdef __cplusplus

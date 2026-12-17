@@ -2,7 +2,7 @@
 //Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.
 //--------------------------------------------------------------------------------
 //Tool Version: Vivado v.2025.2.1 (lin64) Build 6403652 Thu Mar 19 13:47:00 MDT 2026
-//Date        : Sat Nov 21 10:10:21 2026
+//Date        : Thu Dec 17 14:16:09 2026
 //Host        : pzy-fpga running 64-bit Ubuntu 22.04.5 LTS
 //Command     : generate_target zynq_gba_system_wrapper.bd
 //Design      : zynq_gba_system_wrapper
@@ -36,21 +36,21 @@ module zynq_gba_system_wrapper
     FIXED_IO_ps_srstb,
     HDMI_DDC_IIC_scl_io,
     HDMI_DDC_IIC_sda_io,
-    mclk_out,
-    codec_muten,
-    btns,
-    hdmi_tx_hpd,
-    tx_lrclk,
     bclk,
-    rx_sdata,
-    rx_lrclk,
-    tx_sdata,
+    btns,
+    codec_muten,
+    hdmi_tx_hpd,
     leds,
+    mclk_out,
+    rx_lrclk,
+    rx_sdata,
     sws,
     tmds_tx_clk_n,
     tmds_tx_clk_p,
     tmds_tx_data_n,
-    tmds_tx_data_p);
+    tmds_tx_data_p,
+    tx_lrclk,
+    tx_sdata);
   inout AUDIO_IIC_scl_io;
   inout AUDIO_IIC_sda_io;
   inout [14:0]DDR_addr;
@@ -76,21 +76,21 @@ module zynq_gba_system_wrapper
   inout FIXED_IO_ps_srstb;
   inout HDMI_DDC_IIC_scl_io;
   inout HDMI_DDC_IIC_sda_io;
-  output mclk_out;
-  output codec_muten;
-  input [3:0]btns;
-  input hdmi_tx_hpd;
-  output tx_lrclk;
   output bclk;
-  input rx_sdata;
+  input [3:0]btns;
+  output codec_muten;
+  input hdmi_tx_hpd;
+  output [9:0]leds;
+  output mclk_out;
   output rx_lrclk;
-  output tx_sdata;
-  output [3:0]leds;
+  input rx_sdata;
   input [3:0]sws;
   output tmds_tx_clk_n;
   output tmds_tx_clk_p;
   output [2:0]tmds_tx_data_n;
   output [2:0]tmds_tx_data_p;
+  output tx_lrclk;
+  output tx_sdata;
 
   wire AUDIO_IIC_scl_i;
   wire AUDIO_IIC_scl_io;
@@ -129,21 +129,21 @@ module zynq_gba_system_wrapper
   wire HDMI_DDC_IIC_sda_io;
   wire HDMI_DDC_IIC_sda_o;
   wire HDMI_DDC_IIC_sda_t;
-  wire mclk_out;
-  wire codec_muten;
-  wire [3:0]btns;
-  wire hdmi_tx_hpd;
-  wire tx_lrclk;
   wire bclk;
-  wire rx_sdata;
+  wire [3:0]btns;
+  wire codec_muten;
+  wire hdmi_tx_hpd;
+  wire [9:0]leds;
+  wire mclk_out;
   wire rx_lrclk;
-  wire tx_sdata;
-  wire [3:0]leds;
+  wire rx_sdata;
   wire [3:0]sws;
   wire tmds_tx_clk_n;
   wire tmds_tx_clk_p;
   wire [2:0]tmds_tx_data_n;
   wire [2:0]tmds_tx_data_p;
+  wire tx_lrclk;
+  wire tx_sdata;
 
   IOBUF AUDIO_IIC_scl_iobuf
        (.I(AUDIO_IIC_scl_o),
@@ -199,19 +199,19 @@ module zynq_gba_system_wrapper
         .HDMI_DDC_IIC_sda_i(HDMI_DDC_IIC_sda_i),
         .HDMI_DDC_IIC_sda_o(HDMI_DDC_IIC_sda_o),
         .HDMI_DDC_IIC_sda_t(HDMI_DDC_IIC_sda_t),
-        .mclk_out(mclk_out),
-        .codec_muten(codec_muten),
-        .btns(btns),
-        .hdmi_tx_hpd(hdmi_tx_hpd),
-        .tx_lrclk(tx_lrclk),
         .bclk(bclk),
-        .rx_sdata(rx_sdata),
-        .rx_lrclk(rx_lrclk),
-        .tx_sdata(tx_sdata),
+        .btns(btns),
+        .codec_muten(codec_muten),
+        .hdmi_tx_hpd(hdmi_tx_hpd),
         .leds(leds),
+        .mclk_out(mclk_out),
+        .rx_lrclk(rx_lrclk),
+        .rx_sdata(rx_sdata),
         .sws(sws),
         .tmds_tx_clk_n(tmds_tx_clk_n),
         .tmds_tx_clk_p(tmds_tx_clk_p),
         .tmds_tx_data_n(tmds_tx_data_n),
-        .tmds_tx_data_p(tmds_tx_data_p));
+        .tmds_tx_data_p(tmds_tx_data_p),
+        .tx_lrclk(tx_lrclk),
+        .tx_sdata(tx_sdata));
 endmodule

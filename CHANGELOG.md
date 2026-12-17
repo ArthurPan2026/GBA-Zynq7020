@@ -2,6 +2,14 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.3 (2026-12-17)
+
+- Integrate EmbeddedVideoIP 2.1.0, EmbeddedAudioIP 0.3.0 and LedController 1.0.0. Auto prefers 1080p60 with a known serializer minimum-period exception.
+- Add five LED modes, volume and save indicators, saved preferences and startup recovery with BTN4 and BTN5.
+- Add bilingual menus with English as the default, USB HID parsing, button learning, stick calibration and profile and diagnostic exports. User mappings take priority over the catalog.
+- In game, hold Y and use Up/Down for volume. Hold Y and START for 1.5 seconds to exit. Board volume keys repeat and refresh feedback at both limits.
+- Improve video frame shutdown and UART transaction matching. QSPI programming completed without readback or power-cycle testing.
+
 ## v1.1.2 (2026-12-14)
 
 - Check FAT32 chain lengths, shared clusters, cycles and accessed FAT copies. Block launch on read errors. Restore one medium and back up existing data in `0:/saves/previous/` before first write.
@@ -21,11 +29,11 @@ EmbeddedAudioIP 0.1.0 introduced shared HDMI and I²S sampling, playback underru
 
 Introduced full performance snapshots, structured UART metrics, classified video failures, ROM listing and indexed loading. Added the About version. AXI byte enables reduce narrow EWRAM transactions. Reduced automatic logging and fixed truncated counts, invalid windows, timer scaling and cumulative copy time. All modes check rates and stalls.
 
-ABI 0x00020001 requires matching hardware and software. Validation requires FPGAFlow v1.2.0. EmbeddedVideoIP stayed at v1.1.2. The performance build passed four modes over JTAG. The later About ELF received page checks only. Release QSPI programming, readback and power-cycle boot passed. See [records](docs/en/verification.md).
+ABI 0x00020001 requires matching hardware and software. Validation requires FPGAFlow v1.5.0. EmbeddedVideoIP stayed at v1.1.2. The performance build passed four modes over JTAG. The later About ELF received page checks only. Release QSPI programming, readback and power-cycle boot passed. See [records](docs/en/verification.md).
 
 ## v1.0.1
 
-Integrated EmbeddedVideoIP 1.1.2 and corrected frame-size changes and tests. Programmed and read back the release image.
+Integrated EmbeddedVideoIP 2.1.0 and corrected frame-size changes and tests. Programmed and read back the release image.
 
 ## v1.0.0
 

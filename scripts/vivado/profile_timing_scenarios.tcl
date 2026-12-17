@@ -19,6 +19,10 @@ proc qor_generate_static_profile_xdc {snapshot output_xdc case_value} {
         }
         if {[regexp {^[[:space:]]*create_generated_clock[[:space:]]+-name[[:space:]]+evip_[^[:space:]]+} $line]} {
             if {!$inserted_case} {
+                # VIC 1 uses the VGA branch of the shared VGA/SD reference.
+                # No GBA mode selects the SD input.
+                puts $output {set_case_analysis 1 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/low_reference/S0}]}
+                puts $output {set_case_analysis 0 [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/low_reference/S1}]}
                 puts $output [format {set_case_analysis %s [get_pins -quiet -hier -filter {NAME =~ *video_output/clocks/serializer_mmcm/CLKINSEL}]} $case_value]
                 set inserted_case 1
             }
@@ -29,8 +33,8 @@ proc qor_generate_static_profile_xdc {snapshot output_xdc case_value} {
     }
     close $input
     close $output
-    if {!$inserted_case || $removed_profile_clocks != 16} {
-        error "Static XDC replacement expected 16 runtime clocks, removed $removed_profile_clocks"
+    if {!$inserted_case || $removed_profile_clocks != 20} {
+        error "Static XDC replacement expected 20 runtime clocks, removed $removed_profile_clocks"
     }
 }
 
@@ -209,7 +213,7 @@ proc qor_write_profile_clock_metrics {profile_clocks output_path endpoint_output
     close $stream
 }
 
-proc qor_report_static_profile_scenarios {checkpoint report_root policy_file python_cmd cache_script} {
+proc qor_report_static_profile_scenarios {checkpoint report_root policy_file python_cmd cache_script {clocks_only 0}} {
     set output [run_cache_tool $python_cmd $cache_script profile-values --policy $policy_file]
     set lines [split $output "\n"]
     set report_root [file normalize $report_root]
@@ -245,6 +249,9 @@ proc qor_report_static_profile_scenarios {checkpoint report_root policy_file pyt
             error "Profile $profile_name expected one serializer_mmcm MMCME2_ADV"
         }
         set mmcm [lindex $mmcm_cells 0]
+        if {[get_property CLKFBOUT_MULT_F $mmcm] != 54.0 || [get_property DIVCLK_DIVIDE $mmcm] != 1} {
+            error "Unexpected V2.1 serializer feedback multiplier or input divider"
+        }
         set_property CLKOUT0_DIVIDE_F [format %.1f $divide0] $mmcm
         set_property CLKOUT1_DIVIDE $divide1 $mmcm
         set_property CLKOUT2_DIVIDE $divide2 $mmcm
@@ -253,13 +260,35 @@ proc qor_report_static_profile_scenarios {checkpoint report_root policy_file pyt
         set original_snapshot [file join $scenario_dir original_timing_constraints.xdc]
         set static_profile_xdc [file join $scenario_dir static_profile.xdc]
         write_xdc -force -file $original_snapshot
-        qor_generate_static_profile_xdc $original_snapshot $static_profile_xdc $case_value
+        # The RTL selects CLKIN1 with !applied_mode[0]. Vivado can absorb
+        # the inversion into the primitive. Case analysis drives the pin.
+        set inv [get_property IS_CLKINSEL_INVERTED $mmcm]
+        if {$inv ni {0 1 1'b0 1'b1}} { error "Unknown CLKINSEL inversion: $inv" }
+        set pin_value [expr {$case_value ^ [string index $inv end]}]
+        qor_generate_static_profile_xdc $original_snapshot $static_profile_xdc $pin_value
         reset_timing
         read_xdc -no_add $static_profile_xdc
         update_timing
 
         set clock_map [file join $scenario_dir profile_clock_map.tsv]
         set profile_clocks [qor_collect_profile_clocks $clock_map]
+        set master [get_property MASTER_CLOCK [lindex $profile_clocks 0]]
+        if {$master ne $ref_clock} {
+            error "$profile_name selected $master instead of $ref_clock"
+        }
+        puts "Verified $profile_name master=$master CLKINSEL=$pin_value inversion=$inv"
+        foreach clock $profile_clocks divider [list $divide0 $divide1 $divide2 $divide3] {
+            set actual [get_property PERIOD $clock]
+            set expected [expr {$ref_period_ns * $divider / 54.0}]
+            if {abs($actual - $expected) > 0.003} {
+                error "$profile_name $clock period $actual ns, expected $expected ns"
+            }
+        }
+        if {$clocks_only} {
+            close_design
+            incr scenario_count
+            continue
+        }
         qor_write_profile_clock_metrics $profile_clocks \
             [file join $scenario_dir profile_timing_metrics.tsv] \
             [file join $scenario_dir serializer_data_paths.tsv]
@@ -276,6 +305,10 @@ proc qor_report_static_profile_scenarios {checkpoint report_root policy_file pyt
     if {$scenario_count != 4} {
         error "Expected four static timing scenarios, generated $scenario_count"
     }
-    log_step "Generated four profile-specific timing, CDC, clock-interaction, bus-skew, methodology, and DRC reports from one routed checkpoint"
+    if {$clocks_only} {
+        log_step "Pre-placement reference selection and output periods verified for four modes"
+    } else {
+        log_step "Generated four profile-specific timing, CDC, clock-interaction, bus-skew, methodology, and DRC reports from one routed checkpoint"
+    }
     return $scenario_count
 }

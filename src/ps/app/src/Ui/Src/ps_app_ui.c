@@ -1,4 +1,5 @@
 #include "Ui/Inc/ps_app_ui.h"
+#include "Common/Inc/ps_settings.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -8,7 +9,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "xil_cache.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #include "App/Inc/ps_app_runtime.h"
 #include "Video/Inc/ps_app_video_mode_logic.h"
@@ -23,6 +24,10 @@
 #include "Ui/Assets/Icons/ps_app_ui_icons.h"
 #include "Ui/Assets/Icons/ps_app_ui_avatar.h"
 #include "Ui/Inc/ps_app_ui_theme.h"
+#include "Ui/Inc/ps_app_ui_controller.h"
+#include "Led/Inc/ps_game_feedback.h"
+#include "Led/Inc/ps_volume_keys.h"
+#include "Ui/Inc/ps_app_ui_locale.h"
 #include "Video/Inc/ps_app_video.h"
 #include "Vdma/Inc/ps_hdmi_vdma.h"
 #include <lvgl/lvgl.h>
@@ -48,6 +53,10 @@
 #define PS_APP_UI_GBA_HEADER_PREVIEW_BYTES 0xC0U
 #define PS_APP_UI_EMPTY_LIST_TEXT_MAX 160U
 #define PS_APP_UI_DISPLAY_OPTION_COUNT (PS_APP_VIDEO_MODE_COUNT + 1U)
+#define PS_APP_UI_CONTROLLER_PAGE 6U
+#define PS_APP_UI_CONTROLLER_ITEM 4U
+#define PS_APP_UI_LANGUAGE_ITEM 5U
+#define PS_APP_UI_SYSTEM_ITEMS 6U
 /* STATUS0 低 10 位的物理按键定义与 GBA key bit 一致：
  * bit0=A, bit1=B, bit2=SELECT, bit3=START, bit4=RIGHT, bit5=LEFT, bit6=UP, bit7=DOWN, bit8=R, bit9=L */
 #define PS_APP_UI_PHY_KEY_A      (1U << 0U)
@@ -98,6 +107,9 @@ typedef struct {
     lv_obj_t *header_panel;
     lv_obj_t *title_label;
     lv_obj_t *meta_label;
+    lv_obj_t *volume_image;
+    unsigned displayed_volume;
+    PsVolumeKeys volume_repeat;
     lv_obj_t *led;
     lv_obj_t *audio_route_label;
     lv_obj_t *list_panel;
@@ -133,6 +145,13 @@ typedef struct {
     lv_obj_t *display_choice_labels[PS_APP_UI_DISPLAY_OPTION_COUNT];
     u8 system_page;
     u8 system_selection;
+    u8 chinese;
+    u16 last_board_buttons;
+    u8 exit_source;
+    u32 exit_generation;
+    u32 exit_epoch;
+    u32 exit_started_ms;
+    u32 board_exit_started_ms;
     u8 display_choice;
     u8 display_preview;
     u8 display_previous_mode;
@@ -213,6 +232,24 @@ typedef struct {
 static PsAppUiRuntime s_ps_app_ui_runtime;
 static PsAppUiLoadWorkerArgs s_ps_app_ui_load_worker_args;
 
+int PsAppUi_InChinese(void) {
+    return s_ps_app_ui_runtime.chinese;
+}
+
+static const char *PsAppUi_LedMode(void) {
+    const char *mode = PsLed_ModeName();
+    if (!strcmp(mode, "classic")) return UI_TEXT("Classic", "经典");
+    if (!strcmp(mode, "music")) return UI_TEXT("Music", "音乐");
+    if (!strcmp(mode, "minimal")) return UI_TEXT("Minimal", "简约");
+    if (!strcmp(mode, "diagnostic")) return UI_TEXT("Diagnostics", "诊断");
+    return UI_TEXT("Off", "关闭");
+}
+
+static const char *PsAppUi_AudioPath(u8 path) {
+    if (path == PS_APP_AUDIO_PATH_I2S_CODEC) return "I2S";
+    if (path == PS_APP_AUDIO_PATH_HDMI) return "HDMI";
+    return UI_TEXT("N/A", "未知");
+}
 
 
 static lv_coord_t PsAppUi_Px(lv_coord_t value) {
@@ -472,27 +509,27 @@ static void PsAppUi_CopyText(char *dst, size_t dst_size, const char *src) {
 static const char *PsAppUi_StorageFailureText(FRESULT fs_result) {
     switch (fs_result) {
         case FR_NOT_READY:
-            return "SD卡未插入或未就绪";
+            return UI_TEXT("SD card not ready", "SD 卡未就绪");
         case FR_NO_FILESYSTEM:
-            return "SD卡未格式化或文件系统不支持";
+            return UI_TEXT("Unsupported format", "格式不支持");
         case FR_NO_PATH:
-            return "缺少 0:/games 目录";
+            return UI_TEXT("Missing 0:/games", "缺少游戏目录");
         case FR_DISK_ERR:
-            return "SD卡读取错误";
+            return UI_TEXT("SD read error", "SD 卡读取错误");
         case FR_TIMEOUT:
         case FR_LOCKED:
-            return "存储忙，请稍后重试";
+            return UI_TEXT("Storage busy", "存储设备忙");
         case FR_INVALID_DRIVE:
         case FR_NOT_ENABLED:
-            return "SD卡驱动未就绪";
+            return UI_TEXT("SD driver offline", "驱动未就绪");
         case FR_INVALID_NAME:
-            return "路径名无效";
+            return UI_TEXT("Invalid path", "路径名无效");
         case FR_DENIED:
-            return "SD卡访问被拒绝";
+            return UI_TEXT("SD access denied", "SD 卡拒绝访问");
         case FR_OK:
-            return "读取列表失败";
+            return UI_TEXT("List read failed", "读取列表失败");
         default:
-            return "存储异常";
+            return UI_TEXT("Storage error", "存储异常");
     }
 }
 
@@ -678,13 +715,17 @@ static u32 PsAppUi_StatusColor(const char *status_text) {
         return PS_APP_UI_COLOR_INK;
     }
 
-    if ((strstr(status_text, "失败") != NULL) ||
+    if (strstr(status_text, "failed") || strstr(status_text, "error") ||
+        (strstr(status_text, "失败") != NULL) ||
         (strstr(status_text, "错误") != NULL) ||
         (strstr(status_text, "异常") != NULL) ||
         (strstr(status_text, "未插入") != NULL)) {
         return PS_APP_UI_COLOR_RED;
     }
-    if ((strstr(status_text, "扫描") != NULL) ||
+    if (strstr(status_text, "Scan") || strstr(status_text, "Refresh") ||
+        strstr(status_text, "Loading") || strstr(status_text, "Switching") ||
+        strstr(status_text, "No games") || strstr(status_text, "Return") ||
+        (strstr(status_text, "扫描") != NULL) ||
         (strstr(status_text, "刷新") != NULL) ||
         (strstr(status_text, "加载") != NULL) ||
         (strstr(status_text, "切换中") != NULL) ||
@@ -701,14 +742,17 @@ static PsAppUiStatusRole PsAppUi_StatusRoleFromText(const char *status_text) {
         return PS_APP_UI_STATUS_ROLE_INFO;
     }
 
-    if ((strstr(status_text, "失败") != NULL) ||
+    if (strstr(status_text, "failed") || strstr(status_text, "error") ||
+        strstr(status_text, "No games") ||
+        (strstr(status_text, "失败") != NULL) ||
         (strstr(status_text, "错误") != NULL) ||
         (strstr(status_text, "异常") != NULL) ||
         (strstr(status_text, "未插入") != NULL) ||
         (strstr(status_text, "未找到") != NULL)) {
         return PS_APP_UI_STATUS_ROLE_WARN;
     }
-    if ((strstr(status_text, "运行") != NULL) ||
+    if (strstr(status_text, "running") || strstr(status_text, "Loading") ||
+        (strstr(status_text, "运行") != NULL) ||
         (strstr(status_text, "加载") != NULL)) {
         return PS_APP_UI_STATUS_ROLE_PLAY;
     }
@@ -771,10 +815,17 @@ static void PsAppUi_UpdateMetaLabels(PsAppUiContext *ctx) {
 
     (void)snprintf(meta_text,
                    sizeof(meta_text),
-                   "%u GAMES",
+                   UI_TEXT("%u GAMES", "%u 款游戏"),
                    (unsigned int)ctx->state->game_count);
     lv_label_set_text(s_ps_app_ui_runtime.meta_label, meta_text);
 }
+
+static uint32_t volume_pixels[HUD_WIDTH*HUD_HEIGHT];
+static const lv_image_dsc_t volume_image_dsc={
+    .header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_XRGB8888,
+             .w=HUD_WIDTH,.h=HUD_HEIGHT,.stride=HUD_WIDTH*4},
+    .data_size=sizeof volume_pixels,.data=(const uint8_t *)volume_pixels
+};
 
 static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
     PsAppAudioRouteState route;
@@ -789,7 +840,15 @@ static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
         return;
     }
     PsAppRuntime_GetAudioRouteSnapshot(ctx->runtime, &route);
-    active_path_name = PsAppAudioRouteLogic_PathName(route.active_path);
+    active_path_name = PsAppUi_AudioPath(route.active_path);
+    unsigned volume=ctx->runtime->audio->mute ? 0U : ctx->runtime->audio->volume;
+    if(s_ps_app_ui_runtime.volume_image && volume!=s_ps_app_ui_runtime.displayed_volume) {
+        PsHud_Paint(volume_pixels,HUD_WIDTH,volume,0,16);
+        s_ps_app_ui_runtime.displayed_volume=volume;
+        lv_obj_invalidate(s_ps_app_ui_runtime.volume_image);
+        if(s_ps_app_ui_runtime.about_visible && s_ps_app_ui_runtime.system_page==2U)
+            PsAppUi_UpdateSystemPanel(ctx);
+    }
     if ((s_ps_app_ui_runtime.audio_route_label != NULL) &&
         (strcmp(lv_label_get_text(s_ps_app_ui_runtime.audio_route_label),
                 active_path_name) != 0)) {
@@ -815,19 +874,19 @@ static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
     if (had_previous != 0U) {
         if ((route.status == (u8)PS_APP_AUDIO_ROUTE_PENDING) ||
             (route.status == (u8)PS_APP_AUDIO_ROUTE_SWITCHING)) {
-            (void)snprintf(status, sizeof(status), "音频切换中：%s -> %s",
-                           PsAppAudioRouteLogic_PathName(route.active_path),
-                           PsAppAudioRouteLogic_PathName(route.requested_path));
+            (void)snprintf(status, sizeof(status), UI_TEXT("Switching audio: %s to %s", "正在将音频从 %s 切换到 %s"),
+                           PsAppUi_AudioPath(route.active_path),
+                           PsAppUi_AudioPath(route.requested_path));
             PsAppUi_SetStatus(ctx, status);
         } else if (route.status == (u8)PS_APP_AUDIO_ROUTE_FAILED) {
-            (void)snprintf(status, sizeof(status), "音频切换失败(%u)，保留 %s",
+            (void)snprintf(status, sizeof(status), UI_TEXT("Audio switch failed (%u). Using %s", "音频切换失败（%u），继续使用 %s"),
                            (unsigned int)route.last_error,
-                           PsAppAudioRouteLogic_PathName(route.active_path));
+                           PsAppUi_AudioPath(route.active_path));
             PsAppUi_SetStatus(ctx, status);
         } else if ((route.status == (u8)PS_APP_AUDIO_ROUTE_IDLE) &&
                    (route.active_path != previous.active_path)) {
-            (void)snprintf(status, sizeof(status), "音频输出：%s",
-                           PsAppAudioRouteLogic_PathName(route.active_path));
+            (void)snprintf(status, sizeof(status), UI_TEXT("Audio output: %s", "音频输出：%s"),
+                           PsAppUi_AudioPath(route.active_path));
             PsAppUi_SetStatus(ctx, status);
         }
     }
@@ -928,7 +987,7 @@ static lv_obj_t *PsAppUi_CreateKeyHint(lv_obj_t *parent,
     lv_obj_t *key_label;
     lv_obj_t *action_label;
 
-    key_box = PsAppUi_CreatePixelBlock(parent, x, y, 42, 20, key_bg_rgb, PS_APP_UI_COLOR_SHELL_DARK);
+    key_box = PsAppUi_CreatePixelBlock(parent, x, y, 36, 20, key_bg_rgb, PS_APP_UI_COLOR_SHELL_DARK);
     key_label = lv_label_create(key_box);
     lv_label_set_text(key_label, (key_text != NULL) ? key_text : "");
     PsAppUi_SetTextStyle(key_label, PS_APP_UI_COLOR_TEXT_ON_DARK);
@@ -937,7 +996,7 @@ static lv_obj_t *PsAppUi_CreateKeyHint(lv_obj_t *parent,
     action_label = lv_label_create(parent);
     lv_label_set_text(action_label, (action_text != NULL) ? action_text : "");
     PsAppUi_SetTextStyle(action_label, PS_APP_UI_COLOR_INK);
-    PsAppUi_AlignTo(action_label, key_box, LV_ALIGN_OUT_RIGHT_MID, 10, 0);
+    PsAppUi_AlignTo(action_label, key_box, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
 
     return key_box;
 }
@@ -1083,19 +1142,19 @@ static const char *PsAppUi_SaveKindName(u8 kind) {
             return "EEPROM";
         case PS_APP_SAVE_KIND_NONE:
         default:
-            return "NONE";
+            return UI_TEXT("NONE", "无");
     }
 }
 
 static const char *PsAppUi_BiosModeName(u8 mode) {
     switch ((PsAppBiosMode)mode) {
         case PS_APP_BIOS_MODE_EXTERNAL:
-            return "EXT";
+            return UI_TEXT("External", "外置");
         case PS_APP_BIOS_MODE_FALLBACK:
-            return "FALLBACK";
+            return UI_TEXT("Backup", "备用");
         case PS_APP_BIOS_MODE_INTERNAL:
         default:
-            return "INT";
+            return UI_TEXT("Internal", "内置");
     }
 }
 
@@ -1282,27 +1341,27 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
             const char *reason;
 
             reason = PsAppUi_StorageFailureText(s_ps_app_ui_runtime.last_scan_fs_result);
-            PsAppUi_SetDetailTitleText("STORAGE ERROR");
+            PsAppUi_SetDetailTitleText(UI_TEXT("Storage error", "存储错误"));
             PsAppUi_SetDetailPathText(PS_APP_GAMES_SD_DIR);
             lv_label_set_text(s_ps_app_ui_runtime.detail_slot_label, reason);
             lv_label_set_text(s_ps_app_ui_runtime.detail_size_value_label, "--");
             lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, "--");
             lv_label_set_text(s_ps_app_ui_runtime.detail_crc_value_label, "--");
-            lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, "READY");
-            lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, "CHECK SD");
-            lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "修复SD后按 X/START");
+            lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, UI_TEXT("Ready", "就绪"));
+            lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, UI_TEXT("Check SD", "检查 SD 卡"));
+            lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, UI_TEXT("X  Refresh", "X  刷新列表"));
             return;
         }
 
-        PsAppUi_SetDetailTitleText("NO CARTRIDGE");
+        PsAppUi_SetDetailTitleText(UI_TEXT("No game selected", "未选择游戏"));
         PsAppUi_SetDetailPathText("0:/games");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_slot_label, "EMPTY LIBRARY");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_slot_label, UI_TEXT("Empty library", "游戏库为空"));
         lv_label_set_text(s_ps_app_ui_runtime.detail_size_value_label, "--");
         lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, "--");
         lv_label_set_text(s_ps_app_ui_runtime.detail_crc_value_label, "--");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, "READY");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, "WAITING FOR SD");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "放入游戏后按 X/START 刷新");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, UI_TEXT("Ready", "就绪"));
+        lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, UI_TEXT("No game", "暂无游戏"));
+        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, UI_TEXT("X  Refresh", "X  刷新列表"));
         return;
     }
 
@@ -1313,7 +1372,7 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
     PsAppUi_SetDetailTitleText(s_ps_app_ui_runtime.games[state->selected_index].name);
     (void)snprintf(slot_text,
                    sizeof(slot_text),
-                   "SLOT %03u / %03u",
+                   UI_TEXT("Game %03u / %03u", "游戏 %03u / %03u"),
                    (unsigned int)state->selected_index + 1U,
                    (unsigned int)state->game_count);
     lv_label_set_text(s_ps_app_ui_runtime.detail_slot_label, slot_text);
@@ -1339,10 +1398,10 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
         (void)snprintf(slot_text,
                        sizeof(slot_text),
                        "%s %s",
-                       (ctx->runtime->save != NULL) ? PsAppUi_SaveKindName(ctx->runtime->save->active_kind) : "NONE",
-                       ((ctx->runtime->save != NULL) && (ctx->runtime->save->dirty != 0U)) ? "DIRTY" : "CLEAN");
+                       (ctx->runtime->save != NULL) ? PsAppUi_SaveKindName(ctx->runtime->save->active_kind) : UI_TEXT("NONE", "无"),
+                       ((ctx->runtime->save != NULL) && (ctx->runtime->save->dirty != 0U)) ? UI_TEXT("Pending", "待写入") : UI_TEXT("Saved", "已保存"));
         lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, slot_text);
-        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "A  重新启动");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, UI_TEXT("A  Restart", "A  重新启动"));
     } else {
         PsAppUi_FormatBytes(slot_text,
                             sizeof(slot_text),
@@ -1356,12 +1415,12 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
                            s_ps_app_ui_runtime.games[state->selected_index].maker_code);
             lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, slot_text);
         } else {
-            lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, "HEADER N/A");
+            lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, UI_TEXT("No header", "无卡带头信息"));
         }
-        lv_label_set_text(s_ps_app_ui_runtime.detail_crc_value_label, "ON LAUNCH");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_crc_value_label, UI_TEXT("At launch", "启动时读取"));
         lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, "Cult-of-GBA");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, "AUTO DETECT");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, "A  启动游戏");
+        lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, UI_TEXT("Auto detect", "自动检测"));
+        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, UI_TEXT("A  Play", "A  启动游戏"));
     }
 }
 
@@ -1389,7 +1448,7 @@ static void PsAppUi_RebuildList(PsAppUiContext *ctx) {
         lv_label_set_text(empty_label,
                           (s_ps_app_ui_runtime.empty_list_text[0] != '\0') ?
                           s_ps_app_ui_runtime.empty_list_text :
-                          "没有找到 .gba 游戏\n请将 ROM 放入 0:/games 后刷新");
+                          UI_TEXT("No games found\nAdd .gba files to 0:/games and press X.", "未找到游戏\n请将 .gba 文件放入 0:/games，按 X 刷新"));
         PsAppUi_SetTextStyle(empty_label, PS_APP_UI_COLOR_TEXT_MUTED);
         lv_obj_set_style_text_align(empty_label, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_pad_top(empty_label, PsAppUi_Px(70), 0);
@@ -1477,7 +1536,7 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
     scan_ctx.skipped_long_path = 0U;
     memset(&list_result, 0, sizeof(list_result));
     PsAppUi_SetScanDiagnostics(0U, FR_OK);
-    PsAppUi_SetEmptyListText("正在扫描 0:/games ...");
+    PsAppUi_SetEmptyListText(UI_TEXT("Scanning 0:/games...", "正在扫描 0:/games"));
 
     retry_ticks = PsAppTime_MsToTicksCeil(120U);
     if (retry_ticks == 0U) {
@@ -1503,7 +1562,7 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
             (scan_ctx.count == 0U) &&
             (list_result.entries_visited == 0U) &&
             (scan_try < 2U)) {
-            xil_printf("[UI] scan delayed-retry #%u path=%s\r\n",
+            PsLog_Event("ui", PS_LOG_WARN, "[UI] scan delayed-retry #%u path=%s\r\n",
                        (unsigned int)(scan_try + 1U),
                        PS_APP_GAMES_SD_DIR);
             vTaskDelay(retry_ticks);
@@ -1526,7 +1585,7 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
     }
 
     /* 仅打印前 8 条样本，避免串口刷屏影响交互实时性。 */
-    xil_printf("[UI] scan status=%d fs=%s count=%u visited=%u skip_long=%u overflow=%u\r\n",
+    PsLog_Event("ui", PS_LOG_INFO, "[UI] scan status=%d fs=%s count=%u visited=%u skip_long=%u overflow=%u\r\n",
                (int)status,
                PsFatFsStorage_StrError(list_result.fs_result),
                (unsigned int)scan_ctx.count,
@@ -1534,12 +1593,12 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
                (unsigned int)list_result.entries_skipped_long,
                (unsigned int)scan_ctx.overflow);
     for (idx = 0U; (idx < scan_ctx.count) && (idx < 8U); ++idx) {
-        xil_printf("[UI] game[%u]=%s\r\n",
+        PsLog_Event("ui", PS_LOG_INFO, "[UI] game[%u]=%s\r\n",
                    (unsigned int)idx,
                    s_ps_app_ui_runtime.games[idx].name);
     }
     if (scan_ctx.count > 8U) {
-        xil_printf("[UI] ... (%u more)\r\n",
+        PsLog_Event("ui", PS_LOG_INFO, "[UI] ... (%u more)\r\n",
                    (unsigned int)(scan_ctx.count - 8U));
     }
 
@@ -1552,20 +1611,20 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
     if (status == XST_SUCCESS) {
         PsAppUi_SetScanDiagnostics(0U, FR_OK);
         if (state->game_count == 0U) {
-            PsAppUi_SetEmptyListText("没有找到 .gba 游戏\n请将 ROM 放入 0:/games 后刷新");
-            PsAppUi_SetStatus(ctx, "未找到游戏");
+            PsAppUi_SetEmptyListText(UI_TEXT("No games found\nAdd .gba files to 0:/games and press X.", "未找到游戏\n请将 .gba 文件放入 0:/games，按 X 刷新"));
+            PsAppUi_SetStatus(ctx, UI_TEXT("No games found", "未找到游戏"));
         } else if (scan_ctx.skipped_long_path != 0U) {
-            PsAppUi_SetEmptyListText("没有可显示的 .gba 游戏\n部分路径过长，已跳过");
-            PsAppUi_SetStatus(ctx, "部分路径过长，已跳过");
+            PsAppUi_SetEmptyListText(UI_TEXT("No games to display\nSome paths were too long.", "没有可显示的游戏\n已跳过路径过长的文件"));
+            PsAppUi_SetStatus(ctx, UI_TEXT("Skipped files with long paths", "已跳过路径过长的文件"));
         } else if (scan_ctx.overflow != 0U) {
             (void)snprintf(status_text,
                            sizeof(status_text),
-                           "仅显示前%u项",
+                           UI_TEXT("Showing the first %u games", "仅显示前 %u 款游戏"),
                            (unsigned int)PS_APP_UI_MAX_GAMES);
             PsAppUi_SetStatus(ctx, status_text);
         } else {
             PsAppUi_SetEmptyListText("");
-            PsAppUi_SetStatus(ctx, "菜单就绪");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Ready", "菜单就绪"));
         }
     } else {
         const char *reason;
@@ -1576,18 +1635,18 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
         if (state->game_count > 0U) {
             (void)snprintf(status_text,
                            sizeof(status_text),
-                           "菜单就绪(部分): %s",
+                           UI_TEXT("Partial list: %s", "游戏列表不完整：%s"),
                            reason);
             PsAppUi_SetStatus(ctx, status_text);
         } else {
             (void)snprintf(status_text,
                            sizeof(status_text),
-                           "读取列表失败\n%s\n插入SD卡或修复后按 X/START 刷新",
+                           UI_TEXT("Could not load the library\n%s\nCheck the SD card and press X to retry.", "无法载入游戏列表\n%s\n请检查 SD 卡，按 X 重试"),
                            reason);
             PsAppUi_SetEmptyListText(status_text);
             (void)snprintf(status_text,
                            sizeof(status_text),
-                           "读取列表失败: %s",
+                           UI_TEXT("Library scan failed: %s", "读取列表失败：%s"),
                            reason);
             PsAppUi_SetStatus(ctx, status_text);
         }
@@ -1639,9 +1698,7 @@ static u16 PsAppUi_MapPhysicalKeysToMenuButtons(u32 physical_keys) {
     if ((physical_keys & PS_APP_UI_PHY_KEY_B) != 0U) {
         buttons |= PS_XINPUT_BUTTON_MASK_B;
     }
-    /* 板载菜单映射：
-     * START(物理 bit3) -> 刷新（等价 X）
-     * SELECT(物理 bit2) -> 关于（等价 Y） */
+    /* SW3 refreshes the library. SW2 opens the system menu. */
     if ((physical_keys & PS_APP_UI_PHY_KEY_START) != 0U) {
         buttons |= PS_XINPUT_BUTTON_MASK_X;
     }
@@ -1652,7 +1709,7 @@ static u16 PsAppUi_MapPhysicalKeysToMenuButtons(u32 physical_keys) {
     return buttons;
 }
 
-static u16 PsAppUi_GetMenuButtonMask(const PsAppRuntimeContext *runtime) {
+static u16 PsAppUi_ReadMenuButtons(const PsAppRuntimeContext *runtime, u16 *board) {
     const PsAppInputState *input;
     u16 buttons;
     u32 src_mask;
@@ -1685,9 +1742,15 @@ static u16 PsAppUi_GetMenuButtonMask(const PsAppRuntimeContext *runtime) {
     }
 
     /* 菜单输入最终来源 = 手柄输入 OR 板载物理键输入。 */
-    buttons |= PsAppUi_MapPhysicalKeysToMenuButtons(physical_keys);
+    *board = PsAppUi_MapPhysicalKeysToMenuButtons(physical_keys);
+    buttons |= *board;
 
     return buttons;
+}
+
+static u16 PsAppUi_GetMenuButtonMask(const PsAppRuntimeContext *runtime) {
+    /* Seed both edge detectors together when changing screens. */
+    return PsAppUi_ReadMenuButtons(runtime, &s_ps_app_ui_runtime.last_board_buttons);
 }
 
 static void PsAppUi_ForceFullRedraw(void) {
@@ -1787,7 +1850,7 @@ static u8 PsAppUi_UpdateDisplayChoiceRows(PsAppUiContext *ctx, u8 support_mask) 
         }
         (void)snprintf(row_text, sizeof(row_text), "%c %s%s",
                        (selected != 0U) ? '>' : ' ',
-                       option->name,
+                       option->mode == PS_APP_HDMI_MODE_AUTO ? UI_TEXT("Auto", "自动") : option->name,
                        (active != 0U) ? "  *" : "");
         lv_label_set_text(label, row_text);
         lv_obj_set_style_text_color(label,
@@ -1825,62 +1888,84 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
     side[0] = '\0';
     hint[0] = '\0';
     if (s_ps_app_ui_runtime.system_page == 0U) {
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "SYSTEM SETTINGS");
-        (void)snprintf(body, sizeof(body), "%c DISPLAY\n%c AUDIO\n%c ABOUT",
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("System settings", "系统设置"));
+        (void)snprintf(body, sizeof(body),
+                       UI_TEXT("%c Display\n%c Audio\n%c About\n%c LED settings\n%c Controller\n%c Language    English",
+                               "%c 显示\n%c 音频\n%c 关于\n%c 指示灯\n%c 手柄\n%c 语言    简体中文"),
                        (s_ps_app_ui_runtime.system_selection == 0U) ? '>' : ' ',
                        (s_ps_app_ui_runtime.system_selection == 1U) ? '>' : ' ',
-                       (s_ps_app_ui_runtime.system_selection == 2U) ? '>' : ' ');
-        (void)snprintf(side, sizeof(side), "PIXEL GBA\nSYSTEM MENU");
-        (void)snprintf(hint, sizeof(hint), "UP/DOWN MOVE  A OPEN  B CLOSE");
+                       (s_ps_app_ui_runtime.system_selection == 2U) ? '>' : ' ',
+                       (s_ps_app_ui_runtime.system_selection == 3U) ? '>' : ' ',
+                       (s_ps_app_ui_runtime.system_selection == PS_APP_UI_CONTROLLER_ITEM) ? '>' : ' ',
+                       (s_ps_app_ui_runtime.system_selection == PS_APP_UI_LANGUAGE_ITEM) ? '>' : ' ');
+        int language = s_ps_app_ui_runtime.system_selection == PS_APP_UI_LANGUAGE_ITEM;
+        (void)snprintf(side, sizeof(side), "%s", language ?
+                       UI_TEXT("A to switch to\nSimplified Chinese", "按 A 切换至英文") :
+                       UI_TEXT("PIXEL GBA\nSystem menu", "PIXEL GBA\n系统菜单"));
+        (void)snprintf(hint, sizeof(hint), "%s", language ?
+                       UI_TEXT("Up/Down Select   A Change language   B Close", "上下选择   A 切换语言   B 关闭") :
+                       UI_TEXT("Up/Down Select   A Open   B Close", "上下选择   A 打开   B 关闭"));
     } else if (s_ps_app_ui_runtime.system_page == 1U) {
         PsAppHdmiLinkContext *link = (ctx != NULL) && (ctx->runtime != NULL)
             ? ctx->runtime->hdmi_ctx : NULL;
         u8 active = (link != NULL) && (link->state != NULL)
             ? link->state->video_mode_active : PS_APP_VIDEO_MODE_VGA480;
 
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "DISPLAY OUTPUT");
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("Display output", "显示输出"));
         (void)PsAppUi_UpdateDisplayChoiceRows(ctx,
                                                PsAppUi_ReadDisplaySupportMask(link));
-        (void)snprintf(side, sizeof(side), "CURRENT\n%s%s",
+        (void)snprintf(side, sizeof(side), UI_TEXT("Current mode\n%s%s", "当前模式\n%s%s"),
                        (active == PS_APP_VIDEO_MODE_1080P60) ? "1080p60" :
                        (active == PS_APP_VIDEO_MODE_1080P30) ? "1080p30" :
                        ((active == PS_APP_VIDEO_MODE_720P60) ? "720p60" : "480p60"),
                        ((link != NULL) && (link->state != NULL) &&
-                        (link->state->dvi_recovery_failed != 0U)) ? "\nRECOVERY FAILED" :
+                        (link->state->dvi_recovery_failed != 0U)) ? UI_TEXT("\nRecovery failed", "\n恢复失败") :
                        (((link != NULL) && (link->state != NULL) &&
-                         (link->state->dvi_recovery_latched != 0U)) ? "\nDVI RECOVERY" : ""));
+                         (link->state->dvi_recovery_latched != 0U)) ? UI_TEXT("\nDVI recovery", "\nDVI 恢复模式") : ""));
         (void)snprintf(hint, sizeof(hint),
                        (s_ps_app_ui_runtime.display_preview != 0U) ?
-                       "A KEEP  B RESTORE  AUTO 10 SEC" :
+                       UI_TEXT("A Keep   B Revert   Auto revert in 10 seconds", "A 保留   B 还原   10 秒后自动还原") :
                        (((link != NULL) && (link->state != NULL) &&
                          (link->state->dvi_recovery_latched != 0U)) ?
-                        "UP/DOWN SELECT  A TEST MODE  B BACK" :
-                        "UP/DOWN SELECT  A APPLY  B BACK"));
+                        UI_TEXT("Up/Down Select   A Test   B Back", "上下选择   A 测试   B 返回") :
+                        UI_TEXT("Up/Down Select   A Apply   B Back", "上下选择   A 应用   B 返回")));
     } else if (s_ps_app_ui_runtime.system_page == 2U) {
         PsAppRuntime_GetAudioRouteSnapshot(ctx->runtime, &route);
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "AUDIO OUTPUT");
-        (void)snprintf(body, sizeof(body), "ACTIVE\n%s\n\nA TOGGLE OUTPUT",
-                       PsAppAudioRouteLogic_PathName(route.active_path));
-        (void)snprintf(side, sizeof(side), "HDMI\nI2S CODEC");
-        (void)snprintf(hint, sizeof(hint), "A TOGGLE OUTPUT  B BACK");
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("Audio output", "音频输出"));
+        (void)snprintf(body, sizeof(body), UI_TEXT("Current output\n%s", "当前输出\n%s"),
+                       PsAppUi_AudioPath(route.active_path));
+        (void)snprintf(side, sizeof(side), UI_TEXT("48 kHz / 24 bit\nVolume %u%%", "48 kHz / 24 位\n音量 %u%%"),
+                       (unsigned)ctx->runtime->audio->volume);
+        (void)snprintf(hint, sizeof(hint), UI_TEXT("Up/Down Volume   A Switch output   B Back", "上下调节音量   A 切换输出   B 返回"));
+    } else if (s_ps_app_ui_runtime.system_page == PS_APP_UI_CONTROLLER_PAGE) {
+        const PsUiControllerPage *page = PsUiController_Page();
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, page->title);
+        (void)snprintf(body, sizeof(body), "%s", page->body);
+        (void)snprintf(side, sizeof(side), "%s", page->side);
+        (void)snprintf(hint, sizeof(hint), "%s", page->hint);
+    } else if (s_ps_app_ui_runtime.system_page == 5U) {
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("LED settings", "指示灯设置"));
+        (void)snprintf(body, sizeof(body), UI_TEXT("Mode         %s\nBrightness   %u%%", "显示模式   %s\n灯光亮度   %u%%"),
+                       PsAppUi_LedMode(), PsLed_Brightness());
+        (void)snprintf(side, sizeof(side), UI_TEXT("LD5  System\nLD6  Storage\n\nOff also disables\nLED alerts.", "LD5  系统状态\nLD6  存储状态\n\n关闭后不再提供\n灯光警告"));
+        (void)snprintf(hint, sizeof(hint), UI_TEXT("Up/Down Brightness   A Next mode   B Back", "上下调节亮度   A 切换模式   B 返回"));
     } else if (s_ps_app_ui_runtime.system_page == 3U) {
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "PIXEL GBA / ABOUT    v" PS_APP_VERSION);
-        (void)snprintf(body, sizeof(body),
-                       "Core:  MiSTer GBA\n"
-                       "BIOS:  Cult-of-GBA Open BIOS\n"
-                       "Video: HDMI 480p-1080p / I2S");
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label,
+                          UI_TEXT("About PIXEL GBA    v" PS_APP_VERSION, "关于 PIXEL GBA    v" PS_APP_VERSION));
+        (void)snprintf(body, sizeof(body), "%s",
+                       UI_TEXT("Core: MiSTer GBA    BIOS: Cult-of-GBA\nVideo 2.1.0 / Audio 0.3.0\nLedController 1.0.0",
+                               "核心：MiSTer GBA    BIOS：Cult-of-GBA\n视频 2.1.0 / 音频 0.3.0\nLedController 1.0.0"));
         (void)snprintf(side, sizeof(side),
-                       "SOFTWARE & CREDITS\n"
+                       "%s\n"
                        "LVGL 9.6 / FreeRTOS\n"
                        "FatFs (UTF-8 LFN)\n"
-                       "CherryUSB Host Stack\n"
-                       "MiSTer GBA / Cult-of-GBA\n"
+                       "CherryUSB\n"
                        "AMD Vivado & Vitis\n"
-                       "Fusion Pixel Font");
-        (void)snprintf(hint, sizeof(hint), "A DISCLAIMER / 免责声明    B BACK");
+                       "Fusion Pixel Font", UI_TEXT("Acknowledgments", "鸣谢"));
+        (void)snprintf(hint, sizeof(hint), UI_TEXT("A Legal notice   B Back", "A 使用声明   B 返回"));
     } else {
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "LEGAL NOTICE / 免责声明");
-        (void)snprintf(hint, sizeof(hint), "A / B BACK TO ABOUT");
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("Legal notice", "使用声明"));
+        (void)snprintf(hint, sizeof(hint), UI_TEXT("A / B Return to About", "A / B 返回关于页面"));
     }
 
     lv_label_set_text(s_ps_app_ui_runtime.about_body_label, body);
@@ -1941,7 +2026,7 @@ static void PsAppUi_SetAboutVisible(PsAppUiContext *ctx, u8 visible) {
         s_ps_app_ui_runtime.system_selection = 0U;
         s_ps_app_ui_runtime.display_choice = 3U;
         s_ps_app_ui_runtime.display_preview = 0U;
-        PsAppUi_SetStatus(ctx, "系统设置");
+        PsAppUi_SetStatus(ctx, UI_TEXT("System settings", "系统设置"));
         PsAppUi_UpdateSystemPanel(ctx);
     } else {
         lv_obj_set_hidden(s_ps_app_ui_runtime.about_panel, true);
@@ -1950,13 +2035,13 @@ static void PsAppUi_SetAboutVisible(PsAppUiContext *ctx, u8 visible) {
         if (s_ps_app_ui_runtime.last_scan_failed != 0U) {
             (void)snprintf(resume_buffer,
                            sizeof(resume_buffer),
-                           "读取列表失败: %s",
+                           UI_TEXT("Library scan failed: %s", "读取列表失败：%s"),
                            PsAppUi_StorageFailureText(s_ps_app_ui_runtime.last_scan_fs_result));
             resume_status = resume_buffer;
         } else if (state->game_count == 0U) {
-            resume_status = "未找到游戏";
+            resume_status = UI_TEXT("No games found", "未找到游戏");
         } else {
-            resume_status = "菜单就绪";
+            resume_status = UI_TEXT("Ready", "菜单就绪");
         }
         PsAppUi_SetStatus(ctx, resume_status);
     }
@@ -2019,14 +2104,14 @@ static u8 PsAppUi_ProcessDisplayMode(PsAppUiContext *ctx, u16 previous, u16 curr
         }
         if (link->state->dvi_recovery_failed != 0U) {
             s_ps_app_ui_runtime.display_preview = 0U;
-            PsAppUi_SetStatus(ctx, "DVI兼容恢复失败，请查看串口状态");
+            PsAppUi_SetStatus(ctx, UI_TEXT("DVI recovery failed. Check the console.", "DVI 恢复失败，请查看串口日志"));
             PsAppUi_UpdateSystemPanel(ctx);
             return 1U;
         }
         if ((link->state->dvi_recovery_latched != 0U) &&
             (link->state->dvi_recovery_preview == 0U)) {
             s_ps_app_ui_runtime.display_preview = 0U;
-            PsAppUi_SetStatus(ctx, "已恢复到480p DVI兼容模式，按A手动选择模式");
+            PsAppUi_SetStatus(ctx, UI_TEXT("DVI recovery (480p). Press A to select a mode.", "已恢复到 480p DVI 模式，按 A 选择分辨率"));
             PsAppUi_UpdateSystemPanel(ctx);
             return 1U;
         }
@@ -2034,7 +2119,7 @@ static u8 PsAppUi_ProcessDisplayMode(PsAppUiContext *ctx, u16 previous, u16 curr
             (link->state->video_mode_active ==
              s_ps_app_ui_runtime.display_previous_mode)) {
             s_ps_app_ui_runtime.display_preview = 0U;
-            PsAppUi_SetStatus(ctx, "切换失败，已恢复上次确认的模式");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Switch failed. Previous mode restored.", "切换失败，已还原上次确认的模式"));
             PsAppUi_UpdateSystemPanel(ctx);
             return 1U;
         }
@@ -2056,12 +2141,12 @@ static u8 PsAppUi_ProcessDisplayMode(PsAppUiContext *ctx, u16 previous, u16 curr
                 (void)PsAppHdmiLink_RequestMode(link, PS_APP_HDMI_MODE_SAFE);
             }
             s_ps_app_ui_runtime.display_preview = 0U;
-            PsAppUi_SetStatus(ctx, "正在恢复原分辨率");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Restoring the previous display mode...", "正在恢复原分辨率"));
             PsAppUi_UpdateSystemPanel(ctx);
         } else if (accept != 0U) {
             PsAppHdmiLink_ConfirmMode(link);
             s_ps_app_ui_runtime.display_preview = 0U;
-            PsAppUi_SetStatus(ctx, "已保留当前分辨率");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Display mode saved", "已保留当前分辨率"));
             PsAppUi_UpdateSystemPanel(ctx);
         }
         return 1U;
@@ -2103,13 +2188,21 @@ static u8 PsAppUi_ProcessDisplayMode(PsAppUiContext *ctx, u16 previous, u16 curr
         if (PsAppHdmiLink_RequestMode(link, requested_mode) == XST_SUCCESS) {
             s_ps_app_ui_runtime.display_preview = 1U;
             s_ps_app_ui_runtime.display_preview_timer_started = 0U;
-            PsAppUi_SetStatus(ctx, "A保留当前分辨率 B恢复 10秒自动恢复");
+            PsAppUi_SetStatus(ctx, UI_TEXT("A Keep   B Revert   Auto revert in 10 seconds", "A 保留   B 还原   10 秒后自动还原"));
             PsAppUi_UpdateSystemPanel(ctx);
         } else {
-            PsAppUi_SetStatus(ctx, "分辨率切换失败");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Display mode switch failed", "分辨率切换失败"));
         }
     }
     return 1U;
+}
+
+static void PsAppUi_OpenController(PsAppUiContext *ctx) {
+    if (!s_ps_app_ui_runtime.about_visible) PsAppUi_SetAboutVisible(ctx, 1U);
+    s_ps_app_ui_runtime.system_page = PS_APP_UI_CONTROLLER_PAGE;
+    s_ps_app_ui_runtime.system_selection = PS_APP_UI_CONTROLLER_ITEM;
+    PsUiController_Open();
+    PsAppUi_UpdateSystemPanel(ctx);
 }
 
 static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
@@ -2130,25 +2223,51 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
     state = ctx->state;
     runtime = ctx->runtime;
     prev_buttons = (u16)state->last_buttons;
-    cur_buttons = PsAppUi_GetMenuButtonMask(runtime);
+    u16 board = 0U;
+    cur_buttons = PsAppUi_ReadMenuButtons(runtime, &board);
+    /* Preserve board edges separately so a stuck or unmapped pad cannot
+     * suppress access to settings or cancel an in-progress mapping. */
+    u16 board_pressed = board & (u16)~s_ps_app_ui_runtime.last_board_buttons;
+    s_ps_app_ui_runtime.last_board_buttons = board;
+    prev_buttons &= (u16)~board_pressed;
     need_rebuild = 0U;
     back = PsAppUi_ButtonPressedEdge(prev_buttons, cur_buttons, PS_XINPUT_BUTTON_MASK_B);
     accept = PsAppUi_ButtonPressedEdge(prev_buttons, cur_buttons, PS_XINPUT_BUTTON_MASK_A);
     up = PsAppUi_ButtonPressedEdge(prev_buttons, cur_buttons, PS_XINPUT_BUTTON_MASK_UP);
     down = PsAppUi_ButtonPressedEdge(prev_buttons, cur_buttons, PS_XINPUT_BUTTON_MASK_DOWN);
 
+    if (!s_ps_app_ui_runtime.about_visible || s_ps_app_ui_runtime.system_page!=2U)
+        s_ps_app_ui_runtime.volume_repeat=(PsVolumeKeys){0};
+
+    /* Do not interrupt a resolution preview, a game or a ROM load. */
+    if (!s_ps_app_ui_runtime.about_visible && PsUiController_AutoSetup()) {
+        PsAppUi_OpenController(ctx);
+        state->last_buttons = cur_buttons;
+        return;
+    }
     if (s_ps_app_ui_runtime.about_visible != 0U) {
-        if (s_ps_app_ui_runtime.system_page == 1U) {
+        if (s_ps_app_ui_runtime.system_page == PS_APP_UI_CONTROLLER_PAGE) {
+            int action = PsUiController_Tick(cur_buttons & (u16)~prev_buttons,
+                                             board_pressed, (u32)(PsAppTime_GetMetUs() / 1000ULL));
+            if (action == PS_PAD_CLOSE) s_ps_app_ui_runtime.system_page = 0U;
+            if (action != PS_PAD_STAY) PsAppUi_UpdateSystemPanel(ctx);
+        } else if (s_ps_app_ui_runtime.system_page == 1U) {
             (void)PsAppUi_ProcessDisplayMode(ctx, prev_buttons, cur_buttons);
         } else if (s_ps_app_ui_runtime.system_page == 0U) {
             if (back != 0U) {
                 PsAppUi_SetAboutVisible(ctx, 0U);
             } else if ((up != 0U) || (down != 0U)) {
                 s_ps_app_ui_runtime.system_selection =
-                    (u8)((s_ps_app_ui_runtime.system_selection + ((up != 0U) ? 2U : 1U)) % 3U);
+                    (u8)((s_ps_app_ui_runtime.system_selection +
+                          (up ? PS_APP_UI_SYSTEM_ITEMS - 1U : 1U)) % PS_APP_UI_SYSTEM_ITEMS);
                 PsAppUi_UpdateSystemPanel(ctx);
+            } else if (accept && s_ps_app_ui_runtime.system_selection == PS_APP_UI_LANGUAGE_ITEM) {
+                PsSettings_SetLanguage(!PsAppUi_InChinese());
+            } else if (accept && s_ps_app_ui_runtime.system_selection == PS_APP_UI_CONTROLLER_ITEM) {
+                PsAppUi_OpenController(ctx);
             } else if (accept != 0U) {
                 s_ps_app_ui_runtime.system_page =
+                    s_ps_app_ui_runtime.system_selection == 3U ? 5U :
                     (u8)(s_ps_app_ui_runtime.system_selection + 1U);
                 if ((s_ps_app_ui_runtime.system_page == 1U) &&
                     (runtime->hdmi_ctx != NULL) &&
@@ -2160,10 +2279,19 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                 }
                 PsAppUi_UpdateSystemPanel(ctx);
             }
+        } else if (s_ps_app_ui_runtime.system_page == 5U) {
+            if (back) s_ps_app_ui_runtime.system_page = 0U;
+            else if (accept) PsLed_NextMode();
+            else if (up || down) PsLed_Adjust(up ? 1 : -1);
+            if (back || accept || up || down) PsAppUi_UpdateSystemPanel(ctx);
         } else if (s_ps_app_ui_runtime.system_page == 2U) {
+            unsigned mask=cur_buttons & (PS_XINPUT_BUTTON_MASK_UP|PS_XINPUT_BUTTON_MASK_DOWN);
+            int delta=PsVolumeKeys_Poll(&s_ps_app_ui_runtime.volume_repeat,mask,PsAppTime_GetNowMs());
             if (back != 0U) {
                 s_ps_app_ui_runtime.system_page = 0U;
                 PsAppUi_UpdateSystemPanel(ctx);
+            } else if (delta) {
+                (void)PsAppRuntime_SetAudioVolume(runtime,PsVolumeKeys_Next(runtime->audio->volume,delta));
             } else if (accept != 0U) {
                 PsAppAudioRouteState route;
                 u8 target_path;
@@ -2171,7 +2299,7 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                 target_path = (route.active_path == (u8)PS_APP_AUDIO_PATH_I2S_CODEC) ?
                               (u8)PS_APP_AUDIO_PATH_HDMI : (u8)PS_APP_AUDIO_PATH_I2S_CODEC;
                 if (PsAppRuntime_RequestAudioOutputPath(runtime, target_path) != XST_SUCCESS) {
-                    PsAppUi_SetStatus(ctx, "音频正在切换，稍后再试");
+                    PsAppUi_SetStatus(ctx, UI_TEXT("Switching audio. Try again shortly.", "正在切换音频，请稍后再试"));
                 }
                 PsAppUi_UpdateSystemPanel(ctx);
             }
@@ -2212,7 +2340,7 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                       (u8)PS_APP_AUDIO_PATH_HDMI : (u8)PS_APP_AUDIO_PATH_I2S_CODEC;
         route_status = PsAppRuntime_RequestAudioOutputPath(runtime, target_path);
         if (route_status != XST_SUCCESS) {
-            PsAppUi_SetStatus(ctx, "音频正在切换，稍后再试");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Switching audio. Try again shortly.", "正在切换音频，请稍后再试"));
         }
     }
 
@@ -2232,15 +2360,15 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
 
     if (PsAppUi_ButtonPressedEdge(prev_buttons, cur_buttons, PS_XINPUT_BUTTON_MASK_X) != 0U) {
         state->refresh_requested = 1U;
-        PsAppUi_SetStatus(ctx, "正在刷新...");
-        xil_printf("[UI] refresh requested by X/START\r\n");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Refreshing the library...", "正在刷新游戏列表"));
+        PsLog_Event("ui", PS_LOG_INFO, "[UI] refresh requested by X/START\r\n");
     }
 
     if ((state->game_count > 0U) && (accept != 0U)) {
         PsAppAudioRouteState route;
         PsAppRuntime_GetAudioRouteSnapshot(runtime, &route);
         if (PsAppAudioRouteLogic_IsTransitionInProgress(&route) != 0U) {
-            PsAppUi_SetStatus(ctx, "音频切换中，请完成后再启动");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Wait for the audio switch to finish.", "请等待音频切换完成后再启动"));
         } else {
             state->launch_requested = 1U;
             state->launch_index = state->selected_index;
@@ -2248,7 +2376,7 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
             PsAppUi_CopyText(state->launch_path,
                              sizeof(state->launch_path),
                              s_ps_app_ui_runtime.games[state->launch_index].path);
-            PsAppUi_SetStatus(ctx, "正在加载ROM...");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Loading ROM...", "正在加载 ROM"));
             need_rebuild = 1U;
         }
     }
@@ -2357,11 +2485,11 @@ static void PsAppUi_HandleLoadFailure(PsAppUiContext *ctx, s32 status) {
     state->last_buttons = PsAppUi_GetMenuButtonMask(ctx->runtime);
     PsAppUi_EnsureMenuScreen();
     if (status == XST_FAILURE) {
-        PsAppUi_SetStatus(ctx, "加载失败，请检查 ROM 后重试");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Loading failed. Check the ROM and try again.", "加载失败，请检查 ROM 后重试"));
     } else {
         (void)snprintf(status_text,
                        sizeof(status_text),
-                       "加载失败 (status=%d)",
+                       UI_TEXT("Loading failed (code %d)", "加载失败（错误代码 %d）"),
                        (int)status);
         PsAppUi_SetStatus(ctx, status_text);
     }
@@ -2370,7 +2498,7 @@ static void PsAppUi_HandleLoadFailure(PsAppUiContext *ctx, s32 status) {
     }
     PsAppUi_UpdateMetaLabels(ctx);
     PsAppUi_ForceFullRedraw();
-    xil_printf("[UI] ROM load failed status=%d\r\n", (int)status);
+    PsLog_Event("ui", PS_LOG_ERROR, "[UI] ROM load failed status=%d\r\n", (int)status);
 }
 
 static void PsAppUi_ProcessLaunch(PsAppUiContext *ctx) {
@@ -2451,7 +2579,7 @@ static void PsAppUi_UpdateRomLoadProgress(PsAppUiContext *ctx) {
         (progress.result != (u8)PS_APP_ROM_LOAD_RESULT_RUNNING)) {
         /* The old attempt may have failed; while this new worker is waiting
          * for the runtime owner, keep the new UI attempt in its prepare phase. */
-        PsAppUi_SetStatus(ctx, "准备中...");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Preparing...", "正在准备"));
         PsAppUi_SetProgressIndeterminate();
         return;
     }
@@ -2482,9 +2610,9 @@ static void PsAppUi_UpdateRomLoadProgress(PsAppUiContext *ctx) {
             ctx->state->board_exit_hold_ms = 0U;
             ctx->state->board_exit_latched = 0U;
             ctx->state->last_buttons = PsAppUi_GetMenuButtonMask(ctx->runtime);
-            PsAppUi_SetStatus(ctx, "游戏运行中");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Game running", "游戏运行中"));
             PsAppUi_UpdateMetaLabels(ctx);
-            xil_printf("[UI] first game frame presented; loading UI released\r\n");
+            PsLog_Event("ui", PS_LOG_INFO, "[UI] first game frame presented; loading UI released\r\n");
             return;
         }
         if (s_ps_app_ui_runtime.first_frame_wait_started == 0U) {
@@ -2494,16 +2622,16 @@ static void PsAppUi_UpdateRomLoadProgress(PsAppUiContext *ctx) {
                    xTaskGetTickCount() - s_ps_app_ui_runtime.first_frame_wait_start >=
                    PsAppTime_MsToTicksCeil(2000U)) {
             s_ps_app_ui_runtime.first_frame_wait_reported = 1U;
-            xil_printf("[UI] still waiting for game scanout: blits=%u\r\n",
+            PsLog_Event("ui", PS_LOG_WARN, "[UI] still waiting for game scanout: blits=%u\r\n",
                        (unsigned int)ctx->runtime->video->blit_count);
         }
         if (PsAppRomLoadProgress_GetPercent(&progress, &percent) != 0U) {
             (void)snprintf(status_text,
                            sizeof(status_text),
-                           "读取完成 %u%%，等待游戏首帧",
+                           UI_TEXT("Read %u%%. Waiting for the first frame...", "已读取 %u%%，正在等待首帧"),
                            (unsigned int)percent);
         } else {
-            PsAppUi_CopyText(status_text, sizeof(status_text), "启动中，等待游戏首帧...");
+            PsAppUi_CopyText(status_text, sizeof(status_text), UI_TEXT("Waiting for the first frame...", "正在等待首帧"));
         }
         PsAppUi_SetStatus(ctx, status_text);
         return;
@@ -2513,28 +2641,28 @@ static void PsAppUi_UpdateRomLoadProgress(PsAppUiContext *ctx) {
         if (PsAppRomLoadProgress_GetPercent(&progress, &percent) != 0U) {
             (void)snprintf(status_text,
                            sizeof(status_text),
-                           "正在读取 ROM %u%%",
+                           UI_TEXT("Reading ROM  %u%%", "正在读取 ROM %u%%"),
                            (unsigned int)percent);
             PsAppUi_SetStatus(ctx, status_text);
             PsAppUi_SetProgressPercent(percent);
         } else {
-            PsAppUi_SetStatus(ctx, "正在读取 ROM...");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Reading ROM...", "正在读取 ROM"));
             PsAppUi_SetProgressIndeterminate();
         }
     } else if (progress.phase == (u8)PS_APP_ROM_LOAD_PHASE_FINALIZING) {
         if (PsAppRomLoadProgress_GetPercent(&progress, &percent) != 0U) {
             (void)snprintf(status_text,
                            sizeof(status_text),
-                           "ROM 读取 %u%%，初始化/启动中",
+                           UI_TEXT("Read %u%%. Starting game...", "已读取 %u%%，正在启动游戏"),
                            (unsigned int)percent);
             PsAppUi_SetProgressPercent(percent);
         } else {
-            PsAppUi_CopyText(status_text, sizeof(status_text), "初始化/启动中...");
+            PsAppUi_CopyText(status_text, sizeof(status_text), UI_TEXT("Starting game...", "正在启动游戏"));
             PsAppUi_SetProgressIndeterminate();
         }
         PsAppUi_SetStatus(ctx, status_text);
     } else {
-        PsAppUi_SetStatus(ctx, "准备中...");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Preparing...", "正在准备"));
         PsAppUi_SetProgressIndeterminate();
     }
 }
@@ -2551,7 +2679,7 @@ static void PsAppUi_ExitGameToMenu(PsAppUiContext *ctx, const char *trigger_name
     state = ctx->state;
     runtime = ctx->runtime;
     state->mode = (u8)PS_APP_UI_MODE_LOADING;
-    PsAppUi_SetStatus(ctx, "正在返回菜单...");
+    PsAppUi_SetStatus(ctx, UI_TEXT("Returning to the menu...", "正在返回菜单"));
     PsAppUi_EnsureMenuScreen();
     PsAppUi_RebuildList(ctx);
     lv_tick_inc(1U);
@@ -2571,17 +2699,17 @@ static void PsAppUi_ExitGameToMenu(PsAppUiContext *ctx, const char *trigger_name
         PsAppUi_AbortAudioRouteSafeFlush();
         s_ps_app_ui_runtime.ui_target_frame_idx = PS_APP_UI_TARGET_FRAME_IDX;
         PsAppUi_ConfigureNativeBuffers(ctx);
-        PsAppUi_SetStatus(ctx, "已返回菜单");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Returned to menu", "已返回菜单"));
         PsAppUi_RebuildList(ctx);
         /* 退出 GAME 后强制整屏重绘，消除局部刷新的残影。 */
         PsAppUi_ForceFullRedraw();
-        xil_printf("[UI] %s exit: back to menu\r\n",
+        PsLog_Event("ui", PS_LOG_INFO, "[UI] %s exit: back to menu\r\n",
                    (trigger_name != NULL) ? trigger_name : "game");
     } else {
         state->mode = (u8)PS_APP_UI_MODE_GAME;
-        PsAppUi_SetStatus(ctx, "退出失败");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Exit failed", "退出失败"));
         PsAppUi_UpdateMetaLabels(ctx);
-        xil_printf("[UI] %s exit failed: %d\r\n",
+        PsLog_Event("ui", PS_LOG_ERROR, "[UI] %s exit failed: %d\r\n",
                    (trigger_name != NULL) ? trigger_name : "game",
                    unload_status);
     }
@@ -2591,9 +2719,7 @@ static void PsAppUi_ProcessGameInput(PsAppUiContext *ctx) {
     PsAppUiState *state;
     PsAppRuntimeContext *runtime;
     u32 ps_btn_mask;
-    u8 lt_value;
     u8 board_combo_pressed;
-    u32 next_hold_ms;
     u8 lt_triggered;
     u8 board_triggered;
 
@@ -2603,42 +2729,47 @@ static void PsAppUi_ProcessGameInput(PsAppUiContext *ctx) {
 
     state = ctx->state;
     runtime = ctx->runtime;
-    lt_value = (runtime->input != NULL) ? runtime->input->lt : 0U;
     ps_btn_mask = PsAppRuntime_ReadPsButtonMask(runtime);
     board_combo_pressed = (u8)(((ps_btn_mask & PS_APP_UI_BOARD_EXIT_BTN_MASK) ==
                                 PS_APP_UI_BOARD_EXIT_BTN_MASK) ? 1U : 0U);
     lt_triggered = 0U;
     board_triggered = 0U;
 
-    /* LT 需要“按到底并持续 5 秒”才触发退出，短按/抖动不会误退出。 */
-    if (lt_value >= PS_APP_UI_LT_EXIT_THRESHOLD) {
-        next_hold_ms = state->lt_hold_ms + PS_APP_UI_SERVICE_INTERVAL_MS;
-        if (next_hold_ms > PS_APP_UI_LT_EXIT_HOLD_MS) {
-            next_hold_ms = PS_APP_UI_LT_EXIT_HOLD_MS;
+    /* A release between UI ticks or a reconnect invalidates the hold. */
+    const u32 shortcut=runtime->input ? runtime->input->shortcut : 0U;
+    const u32 epoch=runtime->input ? runtime->input->shortcut_epoch : 0U;
+    const u32 generation = runtime->input ? runtime->input->device_generation : 0U;
+    const u8 source=shortcut==4 ? 1U : shortcut==8 ? 2U : 0U;
+    const u32 duration=source==1 ? PS_APP_UI_PAD_EXIT_HOLD_MS : PS_APP_UI_PAD_EXIT_FALLBACK_MS;
+    const u32 now_ms = (u32)(PsAppTime_GetMetUs() / 1000ULL);
+    if (source != 0U) {
+        if (state->lt_hold_ms == 0U || s_ps_app_ui_runtime.exit_source != source ||
+            s_ps_app_ui_runtime.exit_generation != generation ||
+            s_ps_app_ui_runtime.exit_epoch != epoch) {
+            s_ps_app_ui_runtime.exit_epoch=epoch;
+            s_ps_app_ui_runtime.exit_started_ms = now_ms;
+            s_ps_app_ui_runtime.exit_source = source;
+            s_ps_app_ui_runtime.exit_generation = generation;
+            state->lt_exit_latched = 0U;
         }
-        state->lt_hold_ms = next_hold_ms;
-
-        if ((state->lt_hold_ms >= PS_APP_UI_LT_EXIT_HOLD_MS) &&
+        u32 elapsed = now_ms - s_ps_app_ui_runtime.exit_started_ms;
+        state->lt_hold_ms = elapsed ? elapsed : 1U; /* Zero marks an inactive hold. */
+        if ((elapsed >= duration) &&
             (state->lt_exit_latched == 0U)) {
             state->lt_exit_latched = 1U;
             lt_triggered = 1U;
         }
     } else {
-        /* LT 放开后清零计时与锁存，下一次长按才允许重新触发。 */
         state->lt_hold_ms = 0U;
         state->lt_exit_latched = 0U;
     }
 
-    /* 板载系统键退出：BTN4+BTN5 同时按住 2 秒触发一次退出。
-     * 该通道与 LT 长按并行存在，用于无手柄或手柄异常时兜底返回菜单。 */
+    /* The independent board chord remains usable without a controller. */
     if (board_combo_pressed != 0U) {
-        next_hold_ms = state->board_exit_hold_ms + PS_APP_UI_SERVICE_INTERVAL_MS;
-        if (next_hold_ms > PS_APP_UI_BOARD_EXIT_HOLD_MS) {
-            next_hold_ms = PS_APP_UI_BOARD_EXIT_HOLD_MS;
-        }
-        state->board_exit_hold_ms = next_hold_ms;
-
-        if ((state->board_exit_hold_ms >= PS_APP_UI_BOARD_EXIT_HOLD_MS) &&
+        if (!state->board_exit_hold_ms) s_ps_app_ui_runtime.board_exit_started_ms = now_ms;
+        u32 elapsed = now_ms - s_ps_app_ui_runtime.board_exit_started_ms;
+        state->board_exit_hold_ms = elapsed ? elapsed : 1U;
+        if ((elapsed >= PS_APP_UI_BOARD_EXIT_HOLD_MS) &&
             (state->board_exit_latched == 0U)) {
             state->board_exit_latched = 1U;
             board_triggered = 1U;
@@ -2648,9 +2779,11 @@ static void PsAppUi_ProcessGameInput(PsAppUiContext *ctx) {
         state->board_exit_latched = 0U;
     }
 
+    u32 held=source?state->lt_hold_ms:state->board_exit_hold_ms;
+    u32 limit=source?duration:PS_APP_UI_BOARD_EXIT_HOLD_MS;
+    PsHud_Exit(held<120 || held>=limit ? 0 : held*100U/limit);
     if (lt_triggered != 0U) {
-        /* 两个退出条件同周期同时满足时，优先记录 LT 触发。 */
-        PsAppUi_ExitGameToMenu(ctx, "LT hold");
+        PsAppUi_ExitGameToMenu(ctx, source == 1U ? "Y+Start hold" : "Start+Select hold");
     } else if (board_triggered != 0U) {
         PsAppUi_ExitGameToMenu(ctx, "BTN4+BTN5 hold");
     }
@@ -2724,7 +2857,7 @@ static void PsAppUi_SyncModeWithRuntime(PsAppUiContext *ctx) {
             state->board_exit_hold_ms = 0U;
             state->board_exit_latched = 0U;
             state->last_buttons = PsAppUi_GetMenuButtonMask(runtime);
-            PsAppUi_SetStatus(ctx, "游戏运行中");
+            PsAppUi_SetStatus(ctx, UI_TEXT("Game running", "游戏运行中"));
             PsAppUi_UpdateMetaLabels(ctx);
         }
     } else if (state->mode == (u8)PS_APP_UI_MODE_GAME) {
@@ -2738,7 +2871,7 @@ static void PsAppUi_SyncModeWithRuntime(PsAppUiContext *ctx) {
         state->board_exit_latched = 0U;
         state->last_buttons = PsAppUi_GetMenuButtonMask(runtime);
         PsAppUi_ConfigureNativeBuffers(ctx);
-        PsAppUi_SetStatus(ctx, "菜单就绪");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Ready", "菜单就绪"));
         PsAppUi_RebuildList(ctx);
         /* 同步回菜单时同样需要整屏重绘。 */
         PsAppUi_ForceFullRedraw();
@@ -2759,7 +2892,10 @@ static void PsAppUi_UpdateAnimation(PsAppUiContext *ctx) {
     }
 
     if (s_ps_app_ui_runtime.led != NULL) {
-        if (s_ps_app_ui_runtime.blink_phase == 0U) {
+        if (ctx->runtime && ctx->runtime->hdmi &&
+            (!ctx->runtime->hdmi->hpd_level || ctx->runtime->hdmi->dvi_recovery_failed)) {
+            lv_obj_set_style_bg_color(s_ps_app_ui_runtime.led, PsAppUi_HexColor(PS_APP_UI_COLOR_AMBER), 0);
+        } else if (s_ps_app_ui_runtime.blink_phase == 0U) {
             lv_obj_set_style_bg_color(s_ps_app_ui_runtime.led, PsAppUi_HexColor(PS_APP_UI_COLOR_GREEN), 0);
         } else {
             lv_obj_set_style_bg_color(s_ps_app_ui_runtime.led, PsAppUi_HexColor(PS_APP_UI_COLOR_GREEN_DARK), 0);
@@ -2981,7 +3117,7 @@ static void PsAppUi_ConfigureNativeBuffers(PsAppUiContext *ctx) {
     u32 second;
     if ((ctx == NULL) || (ctx->video == NULL) ||
         (PsAppVideo_SetSourceMode(ctx->video, PS_APP_VIDEO_SOURCE_UI) != XST_SUCCESS)) {
-        xil_printf("[UI] unable to restore native menu video source\r\n");
+        PsLog_Event("ui", PS_LOG_ERROR, "[UI] unable to restore native menu video source\r\n");
         return;
     }
     vdma = ctx->video->vdma;
@@ -3124,20 +3260,27 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                              PS_APP_UI_COLOR_INK);
 
     s_ps_app_ui_runtime.title_label = lv_label_create(s_ps_app_ui_runtime.header_panel);
-    lv_label_set_text(s_ps_app_ui_runtime.title_label, "GAME LIBRARY");
+    lv_label_set_text(s_ps_app_ui_runtime.title_label, UI_TEXT("Game library", "游戏库"));
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.title_label, PS_APP_UI_COLOR_INK);
     PsAppUi_Pos(s_ps_app_ui_runtime.title_label, 202, 7);
 
     subtitle_label = lv_label_create(s_ps_app_ui_runtime.header_panel);
-    lv_label_set_text(subtitle_label, "FPGA CART SYSTEM");
+    lv_label_set_text(subtitle_label, UI_TEXT("FPGA cartridge system", "FPGA 卡带系统"));
     PsAppUi_SetTextStyle(subtitle_label, PS_APP_UI_COLOR_INK_MUTED);
     PsAppUi_Pos(subtitle_label, 202, 24);
 
     s_ps_app_ui_runtime.meta_label = lv_label_create(s_ps_app_ui_runtime.header_panel);
-    PsAppUi_Width(s_ps_app_ui_runtime.meta_label, 96);
+    PsAppUi_Width(s_ps_app_ui_runtime.meta_label, 112);
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.meta_label, PS_APP_UI_COLOR_INK_MUTED);
     lv_obj_set_style_text_align(s_ps_app_ui_runtime.meta_label, LV_TEXT_ALIGN_RIGHT, 0);
-    PsAppUi_Pos(s_ps_app_ui_runtime.meta_label, header_width - 176, 15);
+    PsAppUi_Pos(s_ps_app_ui_runtime.meta_label, header_width - 192, 4);
+    s_ps_app_ui_runtime.displayed_volume=101;
+    s_ps_app_ui_runtime.volume_image=lv_image_create(s_ps_app_ui_runtime.header_panel);
+    lv_image_set_src(s_ps_app_ui_runtime.volume_image,&volume_image_dsc);
+    lv_image_set_antialias(s_ps_app_ui_runtime.volume_image,false);
+    lv_image_set_inner_align(s_ps_app_ui_runtime.volume_image,LV_IMAGE_ALIGN_STRETCH);
+    PsAppUi_Size(s_ps_app_ui_runtime.volume_image,100,17);
+    PsAppUi_Pos(s_ps_app_ui_runtime.volume_image,header_width-180,20);
 
     s_ps_app_ui_runtime.led = PsAppUi_CreatePixelBlock(s_ps_app_ui_runtime.header_panel,
                                                         header_width - 28,
@@ -3161,7 +3304,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                                                0x080D0AU,
                                                                PS_APP_UI_COLOR_PANEL_SHADOW);
     list_title = lv_label_create(s_ps_app_ui_runtime.list_panel);
-    lv_label_set_text(list_title, "PIXEL GBA LIBRARY");
+    lv_label_set_text(list_title, UI_TEXT("Games on SD card", "SD 卡游戏"));
     PsAppUi_SetTextStyle(list_title, PS_APP_UI_COLOR_GREEN_SOFT);
     PsAppUi_Pos(list_title, 34, 8);
     PsAppUi_CreateBitmapIcon(s_ps_app_ui_runtime.list_panel,
@@ -3226,7 +3369,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                              2,
                              PS_APP_UI_COLOR_GREEN_DARK);
     (void)PsAppUi_CreateText(s_ps_app_ui_runtime.detail_panel,
-                             "CARTRIDGE DETAIL",
+                             UI_TEXT("Cartridge details", "卡带信息"),
                              PS_APP_UI_COLOR_INK_MUTED,
                              54,
                              14);
@@ -3251,7 +3394,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                    PS_APP_UI_COLOR_GREEN_DARK);
 
     (void)PsAppUi_CreateDetailFieldLabel(s_ps_app_ui_runtime.detail_panel,
-                                         "PATH",
+                                         UI_TEXT("Path", "路径"),
                                          PS_APP_UI_DETAIL_ROW_PATH_Y);
     {
         lv_obj_t *path_slot;
@@ -3271,7 +3414,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     }
 
     (void)PsAppUi_CreateDetailFieldLabel(s_ps_app_ui_runtime.detail_panel,
-                                         "SIZE",
+                                         UI_TEXT("Size", "大小"),
                                          PS_APP_UI_DETAIL_ROW_SIZE_Y);
     s_ps_app_ui_runtime.detail_size_value_label =
         PsAppUi_CreateDetailValueLabel(s_ps_app_ui_runtime.detail_panel,
@@ -3279,7 +3422,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                        PS_APP_UI_COLOR_INK);
 
     (void)PsAppUi_CreateDetailFieldLabel(s_ps_app_ui_runtime.detail_panel,
-                                         "CODE",
+                                         UI_TEXT("Code", "编号"),
                                          PS_APP_UI_DETAIL_ROW_CODE_Y);
     s_ps_app_ui_runtime.detail_code_value_label =
         PsAppUi_CreateDetailValueLabel(s_ps_app_ui_runtime.detail_panel,
@@ -3312,7 +3455,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                        PS_APP_UI_COLOR_GREEN_DARK);
 
     (void)PsAppUi_CreateDetailFieldLabel(s_ps_app_ui_runtime.detail_panel,
-                                         "SAVE",
+                                         UI_TEXT("Save", "存档"),
                                          PS_APP_UI_DETAIL_ROW_SAVE_Y);
     s_ps_app_ui_runtime.detail_save_value_label =
         PsAppUi_CreateDetailValueLabel(s_ps_app_ui_runtime.detail_panel,
@@ -3418,11 +3561,11 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                            26,
                                            PS_APP_UI_COLOR_PANEL,
                                            PS_APP_UI_COLOR_SHELL_DARK);
-    (void)PsAppUi_CreateKeyHint(brand_plate, 4, 3, "上下", "选择", PS_APP_UI_COLOR_SHELL_DARK);
-    (void)PsAppUi_CreateKeyHint(brand_plate, 84, 3, "A", "启动", PS_APP_UI_COLOR_GREEN_DARK);
-    (void)PsAppUi_CreateKeyHint(brand_plate, 164, 3, "X", "刷新", PS_APP_UI_COLOR_AMBER);
-    (void)PsAppUi_CreateKeyHint(brand_plate, 244, 3, "Y", "系统", PS_APP_UI_COLOR_SHELL_DARK);
-    (void)PsAppUi_CreateKeyHint(brand_plate, 324, 3, "B", "音频", PS_APP_UI_COLOR_SHELL_DARK);
+    (void)PsAppUi_CreateKeyHint(brand_plate, 4, 3, UI_TEXT("Up/Dn", "上下"), UI_TEXT("Move", "选择"), PS_APP_UI_COLOR_SHELL_DARK);
+    (void)PsAppUi_CreateKeyHint(brand_plate, 84, 3, "A", UI_TEXT("Play", "启动"), PS_APP_UI_COLOR_GREEN_DARK);
+    (void)PsAppUi_CreateKeyHint(brand_plate, 164, 3, "X", UI_TEXT("Scan", "刷新"), PS_APP_UI_COLOR_AMBER);
+    (void)PsAppUi_CreateKeyHint(brand_plate, 244, 3, "Y", UI_TEXT("Menu", "系统"), PS_APP_UI_COLOR_SHELL_DARK);
+    (void)PsAppUi_CreateKeyHint(brand_plate, 324, 3, "B", UI_TEXT("Sound", "音频"), PS_APP_UI_COLOR_SHELL_DARK);
 
     /* “关于”叠层：默认隐藏，按 Y 显示/关闭。
      * 注意 CreatePixelPanel 会创建“shadow + panel”两个兄弟对象；
@@ -3444,7 +3587,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                              PS_APP_UI_COLOR_GREEN_SOFT,
                                              PS_APP_UI_COLOR_PANEL_SHADOW);
     s_ps_app_ui_runtime.about_title_label = lv_label_create(about_content);
-    lv_label_set_text(s_ps_app_ui_runtime.about_title_label, "SYSTEM SETTINGS");
+    lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("System settings", "系统设置"));
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_title_label, PS_APP_UI_COLOR_GREEN_SOFT);
     PsAppUi_Pos(s_ps_app_ui_runtime.about_title_label, 42, 14);
     PsAppUi_CreateBitmapIcon(about_content,
@@ -3490,9 +3633,8 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
         PsAppUi_Width(s_ps_app_ui_runtime.about_profile_label, 246);
         lv_label_set_long_mode(s_ps_app_ui_runtime.about_profile_label, LV_LABEL_LONG_WRAP);
         lv_label_set_text(s_ps_app_ui_runtime.about_profile_label,
-                          "PIXEL GBA / ZYNQ-7020\n"
-                          "Author: 潘子彧 (ArthurPan2026)\n"
-                          "Board:  Zybo Z7-20 (XC7Z020)");
+                          UI_TEXT("PIXEL GBA / Zynq-7020\nAuthor: ArthurPan2026\nBoard: Zybo Z7-20 (XC7Z020)",
+                                  "PIXEL GBA / Zynq-7020\n作者：潘子彧（ArthurPan2026）\n开发板：Zybo Z7-20（XC7Z020）"));
         PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_profile_label, PS_APP_UI_COLOR_TEXT_ON_DARK);
         PsAppUi_Pos(s_ps_app_ui_runtime.about_profile_label, 84, 50);
         lv_obj_set_hidden(s_ps_app_ui_runtime.about_profile_label, true);
@@ -3549,20 +3691,25 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
 
     /* 免责声明全宽正文（仅在 ABOUT -> 免责声明子页显示，严格控制在 7 行内以适配 480p/720p/1080p） */
     {
-        static const char s_ps_app_ui_disclaimer_text[] =
-            "1. 非官方声明：本项目为开源 FPGA 学习研究，与 Nintendo 无任何关联。\n"
-            "   Game Boy Advance / GBA 为 Nintendo Co., Ltd. 注册商标。\n"
-            "2. 无版权内容：固件不含任何商业游戏 ROM 及官方专有 BIOS（仅内置\n"
-            "   MIT 开源 Cult-of-GBA BIOS），用户须自行使用合法个人备份。\n"
-            "3. 非商业用途：仅供个人学习与技术交流，严禁用于商业或侵权用途。\n"
-            "4. 免责条款：软硬件按“现状”提供，不作任何明示或默示担保(AS-IS)，\n"
-            "   因使用本项目产生的任何风险及法律责任均由使用者自行承担。";
+        const char *notice = UI_TEXT(
+            "This independent FPGA project is not affiliated with Nintendo.\n"
+            "Game Boy Advance and GBA are trademarks of Nintendo.\n"
+            "The firmware uses Cult-of-GBA Open BIOS. It includes no commercial\n"
+            "game ROMs or proprietary Nintendo BIOS. Only use authorized files.\n"
+            "See the project and third-party licenses for terms of use.\n"
+            "Hardware and software are provided as is, without warranty.",
+            "本项目独立开发，与 Nintendo 无关联。\n"
+            "Game Boy Advance 和 GBA 是 Nintendo 的商标。\n"
+            "固件采用 Cult-of-GBA 开源 BIOS，不含商业游戏 ROM\n"
+            "或 Nintendo 专有 BIOS。请仅使用获授权的文件。\n"
+            "使用条款详见项目及第三方组件的许可证。\n"
+            "软硬件按现状提供，不作担保。");
 
         s_ps_app_ui_runtime.about_disclaimer_label = lv_label_create(about_content);
         PsAppUi_Width(s_ps_app_ui_runtime.about_disclaimer_label, 498);
         lv_label_set_long_mode(s_ps_app_ui_runtime.about_disclaimer_label, LV_LABEL_LONG_WRAP);
         lv_label_set_text_static(s_ps_app_ui_runtime.about_disclaimer_label,
-                                 s_ps_app_ui_disclaimer_text);
+                                 notice);
         PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_disclaimer_label,
                              PS_APP_UI_COLOR_TEXT_ON_DARK);
         PsAppUi_Pos(s_ps_app_ui_runtime.about_disclaimer_label, 18, 48);
@@ -3580,7 +3727,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     s_ps_app_ui_runtime.about_hint_label = lv_label_create(about_content);
     PsAppUi_Width(s_ps_app_ui_runtime.about_hint_label, 498);
     lv_label_set_long_mode(s_ps_app_ui_runtime.about_hint_label, LV_LABEL_LONG_CLIP);
-    lv_label_set_text(s_ps_app_ui_runtime.about_hint_label, "Y/SELECT 关闭    B 返回");
+    lv_label_set_text(s_ps_app_ui_runtime.about_hint_label, UI_TEXT("B Back", "B 返回"));
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.about_hint_label, PS_APP_UI_COLOR_AMBER);
     PsAppUi_Pos(s_ps_app_ui_runtime.about_hint_label, 18, 228);
 
@@ -3591,7 +3738,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     PsAppUi_RebuildList(ctx);
     PsAppUi_UpdateSystemPanel(ctx);
     if (ctx->state->status_line[0] == '\0') {
-        PsAppUi_SetStatus(ctx, "菜单就绪");
+        PsAppUi_SetStatus(ctx, UI_TEXT("Ready", "菜单就绪"));
     } else {
         lv_label_set_text(s_ps_app_ui_runtime.status_label, ctx->state->status_line);
         PsAppUi_ShowStatusIcon(PsAppUi_StatusRoleFromText(ctx->state->status_line));
@@ -3621,7 +3768,10 @@ static void PsAppUi_SyncOutputModeLayout(PsAppUiContext *ctx) {
     }
 
     mode = link->state->video_mode_active;
-    if (mode == s_ps_app_ui_runtime.ui_video_mode) {
+    u8 chinese = (u8)(PsSettings_Language() == 1U);
+    u8 language_changed = chinese != s_ps_app_ui_runtime.chinese;
+    u8 mode_changed = mode != s_ps_app_ui_runtime.ui_video_mode;
+    if (!mode_changed && !language_changed) {
         return;
     }
 
@@ -3651,8 +3801,24 @@ static void PsAppUi_SyncOutputModeLayout(PsAppUiContext *ctx) {
         return;
     }
     old_root = s_ps_app_ui_runtime.root_screen;
-    lv_display_set_resolution(s_ps_app_ui_runtime.display, width, height);
-    PsAppUi_ConfigureNativeBuffers(ctx);
+    if (mode_changed) {
+        lv_display_set_resolution(s_ps_app_ui_runtime.display, width, height);
+        PsAppUi_ConfigureNativeBuffers(ctx);
+    }
+    if (language_changed) {
+        s_ps_app_ui_runtime.chinese = chinese;
+        PsAppUi_CopyText(ctx->state->status_line, sizeof(ctx->state->status_line),
+                         s_ps_app_ui_runtime.about_visible ? UI_TEXT("System settings", "系统设置") :
+                         UI_TEXT("Ready", "菜单就绪"));
+        if (s_ps_app_ui_runtime.last_scan_failed) {
+            (void)snprintf(s_ps_app_ui_runtime.empty_list_text, sizeof(s_ps_app_ui_runtime.empty_list_text),
+                           UI_TEXT("Could not load the library\n%s\nCheck the SD card and press X to retry.",
+                                   "无法载入游戏列表\n%s\n请检查 SD 卡，按 X 重试"),
+                           PsAppUi_StorageFailureText(s_ps_app_ui_runtime.last_scan_fs_result));
+        } else {
+            PsAppUi_SetEmptyListText("");
+        }
+    }
     s_ps_app_ui_runtime.game_button_count = 0U;
     PsAppUi_BuildScreen(ctx);
     if ((old_root != NULL) && lv_obj_is_valid(old_root)) {
@@ -3709,6 +3875,7 @@ XStatus PsAppUi_Init(PsAppUiContext *ctx) {
     lv_timer_set_cb(lv_display_get_refr_timer(display), NULL);
     lv_display_set_flush_cb(display, PsAppUi_LvglFlushCb);
 
+    s_ps_app_ui_runtime.chinese = (u8)(PsSettings_Language() == 1U);
     PsAppUi_BuildScreen(ctx);
     s_ps_app_ui_runtime.initialized = 1U;
     return XST_SUCCESS;
@@ -3730,7 +3897,7 @@ void PsAppUiTask(void *arg) {
 
     ctx = (PsAppUiContext *)arg;
     if ((ctx == NULL) || (ctx->state == NULL) || (ctx->runtime == NULL)) {
-        xil_printf("[UI] invalid context\r\n");
+        PsLog_Event("ui", PS_LOG_ERROR, "[UI] invalid context\r\n");
         vTaskDelete(NULL);
         return;
     }
@@ -3738,7 +3905,7 @@ void PsAppUiTask(void *arg) {
     PsAppVideo_RegisterUiFrameWaiter();
     init_status = PsAppUi_Init(ctx);
     if (init_status != XST_SUCCESS) {
-        xil_printf("[UI] init failed: %d\r\n", init_status);
+        PsLog_Event("ui", PS_LOG_ERROR, "[UI] init failed: %d\r\n", init_status);
         vTaskDelete(NULL);
         return;
     }
@@ -3756,7 +3923,7 @@ void PsAppUiTask(void *arg) {
     s_ps_app_ui_runtime.blink_elapsed_ms = 0U;
     s_ps_app_ui_runtime.blink_phase = 0U;
 
-    PsAppUi_SetStatus(ctx, "扫描游戏中...");
+    PsAppUi_SetStatus(ctx, UI_TEXT("Scanning games...", "正在扫描游戏"));
     PsAppUi_RebuildList(ctx);
 
     /* Paint the menu before the synchronous SD game scan can block this task. */
@@ -3840,14 +4007,14 @@ static void PsAppUi_PrintFramebufferDiagnostics(PsAppUiContext *ctx) {
 
     if ((ctx == NULL) || (ctx->video == NULL) || (ctx->video->vdma == NULL) ||
         (ctx->video->vdma->is_ready == 0U)) {
-        xil_printf("[UI-FB] VDMA unavailable\r\n");
+        PsLog_Printf("[UI-FB] VDMA unavailable\r\n");
         return;
     }
 
     vdma = ctx->video->vdma;
     status = PsAppVideo_ReadVdmaDiagnostics(ctx->video, &diag);
     if (status != XST_SUCCESS) {
-        xil_printf("[UI-FB] VDMA diagnostic failed=%d\r\n", (int)status);
+        PsLog_Printf("[UI-FB] VDMA diagnostic failed=%d\r\n", (int)status);
         return;
     }
 
@@ -3874,7 +4041,7 @@ static void PsAppUi_PrintFramebufferDiagnostics(PsAppUiContext *ctx) {
         }
     }
 
-    xil_printf("[UI-FB] current=%u park=0x%08x cr=0x%08x sr=0x%08x err=0x%03x "
+    PsLog_Printf("[UI-FB] current=%u park=0x%08x cr=0x%08x sr=0x%08x err=0x%03x "
                "rgb_peak=%u bright=%u/%u\r\n",
                (unsigned int)diag.current_frame,
                (unsigned int)diag.park_pointer,
@@ -3914,7 +4081,7 @@ void PsAppUi_PrintDiagnostics(void) {
     if (rom != NULL) {
         rom_loaded = rom->loaded;
     }
-    xil_printf("[UI-DIAG] init=%u disp=%u root=%u loops=%u flush=%u done=%u "
+    PsLog_Printf("[UI-DIAG] init=%u disp=%u root=%u loops=%u flush=%u done=%u "
                "pixel=0x%08x mode=%u games=%u refresh=%u scan=%u fs=%s rom=%u\r\n",
                (unsigned int)s_ps_app_ui_runtime.initialized,
                (unsigned int)(s_ps_app_ui_runtime.display != NULL),
@@ -3929,7 +4096,12 @@ void PsAppUi_PrintDiagnostics(void) {
                (unsigned int)s_ps_app_ui_runtime.last_scan_failed,
                PsFatFsStorage_StrError(s_ps_app_ui_runtime.last_scan_fs_result),
                (unsigned int)rom_loaded);
-    xil_printf("[UI-STREAM] source=%u load_result=%u loading=%u generation=%u "
+    PsLog_Printf("[UI-PAD] panel=%u page=%u row=%u language=%s\r\n",
+                 (unsigned)s_ps_app_ui_runtime.about_visible,
+                 (unsigned)s_ps_app_ui_runtime.system_page,
+                 (unsigned)s_ps_app_ui_runtime.system_selection,
+                 PsAppUi_InChinese() ? "zh" : "en");
+    PsLog_Printf("[UI-STREAM] source=%u load_result=%u loading=%u generation=%u "
                "present_pending=%u present_target=%u ui_target=%u fb_target=%u "
                "pending_frame=%u display_frame=%u game_scanned=%u blits=%u\r\n",
                (unsigned int)((vdma != NULL) ? vdma->source_mode : 0xFFU),
@@ -3948,7 +4120,7 @@ void PsAppUi_PrintDiagnostics(void) {
                (unsigned int)PsAppVideo_GameFrameScanning(video),
                (unsigned int)((video != NULL && video->state != NULL) ?
                                   video->state->blit_count : 0U));
-    xil_printf("[UI-PERF] submit=%u present=%u missed=%u draw_last_us=%u draw_max_us=%u native=%ux%u\r\n",
+    PsLog_Printf("[UI-PERF] submit=%u present=%u missed=%u draw_last_us=%u draw_max_us=%u native=%ux%u\r\n",
         (unsigned int)s_ps_app_ui_runtime.submitted_frames,
         (unsigned int)s_ps_app_ui_runtime.presented_frames,
         (unsigned int)s_ps_app_ui_runtime.missed_deadlines,

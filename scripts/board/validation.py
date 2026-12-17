@@ -41,32 +41,22 @@ def _configure_uart(fd: int, baud: int) -> None:
     termios.tcsetattr(fd, termios.TCSANOW, attrs)
 
 
-def _read_until_prompt(fd: int, timeout_s: float, data: bytearray) -> str:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        remaining = deadline - time.monotonic()
-        readable, _, _ = select.select([fd], [], [], min(remaining, 0.25))
-        if not readable:
-            continue
-        try:
-            chunk = os.read(fd, 4096)
-        except BlockingIOError:
-            continue
-        if not chunk:
-            continue
-        data.extend(chunk)
-        if b"> " in data:
-            return data.decode("utf-8", errors="replace")
-    return data.decode("utf-8", errors="replace")
-
-
 def _command(fd: int, command: str, timeout_s: float) -> str:
-    response = bytearray()
-    payload = command.encode("utf-8") + b"\r"
-    written = os.write(fd, payload)
-    if written != len(payload):
-        raise BoardValidationError(f"Short UART write for command {command!r}")
-    return _read_until_prompt(fd, timeout_s, response)
+    if __package__:
+        from .uart_protocol import Session, ProtocolError
+    else:
+        from uart_protocol import Session, ProtocolError
+
+    def read(left):
+        if select.select([fd], [], [], min(left, 0.25))[0]:
+            return os.read(fd, 4096)
+        return b""
+
+    try:
+        with Session(lambda data: os.write(fd, data), read) as session:
+            return session.ask(command, timeout_s)
+    except ProtocolError as exc:
+        raise BoardValidationError(str(exc)) from exc
 
 
 def _require(response: str, marker: str, command: str) -> None:

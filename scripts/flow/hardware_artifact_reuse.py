@@ -154,10 +154,10 @@ def _package_identity_matches(root: Path, run_id: str) -> bool:
             return False
         for relative, old in old_files.items():
             current = current_files[relative]
-            if relative == "ip_repo/panfpga/embedded_video_ip/component.xml":
+            if relative == "ip_repo/ArthurPanFPGA/embedded_video_ip/component.xml":
                 if _component_identity(old) != _component_identity(current):
                     return False
-            elif relative == "ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json":
+            elif relative == "ip_repo/ArthurPanFPGA/embedded_video_ip/PACKAGE_METADATA.json":
                 if not _same_package_metadata(old, current):
                     return False
             elif relative == "RELEASE-METADATA.json":

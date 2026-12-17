@@ -2,6 +2,61 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.3 release image, 2026-12-17
+
+This build uses the hardware and platform identified below. The final application ran over JTAG. Menu and runtime checks completed 12 UART transactions with zero device errors. Physical controller testing used an 8BitDo 2DC8:310B. See [controller coverage](input.md) for the scope of other protocols.
+
+Two volume indications each covered 59 frames. A three-second window overlapping the meter recorded 59.33 PS submissions and 60.00 video input frames per second. A separate ten-second window measured 59.30 and 59.90 respectively. Neither window added missing cycles or DMA errors. Regression passed 81 Python tests, 13 host C groups and two Icarus Verilog benches.
+
+The image was programmed to QSPI at offset zero without readback or a power-cycle test. The integration records below refer to earlier application and boot image hashes.
+
+```text
+7edaaa91960afd0fb93b9139c91ed9285f6977d15271058250728829def827b8  app.elf
+3fa3554393f0d5e1e790fb3d7b7c1e45ae7cb2cae6e3bfba4db04e8e856c5a66  BOOT.BIN
+```
+
+## v1.1.3 integration, 2026-12-17
+
+### Returning to the menu
+
+On an earlier build, successful UART commands concealed one output frame timeout and one UI restoration error. A retry recovered the menu. The earlier log lacked a pre-stop snapshot, so the exact trigger remains uncertain.
+
+The scaler may still be transmitting the bottom border after the source frame ends. Arming a one-frame stop during this interval can allow two output completions before the next read, leaving the toggle unchanged. The scaled path now waits for a new output boundary, then samples the baseline and arms the stop in one critical section. Alignment and halt share the original 100 ms deadline. The sink must finish the final frame and the path must read empty twice. Revalidate this timing assumption if the scheduler, output clocks or scaling change.
+
+The host test `tests/host/test_frame_close.py` compiles the production stop functions. Of 150,003 phase and tail combinations, 10,200 timed out with alignment bypassed. With alignment enabled, both normal and delayed wakeups passed. Missing boundaries, lost interrupts, missing final lines, blocked drain and failure to halt each produced the expected timeout. These counts do not estimate field failure rates.
+
+### Board results
+
+The Zybo Z7-20 ran over JTAG with a C1-1 USB3 capture device. Automatic mode selected VIC 16. The 38 UART sessions included a 33-step smoke test and 14 dedicated returns to the menu. All 631 transactions completed. None of the 1,591 asynchronous events reported ERROR or FATAL. All 34 stops showed one interrupt increment, a halted channel, a changed completion bit and an empty path. Of these, 15 used scaling. Run this check from the project root.
+
+```sh
+python3 tests/board/check_uart_evidence.py --check-frames build/v113/frame-close/live-*
+```
+
+Each mode was measured for ten seconds. All 51 copy-window records showed zero exceptions. Outside those windows, buffer guards skipped three copies during game changes and two while the producer was writing.
+
+| Output | Capture fps | PS submit fps | Video input fps | Missed cycles ppm |
+|---|---:|---:|---:|---:|
+| 480p60 | 59.40 | 59.30 | 60.00 | 345 |
+| 720p60 | 59.30 | 59.30 | 60.00 | 344 |
+| 1080p30 | 59.30 | 59.30 | 30.00 | 344 |
+| 1080p60 | 59.30 | 59.30 | 60.00 | 344 |
+
+Windows 11 recorded 725 frames over approximately 12 seconds of gameplay at 1920×1080, 60 fps, YUY2. Stereo 48 kHz, 16-bit capture peaked at −14.28 dBFS. Neither the 0.4 s black interval detector nor the 1 s freeze detector triggered in this window. A separate startup sample included black and still intervals. Capture format does not establish HDMI link bit depth.
+
+Transaction IDs separate replies from asynchronous events. All 64 length probes and four invalid-input checks passed. LED readback accumulated 0x3FF over three sweeps in the order LD3 through LD0, LD6 and LD5. Brightness returned to 25%. Readback alone cannot verify visual appearance.
+
+### Build scope
+
+The application and boot image were rebuilt against hash-verified hardware `20261217T075207Z-da83d36553` and platform `20261217T080547Z-9840cd8c33`. Routed WNS was +0.524 ns and WHS +0.240 ns, with zero TNS and THS. All four clock scenarios, CDC and bus skew checks passed. Eight OSERDESE2 endpoints retain a minimum-period exception at 1080p60 with worst slack −0.320 ns. CLKINSEL inversion changed from 0 after synthesis to 1 after routing. Resolve the actual master clock at each stage.
+
+```text
+46a2226f95d2f18bae15bc084b545497c0230b59701470620e095a855401e6b0  app.elf
+ed06bc227d6c2c7a2fdb73f45fa3642356edfa20c4dc16d37e9b54f5d4172d80  BOOT.BIN
+```
+
+These independent FPGAFlow provider runs did not refresh the full hardware build or release gates. Cold boot, save readback, endurance and subjective viewing and listening remain open.
+
 ## v1.1.2 delivery, 2026-12-14
 
 | Artifact | Run ID or digest |

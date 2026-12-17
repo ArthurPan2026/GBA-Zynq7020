@@ -74,6 +74,14 @@ static void test_overlong_line_is_rejected_as_a_whole(void) {
 }
 
 int main(void) {
+    unsigned id;
+    char ok[] = "@2147483647 rom list";
+    assert(strcmp(PsConsole_Request(ok, &id), "rom list") == 0 && id == 2147483647U);
+    char *bad[] = {"@", "@0 help", "@01 help", "@1", "@1 ", "@1  reset", "@1 @2 reset",
+                   "@2147483648 help", "@9999999999999 led test", "@-1 log", "rom status"};
+    for (size_t i = 0; i < sizeof(bad)/sizeof(bad[0]); ++i) {
+        assert(!PsConsole_Request(bad[i], &id) && id == 0U);
+    }
     test_ascii_command();
     test_utf8_rom_path_round_trips();
     test_backspace_removes_one_utf8_character();

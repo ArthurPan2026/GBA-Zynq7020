@@ -6,7 +6,7 @@
 #include "semphr.h"
 #include "task.h"
 #include "xil_cache.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 #include "diskio.h"
 
 #include "Common/Inc/ps_project_config.h"
@@ -24,7 +24,7 @@
 #define PS_FATFS_STORAGE_SAVEWR_VERBOSE    0U
 
 #if PS_FATFS_STORAGE_SAVEWR_VERBOSE
-#define PS_SAVEWR_LOG(...) xil_printf(__VA_ARGS__)
+#define PS_SAVEWR_LOG(...) PsLog_Event("storage", PS_LOG_DEBUG, __VA_ARGS__)
 #else
 #define PS_SAVEWR_LOG(...) do { } while (0)
 #endif
@@ -255,7 +255,7 @@ static FRESULT PsFatFsStorage_Mount(void) {
                                   fs->n_fatent, fs->csize, fs->n_fats, PsFatFsStorage_ReadSector};
         PsFatCheck rc = PsFat_Check(&geometry);
         if (rc != PS_FAT_OK) {
-            xil_printf("[FATFS] unsafe FAT32 reason=%u cluster=%u; storage blocked\r\n",
+            PsLog_Event("storage", PS_LOG_ERROR, "[FATFS] unsafe FAT32 reason=%u cluster=%u; storage blocked\r\n",
                        (unsigned int)rc, (unsigned int)ps_fat_fault);
             if (rc == PS_FAT_IO) return FR_DISK_ERR;
             s_ps_volume_unsafe = 1U;
@@ -1310,7 +1310,7 @@ static XStatus PsFatFsStorage_ListDirectoryExImpl(const char *path,
          * - unicode: 2 表示路径 API 为 UTF-8，中文 ROM 名可原样传递
          * - if_sd/if_ram: 当前启用的底层介质接口
          * - FILINFO/DIR 大小：可快速判断编译配置是否一致 */
-        xil_printf("[FATFS] list cfg lfn=%d unicode=%d cp=%d if_sd=%d if_ram=%d filinfo=%u dir=%u\r\n",
+        PsLog_Event("storage", PS_LOG_DEBUG, "[FATFS] list cfg lfn=%d unicode=%d cp=%d if_sd=%d if_ram=%d filinfo=%u dir=%u\r\n",
                    (int)FF_USE_LFN,
                    (int)FF_LFN_UNICODE,
                    (int)FF_CODE_PAGE,
@@ -1364,7 +1364,7 @@ static XStatus PsFatFsStorage_ListDirectoryExImpl(const char *path,
                     /* 这里最常见的是 FR_INVALID_OBJECT：
                      * 说明目录对象在遍历过程中失效（例如底层状态变化）。
                      * 日志保留“已读取条目数”，方便区分“全失败”还是“中途失败”。 */
-                    xil_printf("[FATFS] list warn: %s (%u entries kept)\r\n",
+                    PsLog_Event("storage", PS_LOG_WARN, "[FATFS] list warn: %s (%u entries kept)\r\n",
                                PsFatFsStorage_StrError(fs_result),
                                (unsigned int)visited_count);
                 }
@@ -1432,11 +1432,11 @@ static XStatus PsFatFsStorage_ListDirectoryExImpl(const char *path,
 
         if (scan_attempt == 0U) {
             did_retry_after_empty = 1U;
-            xil_printf("[FATFS] list retry-after-empty path=%s\r\n", path);
+            PsLog_Event("storage", PS_LOG_WARN, "[FATFS] list retry-after-empty path=%s\r\n", path);
         } else {
             did_media_reinit_after_empty = 1U;
             disk_status = disk_initialize(0);
-            xil_printf("[FATFS] list media-reinit path=%s ds=0x%02X\r\n",
+            PsLog_Event("storage", PS_LOG_WARN, "[FATFS] list media-reinit path=%s ds=0x%02X\r\n",
                        path,
                        (unsigned int)disk_status);
             if ((disk_status & STA_NOINIT) != 0U) {
@@ -1461,19 +1461,19 @@ static XStatus PsFatFsStorage_ListDirectoryExImpl(const char *path,
     }
 
     if ((did_media_reinit_after_empty != 0U) && (status == XST_SUCCESS) && (visited_count > 0U)) {
-        xil_printf("[FATFS] list recovered after media-reinit path=%s entries=%u\r\n",
+        PsLog_Event("storage", PS_LOG_INFO, "[FATFS] list recovered after media-reinit path=%s entries=%u\r\n",
                    path,
                    (unsigned int)visited_count);
     } else if ((did_retry_after_empty != 0U) && (status == XST_SUCCESS) && (visited_count > 0U)) {
-        xil_printf("[FATFS] list recovered after retry path=%s entries=%u\r\n",
+        PsLog_Event("storage", PS_LOG_INFO, "[FATFS] list recovered after retry path=%s entries=%u\r\n",
                    path,
                    (unsigned int)visited_count);
     }
     if ((status == XST_SUCCESS) && (visited_count == 0U)) {
-        xil_printf("[FATFS] list empty path=%s\r\n", path);
+        PsLog_Event("storage", PS_LOG_WARN, "[FATFS] list empty path=%s\r\n", path);
     }
     if (skipped_long_count > 0U) {
-        xil_printf("[FATFS] list skipped %u path(s) over %u bytes\r\n",
+        PsLog_Event("storage", PS_LOG_WARN, "[FATFS] list skipped %u path(s) over %u bytes\r\n",
                    (unsigned int)skipped_long_count,
                    (unsigned int)PS_APP_ROM_PATH_MAX_CHARS);
     }
@@ -1487,4 +1487,3 @@ static XStatus PsFatFsStorage_ListDirectoryExImpl(const char *path,
     }
     return status;
 }
-

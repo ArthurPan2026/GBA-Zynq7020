@@ -158,7 +158,6 @@ module zynq_gba_top #(
   // Board Physical I/O
   input  [3:0]  btns,
   input  [3:0]  sws,
-  output [3:0]  leds,
 
   // PL-to-PS Interrupt
   (* X_INTERFACE_INFO = "xilinx.com:signal:interrupt:1.0 irq INTERRUPT" *)
@@ -650,10 +649,48 @@ module zynq_gba_top #(
   wire [15:0] audio_out_l;
   wire [15:0] audio_out_r;
   wire audio_pcm_overflow;
+  // Monitor accepted stereo PCM without participating in AXI backpressure.
+  // Publish the previous 20 ms window via the existing snapshot mailbox.
+  reg [20:0] peak_ticks;
+  reg [15:0] peak_running, peak_published;
+  reg [15:0] peak_left, peak_right;
+  // Isolate the FIFO's asynchronous read port from absolute-value carry
+  // chains. Only the observer sees the three-cycle pipeline latency.
+  reg [47:0] peak_pcm;
+  reg [15:0] peak_pair;
+  wire [15:0] peak_next = peak_pair > peak_running ? peak_pair : peak_running;
+  wire peak_end = peak_ticks == 21'd1999999;
+  function [15:0] pcm_magnitude;
+    input [23:0] sample;
+    reg [23:0] magnitude;
+    begin
+      magnitude = sample[23] ? (~sample + 24'd1) : sample;
+      pcm_magnitude = magnitude[23:8];
+    end
+  endfunction
+  always @(posedge clk_100) begin
+    if (!rst_n) begin
+      peak_ticks <= 0;
+      peak_pcm <= 0;
+      peak_pair <= 0;
+      peak_left <= 0;
+      peak_right <= 0;
+      peak_running <= 0;
+      peak_published <= 0;
+    end else begin
+      peak_pcm <= audio_pcm_tvalid && audio_pcm_tready ? audio_pcm_tdata : 48'd0;
+      peak_left <= pcm_magnitude(peak_pcm[23:0]);
+      peak_right <= pcm_magnitude(peak_pcm[47:24]);
+      peak_pair <= peak_left > peak_right ? peak_left : peak_right;
+      peak_ticks <= peak_end ? 0 : peak_ticks + 1'b1;
+      peak_running <= peak_end ? 0 : peak_next;
+      if (peak_end) peak_published <= peak_next;
+    end
+  end
 
 
   assign debug_snapshot_source_payload = {
-    {27'd0, audio_errors, audio_pcm_overflow},
+    {peak_published, 11'd0, audio_errors, audio_pcm_overflow},
     dbg_done_last_meta_core,
     dbg_done_last_addr_core,
     dbg_done_first_meta_core,
@@ -1545,13 +1582,6 @@ module zynq_gba_top #(
     .overflow_sticky  (audio_pcm_overflow)
   );
 
-  // PCM AXIS tap shares the exact 48-kHz sample boundary used by the local I2S codec path.
-  // 系统统计/指示灯映射
-  assign leds[0] = audio_out_l[15];      // 播放活动指示
-  assign leds[1] = ddram_busy;           // 内存活动指示
-  assign leds[2] = |{audio_out_l, audio_out_r};  // 音频信号检测
-  assign leds[3] = w_core_cfg_sw_reset;  // 软复位状态指示
-
   // ==========================================================================
   // --- 第三层：GBA 核心与内存中枢 (Core & Memory Hub) ---
   // ==========================================================================
@@ -1755,7 +1785,7 @@ module zynq_gba_top #(
       debug_snapshot_pending_core <= 1'b0;
     end else if (fb_frame_pulse || sys_err_pulse_w || unused_save_sram ||
                  unused_save_flash || unused_save_eeprom || mem_diag_changed ||
-                 physical_keys_changed ||
+                 physical_keys_changed || peak_end ||
                  (audio_pcm_overflow != audio_pcm_overflow_seen_core)) begin
       mem_diag_seen_core <= mem_diag_current;
       physical_keys_seen_core <= w_core_physical_keys;

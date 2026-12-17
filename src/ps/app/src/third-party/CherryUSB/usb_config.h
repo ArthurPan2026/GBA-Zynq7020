@@ -27,9 +27,9 @@
 #define CONFIG_USBHOST_MAX_RHPORTS           1
 #define CONFIG_USBHOST_MAX_EXTHUBS           0
 #define CONFIG_USBHOST_MAX_EHPORTS           1
-#define CONFIG_USBHOST_MAX_INTERFACES        4
-#define CONFIG_USBHOST_MAX_INTF_ALTSETTINGS  2
-#define CONFIG_USBHOST_MAX_ENDPOINTS         4
+#define CONFIG_USBHOST_MAX_INTERFACES        8
+#define CONFIG_USBHOST_MAX_INTF_ALTSETTINGS  4
+#define CONFIG_USBHOST_MAX_ENDPOINTS         8
 #define CONFIG_USBHOST_MAX_XBOX_CLASS        1
 #define CONFIG_USBHOST_DEV_NAMELEN           16
 /*
@@ -37,16 +37,10 @@
  * class=0xFF, subclass=0x5D, protocol=0x01
  */
 #define CONFIG_USBHOST_XBOX_GENERIC_MATCH    1
-/*
- * 紧急兼容兜底：
- * 允许 vendor-specific + interface 0 的未知设备先进入 xbox class，
- * 再由端点检查与上层报告解析决定是否可用。
- */
-#define CONFIG_USBHOST_XBOX_VENDOR_FALLBACK_MATCH 1
-/*
- * 紧急兼容：支持 Switch Pro HID 形态 (VID/PID 057E:2009) 进入输入链路。
- */
-#define CONFIG_USBHOST_XBOX_SWITCH_HID_MATCH 1
+/* The application probes HID collections and specific GIP interfaces.
+ * Never claim an unknown vendor function solely by interface number. */
+#define CONFIG_USBHOST_XBOX_VENDOR_FALLBACK_MATCH 0
+#define CONFIG_USBHOST_XBOX_SWITCH_HID_MATCH 0
 
 #ifndef CONFIG_USBHOST_PSC_PRIO
 #define CONFIG_USBHOST_PSC_PRIO 2
@@ -58,7 +52,7 @@
 #endif
 
 #ifndef CONFIG_USBHOST_REQUEST_BUFFER_LEN
-#define CONFIG_USBHOST_REQUEST_BUFFER_LEN 512
+#define CONFIG_USBHOST_REQUEST_BUFFER_LEN 2048
 #endif
 
 #ifndef CONFIG_USBHOST_CONTROL_TRANSFER_TIMEOUT

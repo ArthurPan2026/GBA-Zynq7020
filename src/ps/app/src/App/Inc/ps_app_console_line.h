@@ -22,6 +22,8 @@ typedef enum {
 } PsAppConsoleLineInputEvent;
 
 void PsAppConsoleLineInput_Reset(PsAppConsoleLineInput *line);
+/* Return the command after a canonical, nonzero, signed-31-bit request id. */
+char *PsConsole_Request(char *line, unsigned *id);
 PsAppConsoleLineInputEvent PsAppConsoleLineInput_Consume(PsAppConsoleLineInput *line,
                                                          uint8_t byte);
 

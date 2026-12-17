@@ -1,0 +1,11 @@
+[[register]]
+name = "CONTROL"
+offset = 0x00
+access = "RW"
+reset = 0x00000000
+
+[[register]]
+name = "STATUS"
+offset = 0x04
+access = "RO"
+reset = 0x00000000

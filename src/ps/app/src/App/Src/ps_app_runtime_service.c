@@ -3,7 +3,7 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #include "Diagnostics/Inc/ps_app_diag.h"
 #include "Gba/Inc/ps_gba_regs.h"
@@ -14,7 +14,7 @@
 #include "UsbHost/Inc/ps_app_usbhost.h"
 
 #include "Common/Inc/ps_app_time.h"
-#define PS_APP_AUDIO_VOLUME_STEP       5U
+#include "Led/Inc/ps_volume_keys.h"
 
 static const char *const s_ps_app_runtime_gba_key_names[10] = {
     "A", "B", "SELECT", "START", "RIGHT",
@@ -101,7 +101,7 @@ static void PsAppRuntime_PcGuardReleaseReset(PsAppRuntimeContext *ctx) {
     ctx->diag->rom_ddr_safe_recovery_active = 1U;
     ctx->diag->rom_ddr_safe_recovery_count++;
     ctx->diag->rom_ddr_safe_recovery_tick = ctx->diag->pc_guard_tick;
-    xil_printf("[GUARD] recovery released count=%u cooldown=%u ddr_safe=1\r\n",
+    PsLog_Event("runtime", PS_LOG_INFO, "[GUARD] recovery released count=%u cooldown=%u ddr_safe=1\r\n",
                (unsigned int)ctx->diag->pc_guard_recovery_count,
                (unsigned int)ctx->diag->pc_guard_cooldown_ticks);
 }
@@ -160,7 +160,7 @@ static void PsAppRuntime_ServicePcGuard(PsAppRuntimeContext *ctx,
             (ctx->audio->mute != 0U)) {
             (void)PsAppRuntime_SetAudioMute(ctx, 0U);
             ctx->diag->pc_guard_audio_restore_pending = 0U;
-            xil_printf("[GUARD] audio restored after cooldown\r\n");
+            PsLog_Event("runtime", PS_LOG_INFO, "[GUARD] audio restored after cooldown\r\n");
         }
         return;
     }
@@ -207,7 +207,7 @@ static void PsAppRuntime_ServicePcGuard(PsAppRuntimeContext *ctx,
     ctx->config->ctrl &= ~GBA_CTRL_CORE_ON;
     PsAppRuntime_ApplyShadowConfig(ctx);
 
-    xil_printf("[GUARD] runaway detected pc=0x%08x mem=0x%08x dma=0x%08x frame=%u miss=%u trigger=%u\r\n",
+    PsLog_Event("runtime", PS_LOG_WARN, "[GUARD] runaway detected pc=0x%08x mem=0x%08x dma=0x%08x frame=%u miss=%u trigger=%u\r\n",
                (unsigned int)dbg_pc,
                (unsigned int)dbg_mem,
                (unsigned int)dbg_dma,
@@ -224,7 +224,7 @@ static void PsAppRuntime_ServicePcGuard(PsAppRuntimeContext *ctx,
 }
 
 static void PsAppRuntime_PrintPsButtons(u32 ps_btn_mask) {
-    xil_printf("[BTN] ps BTN4=%u BTN5=%u mask=0x%02x\r\n",
+    PsLog_Event("input", PS_LOG_INFO, "[BTN] ps BTN4=%u BTN5=%u mask=0x%02x\r\n",
                (unsigned int)((ps_btn_mask & PS_APP_BTN4_MASK) != 0U),
                (unsigned int)((ps_btn_mask & PS_APP_BTN5_MASK) != 0U),
                (unsigned int)(ps_btn_mask & (PS_APP_BTN4_MASK | PS_APP_BTN5_MASK)));
@@ -234,18 +234,18 @@ static void PsAppRuntime_PrintPhysicalKeys(u32 keys_mask) {
     u32 idx;
     u32 any;
 
-    xil_printf("[INPUT] phys=0x%03x", (unsigned int)(keys_mask & 0x3FFU));
+    PsLog_Event("input", PS_LOG_INFO, "[INPUT] phys=0x%03x", (unsigned int)(keys_mask & 0x3FFU));
     any = 0U;
     for (idx = 0U; idx < 10U; ++idx) {
         if ((keys_mask & (1U << idx)) != 0U) {
-            xil_printf("%s%s", any != 0U ? "+" : " ", s_ps_app_runtime_gba_key_names[idx]);
+            PsLog_Event("input", PS_LOG_INFO, "%s%s", any != 0U ? "+" : " ", s_ps_app_runtime_gba_key_names[idx]);
             any = 1U;
         }
     }
     if (any == 0U) {
-        xil_printf(" (idle)");
+        PsLog_Event("input", PS_LOG_INFO, " (idle)");
     }
-    xil_printf("\r\n");
+    PsLog_Event("input", PS_LOG_INFO, "\r\n");
 }
 
 static const char *PsAppRuntime_GbaKeyNameByBit(u32 bit_index) {
@@ -291,7 +291,7 @@ static void PsAppRuntime_PrintMaskNamed(const char *tag,
     u8 any;
     const char *name;
 
-    xil_printf(" %s=", tag);
+    PsLog_Event("input", PS_LOG_INFO, " %s=", tag);
     any = 0U;
     for (bit = 0U; bit <= max_bit; ++bit) {
         if ((mask & (1UL << bit)) == 0U) {
@@ -301,11 +301,11 @@ static void PsAppRuntime_PrintMaskNamed(const char *tag,
         if (name == NULL) {
             continue;
         }
-        xil_printf("%s%s", (any != 0U) ? "+" : "", name);
+        PsLog_Event("input", PS_LOG_INFO, "%s%s", (any != 0U) ? "+" : "", name);
         any = 1U;
     }
     if (any == 0U) {
-        xil_printf("-");
+        PsLog_Event("input", PS_LOG_INFO, "-");
     }
 }
 
@@ -328,17 +328,17 @@ static void PsAppRuntime_PrintInputDelta(PsAppRuntimeContext *ctx,
     gba_pressed = curr_gba_keys & ~prev_gba_keys;
     gba_released = prev_gba_keys & ~curr_gba_keys;
 
-    xil_printf("[INPUT] map ");
+    PsLog_Event("input", PS_LOG_INFO, "[INPUT] map ");
     PsAppRuntime_PrintMaskNamed("pad_press", pad_pressed, PsAppRuntime_PadKeyNameByBit, 21U);
     PsAppRuntime_PrintMaskNamed("pad_release", pad_released, PsAppRuntime_PadKeyNameByBit, 21U);
     PsAppRuntime_PrintMaskNamed("gba_press", gba_pressed, PsAppRuntime_GbaKeyNameByBit, 9U);
     PsAppRuntime_PrintMaskNamed("gba_release", gba_released, PsAppRuntime_GbaKeyNameByBit, 9U);
 #if (PS_APP_INPUT_MAP_AB_BY_POSITION != 0U)
-    xil_printf(" ab_map=A<=B_RIGHT,B<=A_BOTTOM");
+    PsLog_Event("input", PS_LOG_INFO, " ab_map=A<=B_RIGHT,B<=A_BOTTOM");
 #else
-    xil_printf(" ab_map=A<=A_BOTTOM,B<=B_RIGHT");
+    PsLog_Event("input", PS_LOG_INFO, " ab_map=A<=A_BOTTOM,B<=B_RIGHT");
 #endif
-    xil_printf(" src=0x%08x gba=0x%03x\r\n",
+    PsLog_Event("input", PS_LOG_INFO, " src=0x%08x gba=0x%03x\r\n",
                (unsigned int)curr_pad_source_mask,
                (unsigned int)(curr_gba_keys & 0x3FFU));
 }
@@ -402,12 +402,44 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
     u32 vdma_errs;
     u32 physical_keys;
     u32 ps_btn_mask;
-    u32 pressed_ps_btns;
+    static PsVolumeKeys volume_keys;
+    static PsVolumeKeys pad_volume;
+    static u32 pad_generation;
 
     if (ctx == NULL) {
         return;
     }
 
+    /* Volume feedback must keep working while VDMA is busy. */
+    if (ctx->audio) {
+        ps_btn_mask = ctx->ps_gpio_ready ? PsAppRuntime_ReadPsButtonMask(ctx) : 0U;
+        unsigned keys = ((ps_btn_mask & PS_APP_BTN4_MASK) ? 1U : 0U) |
+                        ((ps_btn_mask & PS_APP_BTN5_MASK) ? 2U : 0U);
+        u32 now=PsAppTime_GetNowMs();
+        int delta = PsVolumeKeys_Poll(&volume_keys,keys,now);
+        unsigned repeat=volume_keys.repeating;
+        if(keys || delta || !ctx->input || !ctx->input->active || !ctx->input_ctx ||
+           !ctx->input_ctx->game_active || ctx->input->shortcut>=4) {
+            pad_volume=(PsVolumeKeys){0};
+        } else {
+            if(pad_generation!=ctx->input->device_generation) {
+                pad_generation=ctx->input->device_generation;
+                pad_volume=(PsVolumeKeys){0};
+            }
+            delta=PsVolumeKeys_Poll(&pad_volume,ctx->input->shortcut,now);
+            repeat=pad_volume.repeating;
+        }
+        if (delta) {
+            unsigned next = PsVolumeKeys_Next(ctx->audio->volume,delta);
+            if (PsAppRuntime_SetAudioVolume(ctx,next)==XST_SUCCESS && !repeat)
+                PsLog_Event("audio",PS_LOG_INFO,"[AUDIO] volume=%u mute=%u\r\n",
+                    next,(unsigned)(ctx->audio->mute || !next));
+        }
+        if (ctx->ps_btn_last_mask != ps_btn_mask) {
+            PsAppRuntime_PrintPsButtons(ps_btn_mask);
+            ctx->ps_btn_last_mask=ps_btn_mask;
+        }
+    }
     status0 = PsGbaRegs_Read(ctx->regs, GBA_REG_STATUS0);
     status1 = PsGbaRegs_Read(ctx->regs, GBA_REG_STATUS1);
     err_latch = PsGbaRegs_Read(ctx->regs, GBA_REG_ERROR_LATCH);
@@ -438,29 +470,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
         PsAppRuntime_PrintPhysicalKeys(physical_keys);
         ctx->diag->last_physical_keys = physical_keys;
     }
-    ps_btn_mask = PsAppRuntime_ReadPsButtonMask(ctx);
-    if ((ctx->ps_gpio_ready != 0U) && (ctx->ps_btn_last_mask != ps_btn_mask)) {
-        pressed_ps_btns = ps_btn_mask & ~ctx->ps_btn_last_mask;
-        if ((pressed_ps_btns & PS_APP_BTN4_MASK) != 0U) {
-            u32 next_volume = (u32)ctx->audio->volume + PS_APP_AUDIO_VOLUME_STEP;
-            if (PsAppRuntime_SetAudioVolume(ctx, next_volume) == XST_SUCCESS) {
-                xil_printf("[AUDIO] volume=%u mute=%u\r\n",
-                           (unsigned int)ctx->audio->volume,
-                           (unsigned int)((ctx->audio->mute != 0U) || (ctx->audio->volume == 0U)));
-            }
-        }
-        if ((pressed_ps_btns & PS_APP_BTN5_MASK) != 0U) {
-            u32 next_volume = (ctx->audio->volume > PS_APP_AUDIO_VOLUME_STEP) ?
-                              ((u32)ctx->audio->volume - PS_APP_AUDIO_VOLUME_STEP) : 0U;
-            if (PsAppRuntime_SetAudioVolume(ctx, next_volume) == XST_SUCCESS) {
-                xil_printf("[AUDIO] volume=%u mute=%u\r\n",
-                           (unsigned int)ctx->audio->volume,
-                           (unsigned int)((ctx->audio->mute != 0U) || (ctx->audio->volume == 0U)));
-            }
-        }
-        PsAppRuntime_PrintPsButtons(ps_btn_mask);
-        ctx->ps_btn_last_mask = ps_btn_mask;
-    }
+
 
     if ((ctx->hdmi != NULL) && (ctx->hdmi->blank_frame_pending != 0U)) {
         (void)PsAppVideo_FillAllFrames(ctx->video_ctx, 0x00000000U);
@@ -488,7 +498,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
         }
 
         if (new_error != 0U) {
-            xil_printf("[WARN] miss=%u err=0x%08x vdma_sr=0x%08x dma_err=0x%03x\r\n",
+            PsLog_Event("runtime", PS_LOG_WARN, "[WARN] miss=%u err=0x%08x vdma_sr=0x%08x dma_err=0x%03x\r\n",
                        (unsigned int)cycles_missing,
                        (unsigned int)err_latch,
                        (unsigned int)vdma_status,
@@ -504,7 +514,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
                     threshold *= 10U;
                 }
                 if (ctx->diag->warn_suppress_ticks >= threshold) {
-                    xil_printf("[WARN] summary miss=%u err=0x%08x vdma_sr=0x%08x dma_err=0x%03x (suppressed %u ticks)\r\n",
+                    PsLog_Event("runtime", PS_LOG_WARN, "[WARN] summary miss=%u err=0x%08x vdma_sr=0x%08x dma_err=0x%03x (suppressed %u ticks)\r\n",
                                (unsigned int)cycles_missing,
                                (unsigned int)err_latch,
                                (unsigned int)vdma_status,
@@ -520,7 +530,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
         ctx->diag->warn_last_vdma_errs = vdma_errs;
     } else {
         if (ctx->diag->warn_print_count != 0U) {
-            xil_printf("[WARN] cleared (was miss=%u)\r\n",
+            PsLog_Event("runtime", PS_LOG_INFO, "[WARN] cleared (was miss=%u)\r\n",
                        (unsigned int)ctx->diag->warn_print_count);
         }
         ctx->diag->warn_print_count = 0U;
@@ -532,7 +542,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
     if (irq_sts != 0U) {
         if ((irq_sts & ~PS_APP_IRQ_MASK_VSYNC) != 0U) {
             if (ctx->diag->last_runtime_irq_sts != irq_sts) {
-                xil_printf("[IRQ] sts=0x%x\r\n", (unsigned int)irq_sts);
+                PsLog_Event("runtime", PS_LOG_DEBUG, "[IRQ] sts=0x%x\r\n", (unsigned int)irq_sts);
                 ctx->diag->last_runtime_irq_sts = irq_sts;
             }
         } else {
@@ -587,7 +597,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
             ctx->diag->rom_ddr_safe_recovery_active = 1U;
             ctx->diag->rom_ddr_safe_recovery_count++;
             ctx->diag->rom_ddr_safe_recovery_tick = ctx->diag->pc_guard_tick;
-            xil_printf("[RECOVER] DDR_SAFE engaged count=%u tick=%u miss_delta=%u stall=%u\r\n",
+            PsLog_Event("runtime", PS_LOG_WARN, "[RECOVER] DDR_SAFE engaged count=%u tick=%u miss_delta=%u stall=%u\r\n",
                        (unsigned int)ctx->diag->rom_ddr_safe_recovery_count,
                        (unsigned int)ctx->diag->rom_ddr_safe_recovery_tick,
                        (unsigned int)miss_delta,
@@ -607,7 +617,7 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
         u32 bram_w0 = PsAppVideo_ReadCaptureWord(cap_sts & 0x1U, 0U);
         u32 bram_w1 = PsAppVideo_ReadCaptureWord(cap_sts & 0x1U, 1U);
         u32 ctrl_rb = PsGbaRegs_Read(ctx->regs, GBA_REG_CTRL);
-        xil_printf("[CAPDIAG] seq=%u buf=%u w0=0x%08x w1=0x%08x ctrl=0x%08x last_seq=%u vdma_sr=0x%08x\r\n",
+        PsLog_Event("runtime", PS_LOG_DEBUG, "[CAPDIAG] seq=%u buf=%u w0=0x%08x w1=0x%08x ctrl=0x%08x last_seq=%u vdma_sr=0x%08x\r\n",
                    (unsigned int)cap_seq,
                    (unsigned int)(cap_sts & 0x1U),
                    (unsigned int)bram_w0,
@@ -669,7 +679,21 @@ void PsAppMonitorTask(void *arg) {
             slow_tick_accum = 0U;
         }
         slow_tick_accum++;
-        vTaskDelay(fast_delay_ticks);
+        /* Decode copied packets on arrival. Keep frame publication, debounce
+         * and USB recovery on their original deadlines, independent of rate. */
+        TickType_t start = xTaskGetTickCount();
+        for (;;) {
+            TickType_t elapsed = xTaskGetTickCount() - start;
+            if (elapsed >= fast_delay_ticks) break;
+            if (!ctx->input_ctx->event_queue) {
+                vTaskDelay(fast_delay_ticks - elapsed);
+                break;
+            }
+            PsAppInputEvent next;
+            if (xQueuePeek(ctx->input_ctx->event_queue,&next,fast_delay_ticks-elapsed)!=pdTRUE)
+                break;
+            PsAppInput_Drain(ctx->input_ctx);
+        }
     }
 }
 

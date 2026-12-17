@@ -118,7 +118,7 @@ source [file join $script_dir embedded_video_ip_consumer.tcl]
 set evip_root [file normalize [file join $repo_root ip-repo embedded-video-ip]]
 set evip_version_file [file join $evip_root VERSION]
 set evip_ip_repo [file join $evip_root ip_repo]
-set evip_component [file join $evip_ip_repo panfpga embedded_video_ip component.xml]
+set evip_component [file join $evip_ip_repo ArthurPanFPGA embedded_video_ip component.xml]
 if {![file isfile $evip_version_file] || ![file isfile $evip_component]} {
     error "EmbeddedVideoIP release package is missing: $evip_root"
 }
@@ -131,7 +131,7 @@ if {$evip_version ne $evip_expected_version} {
 evip_validate_tmds_interface_repo $evip_ip_repo
 set audio_root [file join $repo_root ip-repo embedded-audio-ip]
 add_files -norecurse [file join $audio_root ip adapters ea_held_pcm.sv]
-set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo]] [current_project]
+set_property ip_repo_paths [list $evip_ip_repo [file join $audio_root ip_repo] [file join $repo_root ip-repo led-controller ip_repo]] [current_project]
 update_ip_catalog
 
 # Harvest any previously generated local BD IP into source snapshot first.
@@ -440,6 +440,7 @@ foreach net [get_bd_nets -quiet {hdmi_tx_hpd* hdmi_hpd_gpio_concat_dout* hdmi_hp
 # 将旧的分散视频输出单元替换为唯一EmbeddedVideoIP复合块。
 evip_bd_configure_composite
 gba_bd_connect_audio
+gba_bd_connect_led
 add_files -fileset constrs_1 -norecurse [file join $audio_root ip constraints ea_cdc.xdc]
 
 # Route required PL interrupts to PS for FreeRTOS:

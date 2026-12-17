@@ -29,6 +29,7 @@ enum {
 };
 
 XStatus PsAppHdmiLink_Init(PsAppHdmiLinkContext *ctx);
+void PsAppHdmiLink_SetBootSafe(u8 enabled);
 void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx);
 #define PS_APP_HDMI_MODE_AUTO 255U
 #define PS_APP_HDMI_MODE_SAFE 254U

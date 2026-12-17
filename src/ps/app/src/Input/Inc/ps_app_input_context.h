@@ -32,7 +32,9 @@ typedef struct {
     } data;
 } PsAppInputEvent;
 
-#define PS_APP_INPUT_EVENT_QUEUE_DEPTH 16U
+/* At 1 kHz a 50 ms redraw can span 50 reports. Reserve capacity for
+ * two such intervals plus attachment and release events. */
+#define PS_APP_INPUT_EVENT_QUEUE_DEPTH 128U
 
 struct PsAppInputDriver;
 
@@ -41,6 +43,8 @@ typedef struct PsAppInputContext {
     QueueHandle_t event_queue;
     SemaphoreHandle_t event_control_lock;
     u32 producer_generation;
+    u32 physical_generation;
+    u8 loss_ticks;
     const struct PsAppInputDriver *active_driver;
     PsAppInputUsbDeviceInfo active_device;
     u32 active_device_generation;

@@ -1,4 +1,5 @@
 #include "Save/Inc/ps_app_save.h"
+#include "Common/Inc/ps_settings.h"
 #include "Save/Inc/ps_app_save_logic.h"
 
 #include "FreeRTOS.h"
@@ -13,7 +14,7 @@
 #include "Storage/Inc/ps_fatfs_storage.h"
 #include "Common/Inc/ps_app_time.h"
 #include "xil_cache.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #define PS_APP_SAVE_ENABLE_POSTWRITE_CHECKSUM 0U
 
@@ -67,14 +68,14 @@ static XStatus PsAppSave_SnapshotWindow(PsAppSaveContext *ctx,
                                         UINTPTR base_addr,
                                         u32 bytes,
                                         UINTPTR *snapshot_addr_out) {
-    xil_printf("[SAVE] snapshot enter base=0x%08x bytes=%u\r\n",
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot enter base=0x%08x bytes=%u\r\n",
                (unsigned int)base_addr,
                (unsigned int)bytes);
-    xil_printf("[SAVE] snapshot ctx=0x%08x regs_ptr=0x%08x\r\n",
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot ctx=0x%08x regs_ptr=0x%08x\r\n",
                (unsigned int)(UINTPTR)ctx,
                (unsigned int)(UINTPTR)((ctx != NULL) ? ctx->regs : NULL));
     if ((ctx == NULL) || (ctx->regs == NULL) || (snapshot_addr_out == NULL)) {
-        xil_printf("[SAVE] snapshot invalid ctx\r\n");
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] snapshot invalid ctx\r\n");
         return XST_FAILURE;
     }
     if ((!PsAppSave_IsPtrInDdr(ctx)) ||
@@ -83,7 +84,7 @@ static XStatus PsAppSave_SnapshotWindow(PsAppSaveContext *ctx,
         (!PsAppSave_IsPtrInDdr(ctx->regs))) {
         /* 关键防坑：
          * 一旦上下文指针跑飞，继续执行通常会直接硬挂。这里先 fail-fast 打印，便于现场定位。 */
-        xil_printf("[SAVE] snapshot ptr invalid ctx=0x%08x state=0x%08x rom=0x%08x regs=0x%08x\r\n",
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] snapshot ptr invalid ctx=0x%08x state=0x%08x rom=0x%08x regs=0x%08x\r\n",
                    (unsigned int)(UINTPTR)ctx,
                    (unsigned int)(UINTPTR)ctx->state,
                    (unsigned int)(UINTPTR)ctx->rom,
@@ -91,25 +92,25 @@ static XStatus PsAppSave_SnapshotWindow(PsAppSaveContext *ctx,
         return XST_FAILURE;
     }
     if ((base_addr == 0U) || (bytes == 0U) || (bytes > sizeof(s_ps_app_save_snapshot))) {
-        xil_printf("[SAVE] snapshot invalid range\r\n");
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] snapshot invalid range\r\n");
         return XST_INVALID_PARAM;
     }
 
     /* 关键防坑：
      * 保存热路径不再读/改 SW_RESET。历史上该路径出现过读寄存器后系统停滞，
      * 因此保持“只做窗口快照，不碰控制寄存器”更稳妥。 */
-    xil_printf("[SAVE] snapshot step skip reset toggle\r\n");
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot step skip reset toggle\r\n");
 
-    xil_printf("[SAVE] snapshot step dcache inv\r\n");
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot step dcache inv\r\n");
     Xil_DCacheInvalidateRange((INTPTR)base_addr, bytes);
-    xil_printf("[SAVE] snapshot step memcpy begin\r\n");
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot step memcpy begin\r\n");
     memcpy(s_ps_app_save_snapshot, (const void *)base_addr, bytes);
-    xil_printf("[SAVE] snapshot step memcpy done\r\n");
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot step memcpy done\r\n");
     Xil_DCacheFlushRange((INTPTR)s_ps_app_save_snapshot, bytes);
-    xil_printf("[SAVE] snapshot step dcache flush done\r\n");
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot step dcache flush done\r\n");
 
     *snapshot_addr_out = (UINTPTR)s_ps_app_save_snapshot;
-    xil_printf("[SAVE] snapshot exit ok\r\n");
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] snapshot exit ok\r\n");
     return XST_SUCCESS;
 }
 
@@ -399,13 +400,13 @@ static XStatus PsAppSave_TryLoadKind(PsAppSaveContext *ctx,
                                              &read_result);
     if (status != XST_SUCCESS) {
         if (read_result.fs_result == FR_NO_FILE) return XST_SUCCESS;
-        xil_printf("[SAVE] read failed %s fs=%s status=%d\r\n", path,
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] read failed %s fs=%s status=%d\r\n", path,
                    PsFatFsStorage_StrError(read_result.fs_result), status);
         return status;
     }
     if (read_result.bytes_loaded == 0U ||
         (PsAppSave_Flash1MOnly(ctx) && read_result.bytes_loaded != PS_APP_GBA_SAVE_FLASH_BYTES)) {
-        xil_printf("[SAVE] invalid size %s bytes=%u\r\n", path,
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] invalid size %s bytes=%u\r\n", path,
                    (unsigned int)read_result.bytes_loaded);
         return XST_FAILURE;
     }
@@ -575,9 +576,9 @@ static u8 PsAppSave_IsKindDirty(const PsGbaSaveSnapshot *snapshot, u32 index) {
     return (u8)(((snapshot->status & PsAppSave_DirtyStatusBit(index)) != 0U) ? 1U : 0U);
 }
 
-static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
-                                   PsAppSaveKind kind,
-                                   u32 generation) {
+static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
+                                          PsAppSaveKind kind,
+                                          u32 generation) {
     PsGbaSaveSnapshot before;
     PsGbaSaveSnapshot after;
     PsGbaSaveSnapshot current;
@@ -616,21 +617,21 @@ static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
     logical_bytes = PsAppSave_ByteCount(kind);
     window_bytes = PsAppSave_WindowByteCount(kind);
     if ((logical_bytes == 0U) || (window_bytes == 0U)) return XST_FAILURE;
-    xil_printf("[SAVE] flush begin %s logical=%u window=%u generation=%u\r\n",
+    PsLog_Event("save", PS_LOG_DEBUG, "[SAVE] flush begin %s logical=%u window=%u generation=%u\r\n",
                path,
                (unsigned int)logical_bytes,
                (unsigned int)window_bytes,
                (unsigned int)generation);
 
     if (PsAppSave_ProtectFirstWrite(ctx, path, index) != XST_SUCCESS) {
-        xil_printf("[SAVE] first-write protection failed %s; keep dirty\r\n", path);
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] first-write protection failed %s; keep dirty\r\n", path);
         return XST_FAILURE;
     }
     if (PsAppSave_SnapshotWindow(ctx,
                                  base_addr,
                                  window_bytes,
                                  &snapshot_addr) != XST_SUCCESS) {
-        xil_printf("[SAVE] snapshot failed base=0x%08x bytes=%u\r\n",
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] snapshot failed base=0x%08x bytes=%u\r\n",
                    (unsigned int)base_addr,
                    (unsigned int)window_bytes);
         return XST_FAILURE;
@@ -642,7 +643,7 @@ static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
     if ((PsAppSave_IsKindBusy(&after, index) != 0U) ||
         (PsAppSave_IsKindDirty(&after, index) == 0U) ||
         (before.generation[index] != after.generation[index])) {
-        xil_printf("[SAVE] copy discarded kind=%u gen_before=%u gen_after=%u busy_before=%u busy_after=%u\r\n",
+        PsLog_Event("save", PS_LOG_WARN, "[SAVE] copy discarded kind=%u gen_before=%u gen_after=%u busy_before=%u busy_after=%u\r\n",
                    (unsigned int)kind,
                    (unsigned int)before.generation[index],
                    (unsigned int)after.generation[index],
@@ -666,7 +667,7 @@ static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
                                          (UINTPTR)s_ps_app_save_snapshot,
                                          logical_bytes,
                                          &write_result) != XST_SUCCESS) {
-        xil_printf("[SAVE] flush failed %s fs=%s\r\n",
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] flush failed %s fs=%s\r\n",
                    path,
                    PsFatFsStorage_StrError(write_result.fs_result));
         return XST_FAILURE;
@@ -680,7 +681,7 @@ static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
                                          s_ps_app_save_ack_sequence,
                                          PS_APP_SAVE_ACK_TIMEOUT_MS);
     if (status != XST_SUCCESS) {
-        xil_printf("[SAVE] ACK failed kind=%u generation=%u status=%d; keep dirty\r\n",
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] ACK failed kind=%u generation=%u status=%d; keep dirty\r\n",
                    (unsigned int)kind,
                    (unsigned int)generation,
                    status);
@@ -690,7 +691,7 @@ static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
     if ((!PsAppSave_IsPtrInDdr(ctx)) ||
         (!PsAppSave_IsPtrInDdr(ctx->state)) ||
         (!PsAppSave_IsPtrInDdr(ctx->rom))) {
-        xil_printf("[SAVE] postwrite ptr invalid ctx=0x%08x state=0x%08x rom=0x%08x\r\n",
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] postwrite ptr invalid ctx=0x%08x state=0x%08x rom=0x%08x\r\n",
                    (unsigned int)(UINTPTR)ctx,
                    (unsigned int)(UINTPTR)ctx->state,
                    (unsigned int)(UINTPTR)ctx->rom);
@@ -710,7 +711,7 @@ static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx,
     if (PsAppSave_ReadSnapshot(ctx, &current) == XST_SUCCESS) {
         PsAppSave_SyncStateFromSnapshot(ctx, &current);
     }
-    xil_printf("[SAVE] flush %s bytes=%u gen=%u checksum=0x%08x\r\n",
+    PsLog_Event("save", PS_LOG_INFO, "[SAVE] flush %s bytes=%u gen=%u checksum=0x%08x\r\n",
                path,
                (unsigned int)ctx->state->last_bytes,
                (unsigned int)generation,
@@ -780,9 +781,9 @@ static XStatus PsAppSave_PrepareForRomImpl(PsAppSaveContext *ctx, const char *ro
         PsAppSave_TryLoadKind(ctx, rom_path, PS_APP_SAVE_KIND_EEPROM, &loaded) != XST_SUCCESS)
         return XST_FAILURE;
     if (loaded != 0U) {
-        xil_printf("[SAVE] preload %s\r\n", ctx->state->path);
+        PsLog_Event("save", PS_LOG_INFO, "[SAVE] preload %s\r\n", ctx->state->path);
     } else {
-        xil_printf("[SAVE] no existing save for %s\r\n", print_path);
+        PsLog_Event("save", PS_LOG_INFO, "[SAVE] no existing save for %s\r\n", print_path);
     }
 
     return XST_SUCCESS;
@@ -848,6 +849,13 @@ static void PsAppSave_ServiceImpl(PsAppSaveContext *ctx) {
             }
         }
     }
+}
+
+static XStatus PsAppSave_FlushKind(PsAppSaveContext *ctx, PsAppSaveKind kind, u32 generation) {
+    PsLed_SaveBegin();
+    XStatus result = PsAppSave_FlushTransaction(ctx, kind, generation);
+    PsLed_SaveEnd(result == XST_SUCCESS);
+    return result;
 }
 
 static XStatus PsAppSave_FlushIfDirtyImpl(PsAppSaveContext *ctx) {
@@ -1058,7 +1066,7 @@ void PsAppSave_Task(void *arg) {
 void PsAppSave_Reset(PsAppSaveContext *ctx) {
     XStatus status = PsAppSave_Submit(PS_APP_SAVE_OP_RESET, ctx, NULL);
     if (status != XST_SUCCESS) {
-        xil_printf("[SAVE] reset request failed status=%d\r\n", status);
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] reset request failed status=%d\r\n", status);
     }
 }
 

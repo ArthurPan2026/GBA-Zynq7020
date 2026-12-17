@@ -209,6 +209,10 @@ static int parse_config_descriptor(struct usbh_hubport *hport, struct usb_config
         USB_LOG_DBG("bmAttributes: 0x%02x        \r\n", desc->bmAttributes);
         USB_LOG_DBG("bMaxPower: 0x%02x           \r\n", desc->bMaxPower);
 #endif
+        if (desc->wTotalLength != length || !desc->bNumInterfaces ||
+            desc->bNumInterfaces > CONFIG_USBHOST_MAX_INTERFACES) {
+            return -USB_ERR_INVAL;
+        }
         hport->config.config_desc.bLength = desc->bLength;
         hport->config.config_desc.bDescriptorType = desc->bDescriptorType;
         hport->config.config_desc.wTotalLength = desc->wTotalLength;
@@ -225,21 +229,28 @@ static int parse_config_descriptor(struct usbh_hubport *hport, struct usb_config
 
         memset(hport->config.intf, 0, sizeof(struct usbh_interface) * CONFIG_USBHOST_MAX_INTERFACES);
 
-        while (p[DESC_bLength] && (desc_len <= length)) {
+        while (desc_len < length) {
+            if (length - desc_len < 2 || p[DESC_bLength] < 2 ||
+                p[DESC_bLength] > length - desc_len) {
+                return -USB_ERR_INVAL;
+            }
             switch (p[DESC_bDescriptorType]) {
                 case USB_DESCRIPTOR_TYPE_INTERFACE:
+                    if (p[DESC_bLength] < 9 || cur_ep != cur_ep_num) {
+                        return -USB_ERR_INVAL;
+                    }
                     intf_desc = (struct usb_interface_descriptor *)p;
                     cur_iface = intf_desc->bInterfaceNumber;
                     cur_alt_setting = intf_desc->bAlternateSetting;
                     cur_ep_num = intf_desc->bNumEndpoints;
                     cur_ep = 0;
 
-                    if (cur_iface >= CONFIG_USBHOST_MAX_INTERFACES) {
+                    if (cur_iface >= desc->bNumInterfaces) {
                         USB_LOG_ERR("Interface num %d overflow\r\n", cur_iface);
                         return -USB_ERR_NOMEM;
                     }
 
-                    if (cur_ep_num >= CONFIG_USBHOST_MAX_ENDPOINTS) {
+                    if (cur_ep_num > CONFIG_USBHOST_MAX_ENDPOINTS) {
                         USB_LOG_ERR("Endpoint num %d overflow\r\n", cur_ep_num);
                         return -USB_ERR_NOMEM;
                     }
@@ -261,11 +272,23 @@ static int parse_config_descriptor(struct usbh_hubport *hport, struct usb_config
                     USB_LOG_DBG("bInterfaceProtocol: 0x%02x \r\n", intf_desc->bInterfaceProtocol);
                     USB_LOG_DBG("iInterface: 0x%02x         \r\n", intf_desc->iInterface);
 #endif
+                    if (hport->config.intf[cur_iface].altsetting[cur_alt_setting].intf_desc.bLength) {
+                        return -USB_ERR_INVAL;
+                    }
                     memcpy(&hport->config.intf[cur_iface].altsetting[cur_alt_setting].intf_desc, intf_desc, 9);
                     hport->config.intf[cur_iface].altsetting_num = cur_alt_setting + 1;
                     break;
                 case USB_DESCRIPTOR_TYPE_ENDPOINT:
+                    if (p[DESC_bLength] < 7 || cur_iface >= desc->bNumInterfaces ||
+                        cur_ep >= cur_ep_num || !(p[2] & 15U) || (p[2] & 0x70U)) {
+                        return -USB_ERR_INVAL;
+                    }
                     ep_desc = (struct usb_endpoint_descriptor *)p;
+                    if (USB_GET_ENDPOINT_TYPE(ep_desc->bmAttributes) == USB_ENDPOINT_TYPE_INTERRUPT &&
+                        (!USB_GET_MAXPACKETSIZE(ep_desc->wMaxPacketSize) || !ep_desc->bInterval ||
+                         (hport->speed >= USB_SPEED_HIGH && ep_desc->bInterval > 16))) {
+                        return -USB_ERR_INVAL;
+                    }
                     memcpy(&hport->config.intf[cur_iface].altsetting[cur_alt_setting].ep[cur_ep].ep_desc, ep_desc, 7);
                     cur_ep++;
                     break;
@@ -276,6 +299,14 @@ static int parse_config_descriptor(struct usbh_hubport *hport, struct usb_config
             /* skip to next descriptor */
             desc_len += p[DESC_bLength];
             p += p[DESC_bLength];
+        }
+        if (cur_ep != cur_ep_num) {
+            return -USB_ERR_INVAL;
+        }
+        for (uint8_t i = 0; i < desc->bNumInterfaces; ++i) {
+            if (!hport->config.intf[i].altsetting[0].intf_desc.bLength) {
+                return -USB_ERR_INVAL;
+            }
         }
     }
     return 0;
@@ -350,6 +381,7 @@ int usbh_enumerate(struct usbh_hubport *hport)
         goto errout;
     }
 
+    if (ret != 8) return -USB_ERR_INVAL;
     ret = parse_device_descriptor(hport, (struct usb_device_descriptor *)ep0_request_buffer[hport->bus->busid], 8);
     if (ret < 0) {
         USB_LOG_ERR("Parse device descriptor fail\r\n");
@@ -359,9 +391,12 @@ int usbh_enumerate(struct usbh_hubport *hport)
     /* Extract the correct max packetsize from the device descriptor */
     dev_desc = (struct usb_device_descriptor *)ep0_request_buffer[hport->bus->busid];
     if (dev_desc->bcdUSB >= USB_3_0) {
+        if (dev_desc->bMaxPacketSize0 != 9) return -USB_ERR_INVAL;
         ep_mps = 1 << dev_desc->bMaxPacketSize0;
     } else {
         ep_mps = dev_desc->bMaxPacketSize0;
+        if (ep_mps != 8 && ep_mps != 16 && ep_mps != 32 && ep_mps != 64)
+            return -USB_ERR_INVAL;
     }
 
     USB_LOG_DBG("Device rev=%04x cls=%02x sub=%02x proto=%02x size=%d\r\n",
@@ -410,7 +445,9 @@ int usbh_enumerate(struct usbh_hubport *hport)
         goto errout;
     }
 
-    parse_device_descriptor(hport, (struct usb_device_descriptor *)ep0_request_buffer[hport->bus->busid], USB_SIZEOF_DEVICE_DESC);
+    if (ret != USB_SIZEOF_DEVICE_DESC ||
+        parse_device_descriptor(hport, (struct usb_device_descriptor *)ep0_request_buffer[hport->bus->busid], USB_SIZEOF_DEVICE_DESC) < 0)
+        return -USB_ERR_INVAL;
     USB_LOG_INFO("New device found,idVendor:%04x,idProduct:%04x,bcdDevice:%04x\r\n",
                  ((struct usb_device_descriptor *)ep0_request_buffer[hport->bus->busid])->idVendor,
                  ((struct usb_device_descriptor *)ep0_request_buffer[hport->bus->busid])->idProduct,
@@ -434,6 +471,7 @@ int usbh_enumerate(struct usbh_hubport *hport)
         goto errout;
     }
 
+    if (ret != USB_SIZEOF_CONFIG_DESC) return -USB_ERR_INVAL;
     ret = parse_config_descriptor(hport, (struct usb_configuration_descriptor *)ep0_request_buffer[hport->bus->busid], USB_SIZEOF_CONFIG_DESC);
     if (ret < 0) {
         USB_LOG_ERR("Parse config descriptor fail\r\n");
@@ -443,6 +481,7 @@ int usbh_enumerate(struct usbh_hubport *hport)
     /* Read the full size of the configuration data */
     uint16_t wTotalLength = ((struct usb_configuration_descriptor *)ep0_request_buffer[hport->bus->busid])->wTotalLength;
 
+    if (wTotalLength <= USB_SIZEOF_CONFIG_DESC) return -USB_ERR_INVAL;
     if (wTotalLength > CONFIG_USBHOST_REQUEST_BUFFER_LEN) {
         ret = -USB_ERR_NOMEM;
         USB_LOG_ERR("wTotalLength %d is overflow, default is %d\r\n", wTotalLength, (unsigned int)CONFIG_USBHOST_REQUEST_BUFFER_LEN);
@@ -461,6 +500,7 @@ int usbh_enumerate(struct usbh_hubport *hport)
         goto errout;
     }
 
+    if (ret != wTotalLength) return -USB_ERR_INVAL;
     ret = parse_config_descriptor(hport, (struct usb_configuration_descriptor *)ep0_request_buffer[hport->bus->busid], wTotalLength);
     if (ret < 0) {
         USB_LOG_ERR("Parse config descriptor fail\r\n");
@@ -556,8 +596,6 @@ int usbh_enumerate(struct usbh_hubport *hport)
     for (uint8_t i = 0; i < hport->config.config_desc.bNumInterfaces; i++) {
         intf_desc = &hport->config.intf[i].altsetting[0].intf_desc;
 
-        USB_ASSERT_MSG(intf_desc->bInterfaceNumber == i, "Interface number mismatch, do not support non-standard device\r\n");
-
         struct usbh_class_driver *class_driver = (struct usbh_class_driver *)usbh_find_class_driver(intf_desc->bInterfaceClass,
                                                                                                     intf_desc->bInterfaceSubClass,
                                                                                                     intf_desc->bInterfaceProtocol,
@@ -581,6 +619,12 @@ int usbh_enumerate(struct usbh_hubport *hport)
         ret = CLASS_CONNECT(hport, i);
         if (ret >= 0) {
             hport->bus->event_handler(hport->bus->busid, hport->parent->index, hport->port, i, USBH_EVENT_INTERFACE_START);
+        } else {
+            /* An unrelated HID collection is not a device enumeration
+             * failure. Do not disconnect a successfully started sibling. */
+            hport->config.intf[i].class_driver = NULL;
+            hport->bus->event_handler(hport->bus->busid, hport->parent->index, hport->port, i, USBH_EVENT_INTERFACE_UNSUPPORTED);
+            ret = 0;
         }
     }
 

@@ -13,9 +13,9 @@ static const uint16_t mode_widths[PS_APP_VIDEO_MODE_COUNT] = {640U, 1280U, 1920U
 static const uint16_t mode_heights[PS_APP_VIDEO_MODE_COUNT] = {480U, 720U, 1080U, 1080U};
 static const uint8_t gba_integer_scales[PS_APP_VIDEO_MODE_COUNT] = {2U, 4U, 6U, 6U};
 static const uint32_t mode_tmds_khz[PS_APP_VIDEO_MODE_COUNT] = {
-    25179U, 74250U, 74250U, 148500U
+    25169U, 74250U, 74250U, 148500U
 };
-static const uint8_t mode_rank[PS_APP_VIDEO_MODE_COUNT] = {0U, 1U, 2U, 3U};
+static const uint8_t mode_rank[PS_APP_VIDEO_MODE_COUNT] = {0U, 2U, 1U, 3U};
 
 static uint8_t mode_eligible(const PsAppHdmiEdidInfo *sink,
                              uint8_t hardware_mask,
@@ -27,13 +27,27 @@ static uint8_t mode_eligible(const PsAppHdmiEdidInfo *sink,
             (mode_tmds_khz[mode] <= limit_khz)) ? 1U : 0U;
 }
 
+static uint32_t read_caps(void *context, uint32_t offset)
+{
+    assert(offset == 8U || offset == 28U);
+    return offset == 28U ? *(uint32_t *)context : 0U;
+}
+
+static void forbid_write(void *context, uint32_t offset, uint32_t value)
+{
+    (void)context; (void)offset; (void)value;
+    assert(0);
+}
+
 void harness_hardware_mode_mask_all_status_words(void)
 {
     uint32_t status = nondet_uint();
-    uint8_t actual = PsAppVideoMode_HardwareMask(status);
-    /* EVIP 1.1 在 STATUS[9:6] 提供模式掩码，VIC 1 始终可用。 */
-    uint8_t expected = (uint8_t)(((status >> 6) & 0x0fU) | 1U);
-    assert(actual == expected);
+    VideoOutIo io = {read_caps, forbid_write, &status};
+    VideoOutBuildCapabilities caps;
+    int result = VideoOut_GetBuildCapabilities(&io, &caps);
+    uint16_t expected = (uint16_t)status;
+    assert((result == 0) == ((expected & 1U) && expected <= 511U));
+    if (!result) assert(caps.output_mode_mask == expected);
 }
 
 void harness_mode_selection_all_4bit_masks(void)
@@ -109,7 +123,6 @@ void harness_mode_selection_all_4bit_masks(void)
     if (actual != 0U) {
         uint8_t selected = (uint8_t)selection.profile_index;
         uint8_t selected_native;
-        uint8_t selected_tier;
         assert(selected < PS_APP_VIDEO_MODE_COUNT);
         assert(mode_eligible(&sink, hardware_mask, selected,
                              effective_limit) != 0U);
@@ -118,31 +131,22 @@ void harness_mode_selection_all_4bit_masks(void)
                ((use_hdmi != 0U) ? VIDEO_EDID_LINK_HDMI : VIDEO_EDID_LINK_DVI));
 
         selected_native = (sink.native_vic[mode_vics[selected]] != 0U) ? 1U : 0U;
-        selected_tier = (selected_native != 0U) ? 2U : 1U;
         assert(selection.selection_reason ==
                ((selected_native != 0U) ?
                 VIDEO_EDID_SELECTION_NATIVE_VIC :
                 VIDEO_EDID_SELECTION_HIGHEST_COMMON));
 
         for (mode = 0U; mode < PS_APP_VIDEO_MODE_COUNT; ++mode) {
-            uint8_t candidate_native;
-            uint8_t candidate_tier;
             if ((mode != selected) &&
                 (mode_eligible(&sink, hardware_mask, mode,
                               effective_limit) != 0U)) {
-                candidate_native =
-                    (sink.native_vic[mode_vics[mode]] != 0U) ? 1U : 0U;
-                candidate_tier = (candidate_native != 0U) ? 2U : 1U;
-                assert((candidate_tier < selected_tier) ||
-                       ((candidate_tier == selected_tier) &&
-                        (mode_rank[mode] <= mode_rank[selected])));
+                assert(mode_rank[mode] <= mode_rank[selected]);
             }
         }
     }
 
     query_actual = PsAppVideoMode_SinkSupports(&sink, &capabilities, query);
-    /* 单项查询先检查目标位，再把 VIC 1 加入候选作为保底。 */
-    if (query < PS_APP_VIDEO_MODE_COUNT) {
+    if ((hardware_mask & 1U) && query < PS_APP_VIDEO_MODE_COUNT) {
         assert(query_actual ==
                mode_eligible(&sink, hardware_mask, query, effective_limit));
     } else {
@@ -311,7 +315,9 @@ void harness_mode_preferred_dtd_clock_all_values(void)
         }
     }
 
-    assert(PsAppVideoMode_SelectSink(&sink, &capabilities, &selection) == 1U);
+    const VideoEdidTxCaps tx = {.supports_hdmi=1U, .supports_dvi=1U,
+                                .max_tmds_clock_khz=165000U};
+    assert(VideoOut_SelectEdidMode(&sink, &tx, &capabilities, &selection) == VIDEO_EDID_STATUS_OK);
     assert(selection.profile_index == expected_mode);
     assert(selection.selection_reason ==
            ((preferred_match != 0U) ?

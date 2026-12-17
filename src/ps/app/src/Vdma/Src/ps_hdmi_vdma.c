@@ -2,7 +2,7 @@
 
 #include "xil_cache.h"
 #include "xparameters.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 #include "sleep.h"
 #include <string.h>
 
@@ -107,7 +107,7 @@ static XStatus PsHdmiVdma_InitVideoSupport(PsHdmiVdma *ctx,
 #ifndef PS_APP_HDMI_VIDEO_CFG_GPIO_INIT
     (void)ctx;
     (void)video_core_register_base;
-    xil_printf("[HDMI] video configuration GPIO hardware ID is missing\r\n");
+    PsLog_Event("vdma", PS_LOG_ERROR, "[HDMI] video configuration GPIO hardware ID is missing\r\n");
     return XST_FAILURE;
 #else
 
@@ -117,7 +117,7 @@ static XStatus PsHdmiVdma_InitVideoSupport(PsHdmiVdma *ctx,
     }
     io = VideoOutXilinx_GetIo(&ctx->video_out);
     if (VideoOut_GetBuildCapabilities(&io, &ctx->build_capabilities) != 0) {
-        xil_printf("[HDMI] EVIP 1.1 build capabilities could not be read\r\n");
+        PsLog_Event("vdma", PS_LOG_ERROR, "[HDMI] EVIP " VIDEO_OUT_VERSION " build capabilities could not be read\r\n");
         return XST_FAILURE;
     }
     memset(&safe_selection, 0, sizeof(safe_selection));
@@ -127,7 +127,7 @@ static XStatus PsHdmiVdma_InitVideoSupport(PsHdmiVdma *ctx,
     if (VideoOut_ConfigureMode(&io, &safe_selection,
             &ctx->build_capabilities, 640U, 480U, VIDEO_OUT_COLOR_RGB,
             0U, 1U, 0U) != 0) {
-        xil_printf("[HDMI] failed to stage disabled DVI-safe 480p state\r\n");
+        PsLog_Event("vdma", PS_LOG_ERROR, "[HDMI] failed to stage disabled DVI-safe 480p state\r\n");
         return XST_FAILURE;
     }
     ctx->selected_mode = safe_selection;
@@ -139,7 +139,7 @@ static XStatus PsHdmiVdma_InitVideoSupport(PsHdmiVdma *ctx,
      * legacy BSPs; select the generated XPAR value according to the BSP ABI. */
     status = PS_APP_HDMI_VIDEO_CFG_GPIO_INIT(&ctx->video_cfg_gpio);
     if (status != XST_SUCCESS) {
-        xil_printf("[HDMI] video configuration GPIO initialization failed\r\n");
+        PsLog_Event("vdma", PS_LOG_ERROR, "[HDMI] video configuration GPIO initialization failed\r\n");
         return status;
     }
     XGpio_SetDataDirection(&ctx->video_cfg_gpio, 1U, 0x0U);
@@ -586,7 +586,7 @@ XStatus PsHdmiVdma_FillFrame(PsHdmiVdma *ctx, u32 frame_idx, u32 color_xrgb8888)
     }
     status = PsHdmiVdma_ValidateGeometry(ctx);
     if (status != XST_SUCCESS) {
-        xil_printf("[VDMA] fill frame rejected: bad geometry w=%u h=%u stride=%u count=%u\r\n",
+        PsLog_Event("vdma", PS_LOG_ERROR, "[VDMA] fill frame rejected: bad geometry w=%u h=%u stride=%u count=%u\r\n",
                    (unsigned int)ctx->width,
                    (unsigned int)ctx->height,
                    (unsigned int)ctx->line_stride_bytes,
@@ -618,7 +618,7 @@ XStatus PsHdmiVdma_FillAllFrames(PsHdmiVdma *ctx, u32 color_xrgb8888) {
         return XST_FAILURE;
     }
     if (PsHdmiVdma_ValidateGeometry(ctx) != XST_SUCCESS) {
-        xil_printf("[VDMA] fill all rejected: bad geometry w=%u h=%u stride=%u count=%u\r\n",
+        PsLog_Event("vdma", PS_LOG_ERROR, "[VDMA] fill all rejected: bad geometry w=%u h=%u stride=%u count=%u\r\n",
                    (unsigned int)ctx->width,
                    (unsigned int)ctx->height,
                    (unsigned int)ctx->line_stride_bytes,

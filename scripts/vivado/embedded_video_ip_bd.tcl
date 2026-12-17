@@ -59,15 +59,14 @@ proc evip_validate_tmds_interface_repo {evip_ip_repo} {
 }
 
 
-proc evip_bd_set_v1_1_config {cell} {
-    global evip_enable_720p60 evip_enable_1080p30 evip_enable_1080p60
+proc evip_bd_set_tx_config {cell} {
+    global evip_supported_vics
     global evip_dvi_only evip_enable_hdmi_audio evip_audio_sample_rate_hz
     global evip_axi_addr_width evip_colorimetry evip_ycc_range
 
     set_property -dict [list \
-        CONFIG.ENABLE_720P60 $evip_enable_720p60 \
-        CONFIG.ENABLE_1080P30 $evip_enable_1080p30 \
-        CONFIG.ENABLE_1080P60 $evip_enable_1080p60 \
+        CONFIG.DIRECTION 0 \
+        CONFIG.SUPPORTED_VICS $evip_supported_vics \
         CONFIG.DVI_ONLY $evip_dvi_only \
         CONFIG.ENABLE_HDMI_AUDIO $evip_enable_hdmi_audio \
         CONFIG.AUDIO_SAMPLE_RATE_HZ $evip_audio_sample_rate_hz \
@@ -79,7 +78,6 @@ proc evip_bd_set_v1_1_config {cell} {
 proc evip_bd_configure_composite {} {
     global repo_root
     global evip_vlnv evip_subset_converter_vlnv
-    global evip_enable_720p60 evip_enable_1080p30 evip_enable_1080p60
     global evip_dvi_only evip_enable_hdmi_audio evip_audio_sample_rate_hz
     global evip_axi_addr_width evip_colorimetry evip_ycc_range
     global evip_control_offset evip_video_cfg_control_offset
@@ -121,8 +119,8 @@ proc evip_bd_configure_composite {} {
         if {[get_property VLNV $existing_pipeline] ne $evip_vlnv} {
             error "EmbeddedVideoIP BD cell VLNV changed during core upgrade."
         }
-        set_property CONFIG.NUM_MI {3} $existing_ctrl_ic
-        evip_bd_set_v1_1_config $existing_pipeline
+        set_property CONFIG.NUM_MI {4} $existing_ctrl_ic
+        evip_bd_set_tx_config $existing_pipeline
         # The fresh-BD path below marks the Verilog-2001 glue as FILE_TYPE
         # Verilog before creating module-ref cells. Keep the reuse path
         # consistent before refreshing the route module interface.
@@ -205,6 +203,13 @@ proc evip_bd_configure_composite {} {
         return
     }
 
+    # Recreate peripherals on the AXI fabric being replaced, including
+    # the original vendor's audio cell and its external I2S ports.
+    foreach seg [get_bd_addr_segs -quiet -filter {NAME == "SEG_audio_ctrl" || NAME == "SEG_led_ctrl"}] {
+        delete_bd_objs $seg
+    }
+    foreach name {audio audio_ready led_ctrl} {evip_bd_delete_cell $name}
+    evip_bd_delete_ports {mclk_out bclk tx_lrclk rx_lrclk tx_sdata rx_sdata codec_muten leds}
     # 先断开旧控制通道，再删除旧视频输出、VTC、Clock Wizard 和 TMDS 发送器。
     foreach path {
         axi_ctrl_ic/M03_AXI
@@ -283,7 +288,7 @@ proc evip_bd_configure_composite {} {
     update_compile_order -fileset sources_1
 
     create_bd_cell -type ip -vlnv $evip_vlnv hdmi_video_pipeline
-    evip_bd_set_v1_1_config [get_bd_cells hdmi_video_pipeline]
+    evip_bd_set_tx_config [get_bd_cells hdmi_video_pipeline]
 
     create_bd_cell -type ip -vlnv $evip_subset_converter_vlnv hdmi_xrgb_to_rbg
     set_property -dict [list \
@@ -339,7 +344,7 @@ proc evip_bd_configure_composite {} {
         CONFIG.DATA_WIDTH {32} \
         CONFIG.ACLK_ASYNC {1}] [get_bd_cells hdmi_video_ctrl_clock]
     create_bd_cell -type ip -vlnv xilinx.com:ip:axi_interconnect:2.1 hdmi_video_ctrl_ic
-    set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {3}] \
+    set_property -dict [list CONFIG.NUM_SI {1} CONFIG.NUM_MI {4}] \
         [get_bd_cells hdmi_video_ctrl_ic]
     connect_bd_intf_net [get_bd_intf_pins axi_ctrl_ic/M03_AXI] \
         [get_bd_intf_pins hdmi_video_ctrl_clock/S_AXI]
@@ -567,19 +572,19 @@ proc evip_bd_apply_z7_clock_constraints {} {
 
 # Both the regenerated seed and the fresh video hierarchy use this adapter.
 proc gba_bd_connect_audio {} {
+    set profile {CONFIG.CLOCK_SOURCE 1 CONFIG.RATE 48000 CONFIG.BITS 24 CONFIG.SLOT 32 CONFIG.DEPTH 16 CONFIG.ENABLE_TX 1 CONFIG.ENABLE_RX 1 CONFIG.ENABLE_MONITOR 1}
     if {[llength [get_bd_cells -quiet audio]]} {
-        set_property CONFIG.BITS 24 [get_bd_cells audio]
+        set_property -dict $profile [get_bd_cells audio]
         foreach pin {hdmi_video_pipeline/audio_pcm_clk hdmi_video_ctrl_ic/M02_ACLK audio/aclk} {
             evip_bd_disconnect_pin $pin
             connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] [get_bd_pins $pin]
         }
         return
     }
-    set_property CONFIG.NUM_MI {3} [get_bd_cells hdmi_video_ctrl_ic]
     evip_bd_disconnect_intf gba_pl_top_0/audio_pcm
     evip_bd_disconnect_intf hdmi_video_pipeline/s_axis_audio_pcm
-    create_bd_cell -type ip -vlnv panfpga.org:audio:embedded_audio_ip:1.0 audio
-    set_property -dict {CONFIG.BITS 24 CONFIG.DEPTH 16} [get_bd_cells audio]
+    create_bd_cell -type ip -vlnv ArthurPanFPGA:audio:embedded_audio_ip:1.0 audio
+    set_property -dict $profile [get_bd_cells audio]
     connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_ic/M02_AXI] [get_bd_intf_pins audio/s_axi]
     connect_bd_intf_net [get_bd_intf_pins gba_pl_top_0/audio_pcm] [get_bd_intf_pins audio/s_axis_pcm_tx]
     connect_bd_intf_net [get_bd_intf_pins audio/m_axis_pcm_monitor] [get_bd_intf_pins hdmi_video_pipeline/s_axis_audio_pcm]
@@ -598,4 +603,19 @@ proc gba_bd_connect_audio {} {
     connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] [get_bd_pins audio/audio_ref_clk]
     connect_bd_net [get_bd_pins rst_100M/peripheral_aresetn] [get_bd_pins hdmi_video_ctrl_ic/M02_ARESETN] \
         [get_bd_pins audio/aresetn]
+}
+
+proc gba_bd_connect_led {} {
+    if {[llength [get_bd_cells -quiet led_ctrl]]} {return}
+    evip_bd_delete_ports {leds}
+    create_bd_cell -type ip -vlnv local.control:peripheral:LedController:1.0 led_ctrl
+    set bus [get_bd_intf_pins led_ctrl/s_axi]
+    connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_ic/M03_AXI] $bus
+    connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] [get_bd_pins hdmi_video_ctrl_ic/M03_ACLK] \
+        [get_bd_pins led_ctrl/s_axi_aclk]
+    connect_bd_net [get_bd_pins rst_100M/peripheral_aresetn] [get_bd_pins hdmi_video_ctrl_ic/M03_ARESETN] \
+        [get_bd_pins led_ctrl/s_axi_aresetn]
+    connect_bd_net [create_bd_port -dir O -from 9 -to 0 leds] [get_bd_pins led_ctrl/led]
+    create_bd_addr_seg -range 4K -offset 0x43030000 [get_bd_addr_spaces ps_core/Data] \
+        [lindex [get_bd_addr_segs -of_objects $bus] 0] SEG_led_ctrl
 }

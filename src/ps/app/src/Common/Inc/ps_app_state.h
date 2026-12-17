@@ -443,6 +443,9 @@ typedef struct {
     s16 rx;
     s16 ry;
     u32 source_snapshot_mask;
+    u32 shortcut_captured;
+    u32 shortcut_epoch;
+    u32 shortcut;
     u32 last_logged_source_mask;
     u32 mapped_keys;
     u32 last_committed_keys;
@@ -467,7 +470,7 @@ typedef struct {
     u8 debounce_count[10];
     u8 short_pulse_ticks[10];
     u8 reserved4;
-    u8 last_report[32];
+    u8 last_report[64];
 } PsAppInputState;
 
 typedef struct {

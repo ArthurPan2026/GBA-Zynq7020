@@ -17,7 +17,7 @@ Use the temporary binary for offline testing. Set `--prefix /path/to/arm-none-ea
 
 ## FPGAFlow
 
-Use [FPGAFlow 1.2.0 and Vivado/Vitis 2025.2.1](getting-started.md). Configure paths, hardware server and UART locally. The last command resets the board.
+Use [FPGAFlow 1.5.0 and Vivado/Vitis 2025.2.1](getting-started.md). Configure paths, hardware server and UART locally. The last command resets the board.
 
 ```sh
 fpga-flow --project fpga-project.toml doctor --stage hardware

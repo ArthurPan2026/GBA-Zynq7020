@@ -4,19 +4,45 @@
 
 ## 从 SD 卡启动
 
-1. 备份 SD 卡和存档。在 [v1.1.2](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.2) 下载 `BOOT.BIN` 和 `SHA256SUMS`，用 `sha256sum BOOT.BIN` 核对镜像。需要 bitstream、XSA、FSBL、PS 初始化脚本和 ELF 时再下载 ZIP。
+1. 备份 SD 卡和存档。在 [v1.1.3](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.3) 下载 `BOOT.BIN` 和 `SHA256SUMS`，用 `sha256sum BOOT.BIN` 核对镜像。需要 bitstream、XSA、FSBL、PS 初始化脚本和 ELF 时再下载 ZIP。
 2. 将 `BOOT.BIN` 放入 FAT32 卡根目录。将合法取得的 `.gba` 文件放到 `games/`，避免重名。使用内置 BIOS 时，先将根目录的外部 `boot.rom` 移出。
-3. 在 Zybo Z7-20 断电时选择 SD 启动，插入卡，接好 HDMI 和手柄后上电。中文菜单扫描完成后选择游戏，见[输入说明](input.md)。
+3. 在 Zybo Z7-20 断电时选择 SD 启动，插入卡，接好 HDMI 和手柄后上电。菜单扫描完成后选择游戏，见[输入说明](input.md)。
 4. 串口波特率为 115200，运行 `rom list` 检查扫描结果，`rom status` 检查当前游戏。若出现 `[FATFS] unsafe FAT32`，请停机，先在电脑上恢复数据。参阅[存档保护](architecture.md)。
+
+## v1.1.3 的显示与指示灯
+
+v1.1.3 首次启动默认使用英文。按 Y 或使用 SW2 打开设置，选择 **Language** 后按 A，立即切换至简体中文。切换后请让系统空闲至少两秒，等待设置写入 SD 卡。游戏文件名保留原文。选择 **手柄 → 按键学习** 可配置键位，详见[手柄说明](input.md)。
+
+开机时，亮光从 LD3 扫到 LD0，LD6 和 LD5 交替亮起青蓝与紫色，汇成白光后渐变到正常指示状态。灯效持续三秒，与菜单并行。关灯模式不播放，游戏加载、存储告警和自检优先。在空闲菜单执行 `led intro` 可重播。
+
+以下操作适用于从 v1.1.3 源码构建的配套硬件与应用。自动模式按显示器能力依次选择 1080p60、720p60、1080p30、640×480。1080p60 存在已知串行器最小周期例外。遇到黑屏，启动时同时按住 BTN4 和 BTN5，使用 VGA 分辨率的 DVI 输出。内部帧计数正常仍需核对屏幕实际显示。
+
+在系统设置中选择 LED，用 A 切换模式，上下调节亮度。经典模式下 LD5 显示运行状态，LD3、LD2、LD1、LD0 从左到右显示加载进度和音量。LD6 蓝色表示正在加载，琥珀色表示正在写入，绿色短亮表示存档写入成功。红色提示存储故障，请检查串口日志。关闭灯光会一并关闭灯光警告。设置写入 `0:/gba113.cfg`，更改后请等待写入完成再关机。
+
+```text
+led status
+led intro
+led mode classic|music|minimal|diagnostic|off
+led brightness 25|50|75|100
+led test
+led auto
+```
+
+音乐电平、加载动画和自检沿同一方向展开。单色灯之后是左侧 LD6 和右侧 LD5，各按红、绿、蓝顺序测试。诊断模式下 LD0 指示帧活动，LD1 指示视频，LD2 指示音频，LD3 指示存档错误。
+
+## 串口与校时
+
+串口参数为 115200、8N1。通过 `log stats` 查看发送队列、接收环高水位和错误。队列占用按消息计，接收占用按字节计。使用 `log level video warn` 暂时限制视频日志，`log level all info` 恢复默认值。`log clear` 清除发送统计，接收错误自启动累计。自动化使用 `transaction-v1`，每次握手后按请求号匹配 BEGIN、DATA 和 END，后台消息使用 !EVENT。遇到主机异常断开，可在控制台单独输入 `protocol exit` 恢复交互。输入行连同协议头最长 191 字节。
+
+游戏需要真实日期时先查看 `rtc status`。如时间明显偏离，确认电脑时间正确并退出其他串口程序，然后用 `python scripts/board/rtc_auto_calibrate.py` 选择开发板串口进行校时。该操作会更新计时数据。存储的时间戳无法反推出断电时长。一般游戏无需每次启动都校准。
 
 ## 从源码构建
 
-安装 Vivado/Vitis 2025.2.1、Zynq-7000 支持和 Zybo Z7-20 板卡文件。在 Python 3.15 虚拟环境中安装工具。
+安装 Vivado/Vitis 2025.2.1、Zynq-7000 支持和 Zybo Z7-20 板卡文件。在 Python 3.15 虚拟环境中，从 v1.1.3 发布包解压目录执行以下命令。随附的 FPGAFlow 1.5.0 wheel 为支持 transaction-v1 的项目配套构建。
 
 ```sh
-git clone --branch v1.2.0 https://github.com/ArthurPan2026/FPGAFlow.git
-python3.15 -m pip install './FPGAFlow[uart]'
-git clone https://github.com/ArthurPan2026/GBA-Zynq7020.git
+python3.15 -m pip install --force-reinstall ./fpga_flow-1.5.0-py3-none-any.whl pyserial
+git clone --branch v1.1.3 https://github.com/ArthurPan2026/GBA-Zynq7020.git
 cd GBA-Zynq7020
 ```
 
@@ -36,9 +62,10 @@ hw_server_url = "tcp:127.0.0.1:3121"
 port = "/dev/ttyUSB1"
 ```
 
-仓库已包含两套锁定的 IP 快照。构建前先检查设备清单。
+仓库已包含三套锁定的 IP 快照。构建前先检查设备清单。
 
 ```sh
+export FPGA_FLOW_LOCAL_CONFIG="$PWD/fpga-flow.local.toml"
 fpga-flow --project fpga-project.toml inventory
 fpga-flow --project fpga-project.toml plan --target zybo_z7_20
 fpga-flow --project fpga-project.toml build --stage app --with-deps

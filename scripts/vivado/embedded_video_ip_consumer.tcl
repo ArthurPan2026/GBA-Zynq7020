@@ -14,13 +14,11 @@ if {![regexp {"version"\s*:\s*"([^"]+)"} $evip_lock_text -> evip_expected_versio
 if {![regexp {"vlnv"\s*:\s*"([^"]+)"} $evip_lock_text -> evip_vlnv]} {
     error "EmbeddedVideoIP dependency lock has no VLNV"
 }
-set evip_enable_720p60 1
-set evip_enable_1080p30 1
-set evip_enable_1080p60 1
+set evip_supported_vics 15
 set evip_dvi_only 0
 set evip_enable_hdmi_audio 1
 set evip_audio_sample_rate_hz 48000
-set evip_axi_addr_width 6
+set evip_axi_addr_width 12
 set evip_colorimetry 0
 set evip_ycc_range 0
 set evip_control_offset 0x43010000

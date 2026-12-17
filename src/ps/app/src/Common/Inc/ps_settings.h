@@ -1,0 +1,19 @@
+#ifndef PS_SETTINGS_H
+#define PS_SETTINGS_H
+enum { PS_LED_CLASSIC, PS_LED_MUSIC, PS_LED_MINIMAL, PS_LED_DIAGNOSTIC, PS_LED_OFF, PS_LED_COUNT };
+unsigned PsSettings_Display(void);
+unsigned PsSettings_Language(void);
+void PsSettings_SetLanguage(unsigned zh);
+void PsSettings_SetDisplay(unsigned mode);
+unsigned PsSettings_Init(void);
+void PsSettings_AudioPath(unsigned path);
+unsigned PsSettings_AutoHdmi(void);
+const char *PsLed_ModeName(void);
+unsigned PsLed_Brightness(void);
+void PsLed_NextMode(void);
+void PsLed_Adjust(int direction);
+void PsLed_SaveBegin(void);
+void PsLed_SaveEnd(unsigned ok);
+unsigned PsLed_Command(const char *cmd);
+void PsLed_Task(void *arg);
+#endif

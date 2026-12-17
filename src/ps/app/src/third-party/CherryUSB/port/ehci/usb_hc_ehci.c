@@ -707,7 +707,11 @@ static void ehci_qh_scan_qtds(struct usbh_bus *bus, struct ehci_qh_hw *qhead, st
     qtd = EHCI_ADDR2QTD(qh->first_qtd);
 
     while (qtd) {
-        qtd->urb->actual_length += (qtd->length - ((qtd->hw.token & QTD_TOKEN_NBYTES_MASK) >> QTD_TOKEN_NBYTES_SHIFT));
+        /* Control callers compare the received descriptor length against
+         * wLength. Only the DATA stage contributes to that length. */
+        if ((qtd->hw.token & QTD_TOKEN_PID_MASK) != QTD_TOKEN_PID_SETUP) {
+            qtd->urb->actual_length += (qtd->length - ((qtd->hw.token & QTD_TOKEN_NBYTES_MASK) >> QTD_TOKEN_NBYTES_SHIFT));
+        }
 
         qtd = EHCI_ADDR2QTD(qtd->hw.next_qtd);
     }

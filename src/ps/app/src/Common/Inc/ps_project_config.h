@@ -9,7 +9,7 @@ extern "C" {
 #endif
 
 /* Firmware version shown in the system menu. */
-#define PS_APP_VERSION                  "1.1.2"
+#define PS_APP_VERSION                  "1.1.3"
 
 #define PS_APP_FB_REGION_BASE_ADDR      0x18000000U
 #define PS_APP_FB_FRAME_COUNT           3U
@@ -116,10 +116,9 @@ extern "C" {
 #define PS_APP_UI_SERVICE_INTERVAL_MS     10U
 #define PS_APP_UI_MAX_GAMES               128U
 #define PS_APP_UI_GAME_NAME_MAX_CHARS     768U
-#define PS_APP_UI_LT_EXIT_THRESHOLD       250U
-#define PS_APP_UI_LT_EXIT_HOLD_MS         5000U
-/* 板载系统键退出：BTN4+BTN5 组合长按 2 秒触发一次退出。
- * 这里保留和音量按键并存，允许先发生一次音量变化再退出。 */
+#define PS_APP_UI_PAD_EXIT_HOLD_MS        1500U
+#define PS_APP_UI_PAD_EXIT_FALLBACK_MS    5000U
+/* BTN4 + BTN5 is reserved until both buttons are released. */
 #define PS_APP_UI_BOARD_EXIT_HOLD_MS      2000U
 #define PS_APP_UI_BOARD_EXIT_BTN_MASK     (PS_APP_BTN4_MASK | PS_APP_BTN5_MASK)
 #define PS_APP_INPUT_MAP_AB_BY_POSITION   0U

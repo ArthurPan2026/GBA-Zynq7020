@@ -181,6 +181,7 @@ int usbh_xbox_disconnect(struct usbh_hubport *hport, uint8_t intf)
         }
 
         usbh_xbox_class_free(xbox_class);
+        hport->config.intf[intf].priv = NULL;
     }
 
     return ret;
@@ -348,8 +349,8 @@ CLASS_INFO_DEFINE const struct usbh_class_info xbox_custom_class_info = {
 };
 
 CLASS_INFO_DEFINE const struct usbh_class_info xbox_8bitdo_relaxed_class_info = {
-    .match_flags = USB_CLASS_MATCH_VID_PID | USB_CLASS_MATCH_INTF_NUM,
-    .bInterfaceClass = 0x00,
+    .match_flags = USB_CLASS_MATCH_VID_PID | USB_CLASS_MATCH_INTF_NUM | USB_CLASS_MATCH_INTF_CLASS,
+    .bInterfaceClass = USB_DEVICE_CLASS_VEND_SPECIFIC,
     .bInterfaceSubClass = 0x00,
     .bInterfaceProtocol = 0x00,
     .bInterfaceNumber = 0x00,

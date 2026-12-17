@@ -11,7 +11,7 @@
 #include "ff.h"
 #include "sleep.h"
 #include "xil_cache.h"
-#include "xil_printf.h"
+#include "ps_app_console_internal.h"
 #include "xiltimer.h"
 
 #include "Gba/Inc/ps_gba_regs.h"
@@ -279,7 +279,7 @@ static void PsAppRuntimeFeature_PrintRtcUnixDual(const char *tag, u32 unix_sec) 
                                        &bj_min,
                                        &bj_sec);
 
-    xil_printf("[RTC] %s unix=%u UTC=%04d-%02u-%02u %02u:%02u:%02u BJ=%04d-%02u-%02u %02u:%02u:%02u\r\n",
+    PsLog_Printf("[RTC] %s unix=%u UTC=%04d-%02u-%02u %02u:%02u:%02u BJ=%04d-%02u-%02u %02u:%02u:%02u\r\n",
                tag != NULL ? tag : "time",
                (unsigned int)unix_sec,
                (int)utc_year,
@@ -421,7 +421,7 @@ static void PsAppRuntimeFeature_WriteSolarAndVerify(PsAppRuntimeContext *ctx, u8
         echo_solar = (u8)((status & GBA_FEATURE_STATUS_SOLAR_ECHO_MASK) >>
                           GBA_FEATURE_STATUS_SOLAR_ECHO_SHIFT);
 
-        xil_printf("[SENSOR] sync des=%u reg=%u echo=%u ctrl_gpio=%u\r\n",
+        PsLog_Event("sensor", PS_LOG_DEBUG, "[SENSOR] sync des=%u reg=%u echo=%u ctrl_gpio=%u\r\n",
                    (unsigned int)desired_solar,
                    (unsigned int)reg_solar,
                    (unsigned int)echo_solar,
@@ -431,7 +431,7 @@ static void PsAppRuntimeFeature_WriteSolarAndVerify(PsAppRuntimeContext *ctx, u8
     }
 
     if (verbose_ok_log != 0U) {
-        xil_printf("[SENSOR] solar=%u reg=%u echo=%u\r\n",
+        PsLog_Event("sensor", PS_LOG_DEBUG, "[SENSOR] solar=%u reg=%u echo=%u\r\n",
                    (unsigned int)desired_solar,
                    (unsigned int)reg_solar,
                    (unsigned int)echo_solar);
@@ -451,7 +451,7 @@ static void PsAppRuntimeFeature_EnsureSolarGpioRouting(PsAppRuntimeContext *ctx)
          * 若 SPECIAL_GPIO 位被覆盖清零，游戏会表现为“传感器无响应”。 */
         ctx->config->ctrl |= GBA_CTRL_SPECIAL_GPIO;
         PsAppRuntime_ApplyShadowConfig(ctx);
-        xil_printf("[SENSOR] force special-gpio route\r\n");
+        PsLog_Event("sensor", PS_LOG_DEBUG, "[SENSOR] force special-gpio route\r\n");
     }
 }
 
@@ -798,11 +798,11 @@ XStatus PsAppRuntimeFeature_RunStateCommand(PsAppRuntimeContext *ctx, u8 load, u
     status = (load != 0U) ? PsAppRuntimeFeature_LoadSlotFromPath(ctx, slot, path) :
                            PsAppRuntimeFeature_SaveSlotToPath(ctx, slot, path);
     if (status == XST_SUCCESS) {
-        xil_printf("[SS] %s slot=%u\r\n",
+        PsLog_Event("feature", PS_LOG_INFO, "[SS] %s slot=%u\r\n",
                    (load != 0U) ? "loaded" : "saved",
                    (unsigned int)slot);
     } else {
-        xil_printf("[SS] %s failed slot=%u\r\n",
+        PsLog_Event("feature", PS_LOG_ERROR, "[SS] %s failed slot=%u\r\n",
                    (load != 0U) ? "load" : "save",
                    (unsigned int)slot);
     }
@@ -816,7 +816,6 @@ XStatus PsAppRuntimeFeature_SetStateSlotCommand(PsAppRuntimeContext *ctx, u8 slo
     }
     ctx->feature->savestate_slot = slot;
     PsGbaRegs_SetSavestateSlot(ctx->regs, slot);
-    xil_printf("[CMD] savestate slot=%u\r\n", (unsigned int)slot);
     return XST_SUCCESS;
 }
 
@@ -910,7 +909,7 @@ static XStatus PsAppRuntimeFeature_RestoreLatestCheckpoint(PsAppRuntimeContext *
     for (probe_count = 0U; probe_count < PS_APP_REWIND_CKPT_COUNT; ++probe_count) {
         PsAppRuntimeFeature_BuildCheckpointPath(ctx, latest_index, ckpt_path, sizeof(ckpt_path));
         if (PsAppRuntimeFeature_LoadSlotFromPath(ctx, PS_APP_FEATURE_REWIND_SLOT, ckpt_path) == XST_SUCCESS) {
-            xil_printf("[REWIND] auto-restore checkpoint idx=%u\r\n", (unsigned int)latest_index);
+            PsLog_Event("feature", PS_LOG_INFO, "[REWIND] auto-restore checkpoint idx=%u\r\n", (unsigned int)latest_index);
             return XST_SUCCESS;
         }
         if (latest_index == 0U) {
@@ -1389,7 +1388,7 @@ static void PsAppRuntimeFeature_LoadRtcBootstrap(PsAppRuntimeContext *ctx) {
                                                : PS_APP_FEATURE_RTC_DEFAULT_SIGMA_PPB);
             ctx->rtc->last_saved_unix = global_unix;
         } else {
-            xil_printf("[RTC] global rtc2 invalid: magic=0x%08x ver=%u crc=0x%08x/0x%08x\r\n",
+            PsLog_Event("rtc", PS_LOG_WARN, "[RTC] global rtc2 invalid: magic=0x%08x ver=%u crc=0x%08x/0x%08x\r\n",
                        (unsigned int)rtc_file.magic,
                        (unsigned int)rtc_file.version,
                        (unsigned int)rtc_file.crc32,
@@ -1398,7 +1397,7 @@ static void PsAppRuntimeFeature_LoadRtcBootstrap(PsAppRuntimeContext *ctx) {
     }
 
     if (PsAppRuntimeFeature_ReadSeedFile(&seed_unix, &seed_uncert_s, &seed_valid) == XST_SUCCESS) {
-        xil_printf("[RTC] seed unix=%u uncert=%us\r\n",
+        PsLog_Event("rtc", PS_LOG_INFO, "[RTC] seed unix=%u uncert=%us\r\n",
                    (unsigned int)seed_unix,
                    (unsigned int)seed_uncert_s);
         PsAppRuntimeFeature_PrintRtcUnixDual("seed", seed_unix);
@@ -1433,14 +1432,14 @@ static void PsAppRuntimeFeature_LoadRtcBootstrap(PsAppRuntimeContext *ctx) {
         }
         ctx->feature->rtc_last_tick_ts = now_ms;
         ctx->feature->rtc_last_persist_ts = now_ms;
-        xil_printf("[RTC] boot global=%u seed=%u current=%u file=%u\r\n",
+        PsLog_Event("rtc", PS_LOG_INFO, "[RTC] boot global=%u seed=%u current=%u file=%u\r\n",
                    (unsigned int)global_unix,
                    (unsigned int)((seed_valid != 0U) ? seed_unix : 0U),
                    (unsigned int)current_unix,
                    (unsigned int)global_valid);
         PsAppRuntimeFeature_PrintRtcUnixDual("current", current_unix);
     } else {
-        xil_printf("[RTC] boot rtc source missing (no global/seed)\r\n");
+        PsLog_Event("rtc", PS_LOG_WARN, "[RTC] boot rtc source missing (no global/seed)\r\n");
     }
 }
 
@@ -1536,18 +1535,18 @@ static void PsAppRuntimeFeature_LoadRtcIn(PsAppRuntimeContext *ctx) {
             ctx->rtc->last_saved_unix = saved_unix;
             ctx->rtc->last_saved_time = savedtime;
         } else {
-            xil_printf("[RTC] rtc2 invalid: magic=0x%08x ver=%u crc=0x%08x/0x%08x\r\n",
+            PsLog_Event("rtc", PS_LOG_WARN, "[RTC] rtc2 invalid: magic=0x%08x ver=%u crc=0x%08x/0x%08x\r\n",
                        (unsigned int)rtc_file.magic,
                        (unsigned int)rtc_file.version,
                        (unsigned int)rtc_file.crc32,
                        (unsigned int)expect_crc);
         }
     } else {
-        xil_printf("[RTC] rtc2 missing/short (%s)\r\n", rtc_path[0] != '\0' ? rtc_path : "(no-path)");
+        PsLog_Event("rtc", PS_LOG_WARN, "[RTC] rtc2 missing/short (%s)\r\n", rtc_path[0] != '\0' ? rtc_path : "(no-path)");
     }
 
     if (PsAppRuntimeFeature_ReadSeedFile(&seed_unix, &seed_uncert_s, &seed_valid) == XST_SUCCESS) {
-        xil_printf("[RTC] seed unix=%u uncert=%us\r\n",
+        PsLog_Event("rtc", PS_LOG_INFO, "[RTC] seed unix=%u uncert=%us\r\n",
                    (unsigned int)seed_unix,
                    (unsigned int)seed_uncert_s);
         PsAppRuntimeFeature_PrintRtcUnixDual("seed", seed_unix);
@@ -1596,7 +1595,7 @@ static void PsAppRuntimeFeature_LoadRtcIn(PsAppRuntimeContext *ctx) {
 
     ctx->feature->rtc_last_tick_ts = now_ms;
     ctx->feature->rtc_last_persist_ts = now_ms;
-    xil_printf("[RTC] load saved=%u seed=%u current=%u history=%u file=%u\r\n",
+    PsLog_Event("rtc", PS_LOG_INFO, "[RTC] load saved=%u seed=%u current=%u history=%u file=%u\r\n",
                (unsigned int)saved_unix,
                (unsigned int)(seed_valid != 0U ? seed_unix : 0U),
                (unsigned int)current_unix,
@@ -1651,7 +1650,7 @@ XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx) {
      * 后续加载新 ROM 会重建窗口与上下文，若这里漏刷，旧游戏存档会直接丢失。 */
     if ((ctx->save_ctx != NULL) &&
         (PsAppSave_FlushIfDirty(ctx->save_ctx) != XST_SUCCESS)) {
-        xil_printf("[SAVE] pre-unload flush failed; ROM switch held\r\n");
+        PsLog_Event("save", PS_LOG_ERROR, "[SAVE] pre-unload flush failed; ROM switch held\r\n");
         return XST_FAILURE;
     }
 
@@ -1669,7 +1668,7 @@ void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx) {
 
     PsAppRuntimeFeature_BuildRomId(ctx);
     if (PsAppRuntimeFeature_EnsureDirectories(ctx) != XST_SUCCESS) {
-        xil_printf("[FEATURE] warning: directory ensure failed\r\n");
+        PsLog_Event("feature", PS_LOG_WARN, "[FEATURE] warning: directory ensure failed\r\n");
     }
 
     {
@@ -1726,14 +1725,14 @@ void PsAppRuntimeFeature_ServiceFast(PsAppRuntimeContext *ctx) {
                 ctx->feature->savestate_slot--;
             }
             PsGbaRegs_SetSavestateSlot(ctx->regs, ctx->feature->savestate_slot);
-            xil_printf("[SS] slot=%u\r\n", (unsigned int)ctx->feature->savestate_slot);
+            PsLog_Event("feature", PS_LOG_INFO, "[SS] slot=%u\r\n", (unsigned int)ctx->feature->savestate_slot);
         }
 
         if (((buttons & PS_XINPUT_BUTTON_MASK_RIGHT) != 0U) &&
             ((prev_buttons & PS_XINPUT_BUTTON_MASK_RIGHT) == 0U)) {
             ctx->feature->savestate_slot = (ctx->feature->savestate_slot + 1U) & 0x3U;
             PsGbaRegs_SetSavestateSlot(ctx->regs, ctx->feature->savestate_slot);
-            xil_printf("[SS] slot=%u\r\n", (unsigned int)ctx->feature->savestate_slot);
+            PsLog_Event("feature", PS_LOG_INFO, "[SS] slot=%u\r\n", (unsigned int)ctx->feature->savestate_slot);
         }
 
         if (((buttons & PS_XINPUT_BUTTON_MASK_DOWN) != 0U) &&
@@ -1878,12 +1877,12 @@ void PsAppRuntimeFeature_ServiceSlow(PsAppRuntimeContext *ctx) {
         ((now_ms - ctx->feature->rtc_last_persist_ts) >= PS_APP_FEATURE_RTC_PERSIST_INTERVAL_MS)) {
         if (ctx->rom->loaded != 0U) {
             if (PsAppRuntimeFeature_PersistRtcOut(ctx) != XST_SUCCESS) {
-                xil_printf("[RTC] persist failed\r\n");
+                PsLog_Event("rtc", PS_LOG_ERROR, "[RTC] persist failed\r\n");
             }
         } else {
             if ((ctx->rtc->model_ready != 0U) &&
                 (PsAppRuntimeFeature_PersistRtcGlobal(ctx) != XST_SUCCESS)) {
-                xil_printf("[RTC] global persist failed\r\n");
+                PsLog_Event("rtc", PS_LOG_ERROR, "[RTC] global persist failed\r\n");
             }
         }
         ctx->feature->rtc_last_persist_ts = now_ms;
@@ -1993,7 +1992,7 @@ static void PsAppRuntimeFeature_PrintRtcStatus(PsAppRuntimeContext *ctx) {
     now_met_us = PsAppRuntimeFeature_NowMetUs();
     utc_est_us = PsAppRuntimeFeature_RtcEstimateUtcUs(ctx->rtc, now_met_us);
     uncert_us = PsAppRuntimeFeature_RtcEstimateUncertaintyUs(ctx->rtc, now_met_us);
-    xil_printf("[RTC] status model=%u current=%u saved=%u est=%u ppm=%d sigma=%u cal=%u\r\n",
+    PsLog_Printf("[RTC] status model=%u current=%u saved=%u est=%u ppm=%d sigma=%u cal=%u\r\n",
                (unsigned int)ctx->rtc->model_ready,
                (unsigned int)ctx->config->rtc_timestamp,
                (unsigned int)ctx->config->rtc_timestamp_saved,
@@ -2005,11 +2004,11 @@ static void PsAppRuntimeFeature_PrintRtcStatus(PsAppRuntimeContext *ctx) {
     PsAppRuntimeFeature_PrintRtcUnixDual("saved", ctx->config->rtc_timestamp_saved);
     PsAppRuntimeFeature_PrintRtcUnixDual("est", PsAppRuntimeFeature_UsToUnixSeconds(utc_est_us));
     if ((ctx->rtc->uncert_infinite != 0U) || (uncert_us == 0xFFFFFFFFFFFFFFFFULL)) {
-        xil_printf("[RTC] uncertainty=INF last_cal_unix=%u path=%s\r\n",
+        PsLog_Printf("[RTC] uncertainty=INF last_cal_unix=%u path=%s\r\n",
                    (unsigned int)PsAppRuntimeFeature_UsToUnixSeconds(ctx->rtc->last_cal_utc_us),
                    ctx->rtc->path[0] != '\0' ? ctx->rtc->path : "(none)");
     } else {
-        xil_printf("[RTC] uncertainty=+-%us (%u us) last_cal_unix=%u path=%s\r\n",
+        PsLog_Printf("[RTC] uncertainty=+-%us (%u us) last_cal_unix=%u path=%s\r\n",
                    (unsigned int)((uncert_us + 500000ULL) / 1000000ULL),
                    (unsigned int)((uncert_us > 0xFFFFFFFFULL) ? 0xFFFFFFFFU : (u32)uncert_us),
                    (unsigned int)PsAppRuntimeFeature_UsToUnixSeconds(ctx->rtc->last_cal_utc_us),
@@ -2075,14 +2074,14 @@ static XStatus PsAppRuntimeFeature_RtcApplySync(PsAppRuntimeContext *ctx, u32 sy
         new_sigma = ((ctx->rtc->ppm_sigma_ppb * 3U) + sigma_target) / 4U;
         ctx->rtc->ppm_sigma_ppb = PsAppRuntimeFeature_ClampSigmaPpb(new_sigma);
 
-        xil_printf("[RTC] sync learn raw_ppb=%d old_ppb=%d new_ppb=%d sigma=%u\r\n",
+        PsLog_Printf("[RTC] sync learn raw_ppb=%d old_ppb=%d new_ppb=%d sigma=%u\r\n",
                    (int)raw_ppb,
                    (int)old_ppm,
                    (int)ctx->rtc->ppm_cal_ppb,
                    (unsigned int)ctx->rtc->ppm_sigma_ppb);
     } else if ((ctx->rtc->has_last_cal != 0U) &&
                (now_met_us > ctx->rtc->last_cal_met_us)) {
-        xil_printf("[RTC] sync learn skipped: delta=%us (<300s)\r\n",
+        PsLog_Printf("[RTC] sync learn skipped: delta=%us (<300s)\r\n",
                    (unsigned int)((now_met_us - ctx->rtc->last_cal_met_us) / 1000000ULL));
     }
 
@@ -2103,13 +2102,13 @@ static XStatus PsAppRuntimeFeature_RtcApplySync(PsAppRuntimeContext *ctx, u32 sy
     }
     PsGbaRegs_TriggerFeatureAction(ctx->regs, GBA_FEATURE_ACTION_RTC_NEW_TRIG);
     if (PsAppRuntimeFeature_PersistRtcGlobal(ctx) != XST_SUCCESS) {
-        xil_printf("[RTC] global persist failed after sync\r\n");
+        PsLog_Printf("[RTC] global persist failed after sync\r\n");
     }
 
     now_ms = PsAppRuntimeFeature_NowMs();
     ctx->feature->rtc_last_tick_ts = now_ms;
     ctx->feature->rtc_last_persist_ts = now_ms;
-    xil_printf("[RTC] sync applied unix=%u uncert=%us%s\r\n",
+    PsLog_Printf("[RTC] sync applied unix=%u uncert=%us%s\r\n",
                (unsigned int)sync_unix,
                (unsigned int)uncert_s,
                ((sync_unix < prev_current_unix) ? " (backstep)" : ""));
@@ -2141,20 +2140,20 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
 
             sync_unix = PsAppRuntimeFeature_ParseU32(unix_text, &ok);
             if (ok == 0U) {
-                xil_printf("[CMD] usage: rtc status | rtc sync <unix> [uncert_s] | rtc <unix>\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rtc status | rtc sync <unix> [uncert_s] | rtc <unix>\r\n");
                 return 1U;
             }
             uncert_s = PS_APP_FEATURE_RTC_DEFAULT_SYNC_UNCERT_S;
             if (uncert_text != NULL) {
                 uncert_s = PsAppRuntimeFeature_ParseU32(uncert_text, &ok);
                 if (ok == 0U) {
-                    xil_printf("[CMD] usage: rtc sync <unix> [uncert_s]\r\n");
+                    PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rtc sync <unix> [uncert_s]\r\n");
                     return 1U;
                 }
             }
             XStatus sync_status = PsAppRuntimeFeature_RtcApplySync(ctx, sync_unix, uncert_s);
             if (sync_status != XST_SUCCESS) {
-                xil_printf("[RTC] sync request failed status=%d\r\n", sync_status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[RTC] sync request failed status=%d\r\n", sync_status);
             }
             return 1U;
         }
@@ -2165,12 +2164,12 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
                                                                   sync_unix,
                                                                   PS_APP_FEATURE_RTC_DEFAULT_SYNC_UNCERT_S);
             if (sync_status != XST_SUCCESS) {
-                xil_printf("[RTC] sync request failed status=%d\r\n", sync_status);
+                PS_CMD_ERROR(PS_CMD_FAILED, "[RTC] sync request failed status=%d\r\n", sync_status);
             }
             return 1U;
         }
 
-        xil_printf("[CMD] usage: rtc status | rtc sync <unix> [uncert_s] | rtc <unix>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rtc status | rtc sync <unix> [uncert_s] | rtc <unix>\r\n");
         return 1U;
     }
 
@@ -2180,13 +2179,13 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
 
         arg1 = strtok(NULL, " \t");
         if (arg1 == NULL) {
-            xil_printf("[CMD] rewind is %s\r\n", (ctx->feature->rewind_enabled != 0U) ? "on" : "off");
+            PsLog_Printf("[CMD] rewind is %s\r\n", (ctx->feature->rewind_enabled != 0U) ? "on" : "off");
             return 1U;
         }
 
         value = PsAppRuntimeFeature_ParseU32(arg1, &ok);
         if ((!ok) && (strcmp(arg1, "on") != 0) && (strcmp(arg1, "off") != 0)) {
-            xil_printf("[CMD] usage: rewind on|off\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rewind on|off\r\n");
             return 1U;
         }
         if ((strcmp(arg1, "on") == 0) || ((ok != 0U) && (value != 0U))) {
@@ -2196,14 +2195,14 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
             ctx->feature->rewind_active = 0U;
         }
         (void)PsAppRuntimeFeature_EnsureFeatureCtrl(ctx);
-        xil_printf("[CMD] rewind=%u\r\n", (unsigned int)ctx->feature->rewind_enabled);
+        PsLog_Printf("[CMD] rewind=%u\r\n", (unsigned int)ctx->feature->rewind_enabled);
         return 1U;
     }
 
     if (strcmp(cmd, "savestate") == 0) {
         char *sub = strtok(NULL, " \t");
         if (sub == NULL) {
-            xil_printf("[CMD] savestate slot=%u\r\n", (unsigned int)ctx->feature->savestate_slot);
+            PsLog_Printf("[CMD] savestate slot=%u\r\n", (unsigned int)ctx->feature->savestate_slot);
             return 1U;
         }
         if (strcmp(sub, "slot") == 0) {
@@ -2215,10 +2214,12 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
                                                             NULL,
                                                             slot);
                 if (status != XST_SUCCESS) {
-                    xil_printf("[CMD] savestate slot update failed status=%d\r\n", status);
+                    PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] savestate slot update failed status=%d\r\n", status);
+                } else {
+                    PsLog_Printf("[CMD] savestate slot=%u\r\n", (unsigned int)slot);
                 }
             } else {
-                xil_printf("[CMD] usage: savestate slot <0..3>\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: savestate slot <0..3>\r\n");
             }
             return 1U;
         }
@@ -2226,20 +2227,22 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
             u8 load = (u8)((strcmp(sub, "load") == 0) ? 1U : 0U);
             u8 slot = ctx->feature->savestate_slot;
             XStatus status;
-            xil_printf("[CMD] savestate %s queued\r\n", load ? "load" : "save");
             status = PsAppRuntimeCommand_Submit(ctx,
                                                 load ? PS_APP_RUNTIME_COMMAND_LOAD_STATE :
                                                        PS_APP_RUNTIME_COMMAND_SAVE_STATE,
                                                 NULL,
                                                 slot);
             if (status != XST_SUCCESS) {
-                xil_printf("[CMD] savestate %s request failed status=%d\r\n",
+                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] savestate %s request failed status=%d\r\n",
                            load ? "load" : "save",
                            status);
+            } else {
+                PsLog_Printf("[CMD] savestate %s complete slot=%u\r\n",
+                             load ? "load" : "save", (unsigned int)slot);
             }
             return 1U;
         }
-        xil_printf("[CMD] usage: savestate slot <0..3>|save|load\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: savestate slot <0..3>|save|load\r\n");
         return 1U;
     }
 
@@ -2247,7 +2250,7 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
         char *sub = strtok(NULL, " \t");
 
         if (sub == NULL) {
-            xil_printf("[CMD] cheat %s count=%u\r\n",
+            PsLog_Printf("[CMD] cheat %s count=%u\r\n",
                        (ctx->feature->cheats_enabled != 0U) ? "on" : "off",
                        (unsigned int)s_ps_app_feature_cheat_count);
             return 1U;
@@ -2263,7 +2266,7 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
                  */
                 PsAppRuntimeFeature_ReplayCheats(ctx);
             }
-            xil_printf("[CMD] cheat=%u count=%u\r\n",
+            PsLog_Printf("[CMD] cheat=%u count=%u\r\n",
                        (unsigned int)ctx->feature->cheats_enabled,
                        (unsigned int)s_ps_app_feature_cheat_count);
             return 1U;
@@ -2274,21 +2277,21 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
             ctx->feature->cheat_entry_count = 0U;
             PsGbaRegs_TriggerFeatureAction(ctx->regs, GBA_FEATURE_ACTION_CHEAT_CLEAR_TRIG);
             (void)PsAppRuntimeFeature_SaveCheatsToFile(ctx);
-            xil_printf("[CMD] cheat cleared\r\n");
+            PsLog_Printf("[CMD] cheat cleared\r\n");
             return 1U;
         }
 
         if (strcmp(sub, "list") == 0) {
             u32 idx;
             for (idx = 0U; idx < s_ps_app_feature_cheat_count; ++idx) {
-                xil_printf("[CHEAT] %u: %08x %08x %08x %08x\r\n",
+                PsLog_Printf("[CHEAT] %u: %08x %08x %08x %08x\r\n",
                            (unsigned int)idx,
                            (unsigned int)s_ps_app_feature_cheat_entries[idx].flags,
                            (unsigned int)s_ps_app_feature_cheat_entries[idx].addr,
                            (unsigned int)s_ps_app_feature_cheat_entries[idx].compare,
                            (unsigned int)s_ps_app_feature_cheat_entries[idx].replace);
             }
-            xil_printf("[CHEAT] total=%u\r\n", (unsigned int)s_ps_app_feature_cheat_count);
+            PsLog_Printf("[CHEAT] total=%u\r\n", (unsigned int)s_ps_app_feature_cheat_count);
             return 1U;
         }
 
@@ -2313,12 +2316,12 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
                     }
                 }
                 if ((ok_addr == 0U) || (ok_value == 0U) || (ok_mask == 0U)) {
-                    xil_printf("[CMD] usage: cheat add always <addr> <value> [mask]\r\n");
+                    PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cheat add always <addr> <value> [mask]\r\n");
                     return 1U;
                 }
                 byte_en = PsAppRuntimeFeature_CheatMaskToByteEnable(mask);
                 if (byte_en == 0U) {
-                    xil_printf("[CMD] usage: cheat add always <addr> <value> [mask]\r\n");
+                    PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cheat add always <addr> <value> [mask]\r\n");
                     return 1U;
                 }
 
@@ -2337,7 +2340,7 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
                 }
                 ctx->feature->cheat_entry_count = s_ps_app_feature_cheat_count;
                 (void)PsAppRuntimeFeature_SaveCheatsToFile(ctx);
-                xil_printf("[CMD] cheat add always ok total=%u\r\n", (unsigned int)s_ps_app_feature_cheat_count);
+                PsLog_Printf("[CMD] cheat add always ok total=%u\r\n", (unsigned int)s_ps_app_feature_cheat_count);
                 return 1U;
             }
 
@@ -2379,7 +2382,7 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
                     (ok_then == 0U) || (ok_val == 0U) || (ok_mask == 0U) ||
                     (byte_en == 0U) ||
                     (s_ps_app_feature_cheat_count > (PS_APP_FEATURE_CHEAT_MAX_ENTRIES - 2U))) {
-                    xil_printf("[CMD] usage: cheat add if <op> <addr> <compare> then <value> [mask]\r\n");
+                    PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cheat add if <op> <addr> <compare> then <value> [mask]\r\n");
                     return 1U;
                 }
 
@@ -2408,16 +2411,16 @@ u8 PsAppRuntimeFeature_HandleConsole(PsAppRuntimeContext *ctx, const char *cmd) 
                 }
                 ctx->feature->cheat_entry_count = s_ps_app_feature_cheat_count;
                 (void)PsAppRuntimeFeature_SaveCheatsToFile(ctx);
-                xil_printf("[CMD] cheat add if ok total=%u\r\n", (unsigned int)s_ps_app_feature_cheat_count);
+                PsLog_Printf("[CMD] cheat add if ok total=%u\r\n", (unsigned int)s_ps_app_feature_cheat_count);
                 return 1U;
             }
 
-            xil_printf("[CMD] usage: cheat add always <addr> <value> [mask]\r\n");
-            xil_printf("[CMD]    or: cheat add if <op> <addr> <compare> then <value> [mask]\r\n");
+            PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cheat add always <addr> <value> [mask]\r\n");
+            PsLog_Printf("[CMD]    or: cheat add if <op> <addr> <compare> then <value> [mask]\r\n");
             return 1U;
         }
 
-        xil_printf("[CMD] usage: cheat on|off|clear|list|add ...\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: cheat on|off|clear|list|add ...\r\n");
         return 1U;
     }
 

@@ -7,7 +7,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "xil_cache.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #include "Gba/Inc/ps_gba_regs.h"
 #include "Vdma/Inc/ps_hdmi_vdma.h"
@@ -242,7 +242,7 @@ static void PsAppDiag_PrintCpuIrqDecode(PsAppDiagContext *ctx, const char *tag,
     u32 vram_blk_cnt = (dbg_mem >> 24) & 0xFU;
     u32 vram_nz_seen = (dbg_mem >> 31) & 0x1U;
 
-    xil_printf("[HANG] %s i=%u cfg ctrl=0x%08x reset=%u rom=%u romsafe=%u ps_irq_en=0x%x ps_irq_sts=0x%x key_shadow=0x%03x physical=0x%03x\r\n",
+    PsLog_Printf("[HANG] %s i=%u cfg ctrl=0x%08x reset=%u rom=%u romsafe=%u ps_irq_en=0x%x ps_irq_sts=0x%x key_shadow=0x%03x physical=0x%03x\r\n",
                tag,
                (unsigned int)idx,
                (unsigned int)ctrl,
@@ -253,7 +253,7 @@ static void PsAppDiag_PrintCpuIrqDecode(PsAppDiagContext *ctx, const char *tag,
                (unsigned int)(ps_irq_sts & 0x3U),
                (unsigned int)(key_shadow & 0x3FFU),
                (unsigned int)(status0 & 0x3FFU));
-    xil_printf("[HANG] %s i=%u pc=0x%08x region=%s hint=%s mix=0x%08x halt=%u thumb=%u mode=%s irq_dis=%u fiq_dis=%u\r\n",
+    PsLog_Printf("[HANG] %s i=%u pc=0x%08x region=%s hint=%s mix=0x%08x halt=%u thumb=%u mode=%s irq_dis=%u fiq_dis=%u\r\n",
                tag,
                (unsigned int)idx,
                (unsigned int)dbg_pc,
@@ -265,7 +265,7 @@ static void PsAppDiag_PrintCpuIrqDecode(PsAppDiagContext *ctx, const char *tag,
                PsAppDiag_CpuModeName(mode),
                (unsigned int)irq_disable,
                (unsigned int)fiq_disable);
-    xil_printf("[HANG] %s i=%u irq IF=0x%04x IE=0x%04x IF_IE=0x%04x IME=%u cpu_can_irq=%u dispstat=0x%02x vblank=%u hblank=%u vcnt=%u vblank_ie=%u hblank_ie=%u vcnt_ie=%u vcount=%u\r\n",
+    PsLog_Printf("[HANG] %s i=%u irq IF=0x%04x IE=0x%04x IF_IE=0x%04x IME=%u cpu_can_irq=%u dispstat=0x%02x vblank=%u hblank=%u vcnt=%u vblank_ie=%u hblank_ie=%u vcnt_ie=%u vcount=%u\r\n",
                tag,
                (unsigned int)idx,
                (unsigned int)iflags,
@@ -281,7 +281,7 @@ static void PsAppDiag_PrintCpuIrqDecode(PsAppDiagContext *ctx, const char *tag,
                (unsigned int)((disp >> 4) & 0x1U),
                (unsigned int)((disp >> 5) & 0x1U),
                (unsigned int)vcount);
-    xil_printf("[HANG] %s i=%u bus mem=0x%08x state=0x%02x(%s) dma=0x%08x keys=0x%03x frame=%u miss=%u vsync=%u fbseq=%u fbbuf=%u park=%u vdma_sr=0x%08x vreq=%u vwe=%u vblk=%u vnz=%u\r\n",
+    PsLog_Printf("[HANG] %s i=%u bus mem=0x%08x state=0x%02x(%s) dma=0x%08x keys=0x%03x frame=%u miss=%u vsync=%u fbseq=%u fbbuf=%u park=%u vdma_sr=0x%08x vreq=%u vwe=%u vblk=%u vnz=%u\r\n",
                tag,
                (unsigned int)idx,
                (unsigned int)dbg_mem,
@@ -332,7 +332,7 @@ static void PsAppDiag_ReadDdrChain(PsAppDiagContext *ctx,
 }
 
 static void PsAppDiag_PrintCtrlDecode(u32 ctrl) {
-    xil_printf("[PROBE] ctrl core=%u lock=%u turbo=%u sram=%u remap=%u flash1m=%u gpio=%u tilt=%u rom_loading=%u romsafe=%u unsafe=%u\r\n",
+    PsLog_Printf("[PROBE] ctrl core=%u lock=%u turbo=%u sram=%u remap=%u flash1m=%u gpio=%u tilt=%u rom_loading=%u romsafe=%u unsafe=%u\r\n",
                (unsigned int)((ctrl >> 0) & 0x1U),
                (unsigned int)((ctrl >> 1) & 0x1U),
                (unsigned int)((ctrl >> 2) & 0x1U),
@@ -355,7 +355,7 @@ static void PsAppDiag_PrintFramebufferProbe(PsAppDiagContext *ctx) {
     }
 
     parked = PsAppVideo_DefaultFrameIndex(ctx->video);
-    xil_printf("[PROBE] fb parked=%u frame_bytes=%u stride=%u\r\n",
+    PsLog_Printf("[PROBE] fb parked=%u frame_bytes=%u stride=%u\r\n",
                (unsigned int)parked,
                (unsigned int)ctx->vdma->frame_size_bytes,
                (unsigned int)ctx->vdma->line_stride_bytes);
@@ -373,7 +373,7 @@ static void PsAppDiag_PrintFramebufferProbe(PsAppDiagContext *ctx) {
         word0 = Xil_In32(base_addr + 0x000U);
         word_mid = Xil_In32(base_addr + ((ctx->vdma->frame_size_bytes / 2U) & ~0x3U));
 
-        xil_printf("[PROBE] fb%u addr=0x%08x hash=0x%08x w0=0x%08x wmid=0x%08x\r\n",
+        PsLog_Printf("[PROBE] fb%u addr=0x%08x hash=0x%08x w0=0x%08x wmid=0x%08x\r\n",
                    (unsigned int)idx,
                    (unsigned int)base_addr,
                    (unsigned int)hash,
@@ -415,7 +415,7 @@ void PsAppDiag_PrintVdmaSnapshot(PsAppDiagContext *ctx, const char *tag) {
     err_bits = vdma.error_mask;
     label = (tag != NULL) ? tag : "snapshot";
 
-    xil_printf("[VDMA] %s cr=0x%08x sr=0x%08x err=0x%03x v=%u h=%u strd=0x%08x park=0x%08x\r\n",
+    PsLog_Printf("[VDMA] %s cr=0x%08x sr=0x%08x err=0x%03x v=%u h=%u strd=0x%08x park=0x%08x\r\n",
                label,
                (unsigned int)cr,
                (unsigned int)sr,
@@ -424,7 +424,7 @@ void PsAppDiag_PrintVdmaSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)hsize,
                (unsigned int)strd_frmdly,
                (unsigned int)parkptr);
-    xil_printf("[VDMA] fb0=0x%08x fb1=0x%08x fb2=0x%08x\r\n",
+    PsLog_Printf("[VDMA] fb0=0x%08x fb1=0x%08x fb2=0x%08x\r\n",
                (unsigned int)fb0,
                (unsigned int)fb1,
                (unsigned int)fb2);
@@ -459,7 +459,7 @@ void PsAppDiag_PrintConfigReadback(PsAppDiagContext *ctx, const char *tag) {
     irq_en = PsGbaRegs_Read(ctx->regs, GBA_REG_IRQ_EN);
     display_frame = PsGbaRegs_Read(ctx->regs, GBA_REG_DISPLAY_FRAME);
 
-    xil_printf("[CFG] %s ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x rtc_saved=0x%08x reset=%u rombusy=%u irq_en=0x%x disp=%u\r\n",
+    PsLog_Printf("[CFG] %s ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x rtc_saved=0x%08x reset=%u rombusy=%u irq_en=0x%x disp=%u\r\n",
                label,
                (unsigned int)ctrl,
                (unsigned int)(keys & 0x3FFU),
@@ -528,7 +528,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
     done_last_addr = PsGbaRegs_Read(ctx->regs, GBA_REG_DBG_DONE_LAST_ADDR);
     done_last_meta = PsGbaRegs_Read(ctx->regs, GBA_REG_DBG_DONE_LAST_META);
 
-    xil_printf("[CHAIN] %s flags ch1=%u ddr=%u ar=%u r=%u dout=%u done=%u err=%u rerr=%u\r\n",
+    PsLog_Printf("[CHAIN] %s flags ch1=%u ddr=%u ar=%u r=%u dout=%u done=%u err=%u rerr=%u\r\n",
                label,
                (unsigned int)((flags >> 0) & 0x1U),
                (unsigned int)((flags >> 1) & 0x1U),
@@ -538,7 +538,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((flags >> 5) & 0x1U),
                (unsigned int)((flags >> 6) & 0x1U),
                (unsigned int)((flags >> 7) & 0x1U));
-    xil_printf("[CHAIN] %s INTERNAL gbaon=%u rst=%u ncv=%u step=%u slp_ss=%u slp_ch=%u slp_rw=%u loading=%u settle=%u pix=%u cpudone=%u dma=%u GBAon_raw=%u lock=%u\r\n",
+    PsLog_Printf("[CHAIN] %s INTERNAL gbaon=%u rst=%u ncv=%u step=%u slp_ss=%u slp_ch=%u slp_rw=%u loading=%u settle=%u pix=%u cpudone=%u dma=%u GBAon_raw=%u lock=%u\r\n",
                label,
                (unsigned int)((flags >> 8) & 0x1U),
                (unsigned int)((flags >> 9) & 0x1U),
@@ -554,7 +554,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((flags >> 19) & 0x1U),
                (unsigned int)((flags >> 20) & 0x1U),
                (unsigned int)((flags >> 21) & 0x1U));
-    xil_printf("[CHAIN] %s counts ch1_req=%u ddr_rd=%u axi_ar=%u axi_r=%u ddr_dout=%u ch1_done=%u sys_err=%u ddr_we=%u pix_we=%u\r\n",
+    PsLog_Printf("[CHAIN] %s counts ch1_req=%u ddr_rd=%u axi_ar=%u axi_r=%u ddr_dout=%u ch1_done=%u sys_err=%u ddr_we=%u pix_we=%u\r\n",
                label,
                (unsigned int)(counts0 & 0xFFU),
                (unsigned int)((counts0 >> 8) & 0xFFU),
@@ -565,7 +565,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((counts1 >> 16) & 0xFFU),
                (unsigned int)((counts1 >> 24) & 0xFU),
                (unsigned int)((counts1 >> 28) & 0xFU));
-    xil_printf("[CHAIN] %s ch1 %s first=0x%08x lane=%u busy=%u disp=%u meta=0x%08x last=0x%08x lane=%u busy=%u disp=%u meta=0x%08x\r\n",
+    PsLog_Printf("[CHAIN] %s ch1 %s first=0x%08x lane=%u busy=%u disp=%u meta=0x%08x last=0x%08x lane=%u busy=%u disp=%u meta=0x%08x\r\n",
                label,
                ((flags & 0x1U) != 0U) ? "ok" : "missing",
                (unsigned int)ch1_first_addr,
@@ -578,7 +578,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((ch1_last_meta >> 10) & 0x1U),
                (unsigned int)((ch1_last_meta >> 11) & 0x3U),
                (unsigned int)ch1_last_meta);
-    xil_printf("[CHAIN] %s ddr %s first=0x%08x burst=%u rd=%u we=%u busy=%u meta=0x%08x last=0x%08x burst=%u rd=%u we=%u busy=%u meta=0x%08x\r\n",
+    PsLog_Printf("[CHAIN] %s ddr %s first=0x%08x burst=%u rd=%u we=%u busy=%u meta=0x%08x last=0x%08x burst=%u rd=%u we=%u busy=%u meta=0x%08x\r\n",
                label,
                ((flags & 0x2U) != 0U) ? "ok" : "missing",
                (unsigned int)ddr_first_addr,
@@ -593,7 +593,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((ddr_last_meta >> 17) & 0x1U),
                (unsigned int)((ddr_last_meta >> 18) & 0x1U),
                (unsigned int)ddr_last_meta);
-    xil_printf("[CHAIN] %s axi_ar %s first=0x%08x len=%u size=%u burst=%u meta=0x%08x last=0x%08x len=%u size=%u burst=%u meta=0x%08x\r\n",
+    PsLog_Printf("[CHAIN] %s axi_ar %s first=0x%08x len=%u size=%u burst=%u meta=0x%08x last=0x%08x len=%u size=%u burst=%u meta=0x%08x\r\n",
                label,
                ((flags & 0x4U) != 0U) ? "ok" : "missing",
                (unsigned int)ar_first_addr,
@@ -606,7 +606,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((ar_last_meta >> 16) & 0x7U),
                (unsigned int)((ar_last_meta >> 19) & 0x3U),
                (unsigned int)ar_last_meta);
-    xil_printf("[CHAIN] %s axi_r %s first=0x%08x resp=%u last=%u meta=0x%08x last=0x%08x resp=%u last=%u meta=0x%08x\r\n",
+    PsLog_Printf("[CHAIN] %s axi_r %s first=0x%08x resp=%u last=%u meta=0x%08x last=0x%08x resp=%u last=%u meta=0x%08x\r\n",
                label,
                ((flags & 0x8U) != 0U) ? "ok" : "missing",
                (unsigned int)r_first_addr,
@@ -617,7 +617,7 @@ void PsAppDiag_PrintChainSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((r_last_meta >> 8) & 0x3U),
                (unsigned int)((r_last_meta >> 10) & 0x1U),
                (unsigned int)r_last_meta);
-    xil_printf("[CHAIN] %s done %s first=0x%08x lane=%u disp=%u rresp=%u rlast=%u meta=0x%08x last=0x%08x lane=%u disp=%u rresp=%u rlast=%u meta=0x%08x\r\n",
+    PsLog_Printf("[CHAIN] %s done %s first=0x%08x lane=%u disp=%u rresp=%u rlast=%u meta=0x%08x last=0x%08x lane=%u disp=%u rresp=%u rlast=%u meta=0x%08x\r\n",
                label,
                ((flags & 0x20U) != 0U) ? "ok" : "missing",
                (unsigned int)done_first_addr,
@@ -645,7 +645,7 @@ void PsAppDiag_PrintRomHeader(PsAppDiagContext *ctx) {
     u8 checksum_calc;
 
     if ((ctx == NULL) || (ctx->rom->loaded == 0U)) {
-        xil_printf("[ROMHDR] no rom loaded\r\n");
+        PsLog_Printf("[ROMHDR] no rom loaded\r\n");
         return;
     }
 
@@ -669,12 +669,12 @@ void PsAppDiag_PrintRomHeader(PsAppDiagContext *ctx) {
 
     checksum_calc = PsAppDiag_ComputeGbaHeaderChecksum(rom);
 
-    xil_printf("[ROMHDR] entry=0x%08x title='%s' code='%s' maker='%s'\r\n",
+    PsLog_Printf("[ROMHDR] entry=0x%08x title='%s' code='%s' maker='%s'\r\n",
                (unsigned int)entry_word,
                title,
                game_code,
                maker_code);
-    xil_printf("[ROMHDR] fixed=0x%02x unit=0x%02x dev=0x%02x ver=0x%02x chk=0x%02x calc=0x%02x logo_hash=0x%08x\r\n",
+    PsLog_Printf("[ROMHDR] fixed=0x%02x unit=0x%02x dev=0x%02x ver=0x%02x chk=0x%02x calc=0x%02x logo_hash=0x%08x\r\n",
                (unsigned int)rom[0xB2U],
                (unsigned int)rom[0xB3U],
                (unsigned int)rom[0xB4U],
@@ -682,7 +682,7 @@ void PsAppDiag_PrintRomHeader(PsAppDiagContext *ctx) {
                (unsigned int)rom[0xBDU],
                (unsigned int)checksum_calc,
                (unsigned int)logo_hash);
-    xil_printf("[ROMHDR] w00=0x%08x w04=0x%08x wa0=0x%08x wa4=0x%08x\r\n",
+    PsLog_Printf("[ROMHDR] w00=0x%08x w04=0x%08x wa0=0x%08x wa4=0x%08x\r\n",
                (unsigned int)Xil_In32(PS_APP_GBA_ROM_REGION_BASE_ADDR + 0x000U),
                (unsigned int)Xil_In32(PS_APP_GBA_ROM_REGION_BASE_ADDR + 0x004U),
                (unsigned int)Xil_In32(PS_APP_GBA_ROM_REGION_BASE_ADDR + 0x0A0U),
@@ -708,7 +708,7 @@ void PsAppDiag_PrintRomProbe(PsAppDiagContext *ctx) {
     const char *save_guess;
 
     if ((ctx == NULL) || (ctx->rom == NULL) || (ctx->rom->loaded == 0U)) {
-        xil_printf("[ROMPROBE] no rom loaded\r\n");
+        PsLog_Printf("[ROMPROBE] no rom loaded\r\n");
         return;
     }
 
@@ -740,9 +740,9 @@ void PsAppDiag_PrintRomProbe(PsAppDiagContext *ctx) {
     pad_off = PsAppDiag_ClampWordOffset(size_bytes, size_aligned);
 
     PsAppDiag_PrintRomHeader(ctx);
-    xil_printf("[ROMPROBE] path=%s\r\n",
+    PsLog_Printf("[ROMPROBE] path=%s\r\n",
                ctx->rom->path[0] != '\0' ? ctx->rom->path : "(none)");
-    xil_printf("[ROMPROBE] title='%s' code='%s' maker='%s' bytes=%u aligned=%u pad=%u maxpak_dw=0x%08x maxpak_bytes=0x%08x remap_ctrl=%u\r\n",
+    PsLog_Printf("[ROMPROBE] title='%s' code='%s' maker='%s' bytes=%u aligned=%u pad=%u maxpak_dw=0x%08x maxpak_bytes=0x%08x remap_ctrl=%u\r\n",
                title,
                game_code,
                maker_code,
@@ -752,44 +752,44 @@ void PsAppDiag_PrintRomProbe(PsAppDiagContext *ctx) {
                (unsigned int)maxpak_dword,
                (unsigned int)maxpak_bytes,
                (unsigned int)((ctrl >> 5) & 0x1U));
-    xil_printf("[ROMPROBE] sig_hits flash1m=%u flash=%u sram=%u eeprom=%u save_guess=%s\r\n",
+    PsLog_Printf("[ROMPROBE] sig_hits flash1m=%u flash=%u sram=%u eeprom=%u save_guess=%s\r\n",
                (unsigned int)ctx->rom->sig_flash1m,
                (unsigned int)ctx->rom->sig_flash,
                (unsigned int)ctx->rom->sig_sram,
                (unsigned int)ctx->rom->sig_eeprom,
                save_guess);
-    xil_printf("[ROMPROBE] bios mode=%s ext=%u load_ok=%u bytes=%u\r\n",
+    PsLog_Printf("[ROMPROBE] bios mode=%s ext=%u load_ok=%u bytes=%u\r\n",
                PsAppDiag_BiosModeName(ctx->rom->bios_mode),
                (unsigned int)ctx->rom->bios_external_present,
                (unsigned int)ctx->rom->bios_load_ok,
                (unsigned int)ctx->rom->bios_bytes_loaded);
     if (ctx->rom->flash1m_offset != 0xFFFFFFFFU) {
-        xil_printf("[ROMPROBE] sig FLASH1M_V @0x%08x\r\n", (unsigned int)ctx->rom->flash1m_offset);
+        PsLog_Printf("[ROMPROBE] sig FLASH1M_V @0x%08x\r\n", (unsigned int)ctx->rom->flash1m_offset);
     }
     if (ctx->rom->flash_offset != 0xFFFFFFFFU) {
-        xil_printf("[ROMPROBE] sig FLASH_V   @0x%08x\r\n", (unsigned int)ctx->rom->flash_offset);
+        PsLog_Printf("[ROMPROBE] sig FLASH_V   @0x%08x\r\n", (unsigned int)ctx->rom->flash_offset);
     }
     if (ctx->rom->sram_offset != 0xFFFFFFFFU) {
-        xil_printf("[ROMPROBE] sig SRAM_V    @0x%08x\r\n", (unsigned int)ctx->rom->sram_offset);
+        PsLog_Printf("[ROMPROBE] sig SRAM_V    @0x%08x\r\n", (unsigned int)ctx->rom->sram_offset);
     }
     if (ctx->rom->eeprom_offset != 0xFFFFFFFFU) {
-        xil_printf("[ROMPROBE] sig EEPROM_V  @0x%08x\r\n", (unsigned int)ctx->rom->eeprom_offset);
+        PsLog_Printf("[ROMPROBE] sig EEPROM_V  @0x%08x\r\n", (unsigned int)ctx->rom->eeprom_offset);
     }
-    xil_printf("[ROMPROBE] quirk_guess remap=%u sram=%u gpio=%u tilt=%u solar=%u flash1m=%u\r\n",
+    PsLog_Printf("[ROMPROBE] quirk_guess remap=%u sram=%u gpio=%u tilt=%u solar=%u flash1m=%u\r\n",
                (unsigned int)ctx->rom->quirk_remap,
                (unsigned int)ctx->rom->quirk_sram_disable,
                (unsigned int)ctx->rom->quirk_gpio,
                (unsigned int)ctx->rom->quirk_tilt,
                (unsigned int)ctx->rom->quirk_solar,
                (unsigned int)ctx->rom->sig_flash1m);
-    xil_printf("[ROMPROBE] sample q1@0x%08x=0x%08x q2@0x%08x=0x%08x q3@0x%08x=0x%08x\r\n",
+    PsLog_Printf("[ROMPROBE] sample q1@0x%08x=0x%08x q2@0x%08x=0x%08x q3@0x%08x=0x%08x\r\n",
                (unsigned int)q1_off,
                (unsigned int)Xil_In32(PS_APP_GBA_ROM_REGION_BASE_ADDR + q1_off),
                (unsigned int)q2_off,
                (unsigned int)Xil_In32(PS_APP_GBA_ROM_REGION_BASE_ADDR + q2_off),
                (unsigned int)q3_off,
                (unsigned int)Xil_In32(PS_APP_GBA_ROM_REGION_BASE_ADDR + q3_off));
-    xil_printf("[ROMPROBE] tail t16@0x%08x=0x%08x t4@0x%08x=0x%08x pad@0x%08x=0x%08x\r\n",
+    PsLog_Printf("[ROMPROBE] tail t16@0x%08x=0x%08x t4@0x%08x=0x%08x pad@0x%08x=0x%08x\r\n",
                (unsigned int)tail16_off,
                (unsigned int)Xil_In32(PS_APP_GBA_ROM_REGION_BASE_ADDR + tail16_off),
                (unsigned int)tail4_off,
@@ -851,7 +851,7 @@ void PsAppDiag_PrintProbe(PsAppDiagContext *ctx) {
     gpu_vcount = (dbg_irq >> 17) & 0xFFU;
     gpu_disp_low = (dbg_irq >> 25) & 0x7FU;
 
-    xil_printf("[PROBE] shadow ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x rtc_saved=0x%08x irq_en=0x%x rom_loaded=%u rom_busy=%u path=%s\r\n",
+    PsLog_Printf("[PROBE] shadow ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x rtc_saved=0x%08x irq_en=0x%x rom_loaded=%u rom_busy=%u path=%s\r\n",
                (unsigned int)ctx->config->ctrl,
                (unsigned int)(ctx->config->keys & 0x3FFU),
                (unsigned int)ctx->config->max_pak_addr,
@@ -862,7 +862,7 @@ void PsAppDiag_PrintProbe(PsAppDiagContext *ctx) {
                (unsigned int)ctx->rom->loaded,
                (unsigned int)ctx->rom->is_loading,
                ctx->rom->path[0] != '\0' ? ctx->rom->path : "(none)");
-    xil_printf("[PROBE] raw ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x rtc_saved=0x%08x reset=%u rom=0x%08x irq_en=0x%x irq_sts=0x%x\r\n",
+    PsLog_Printf("[PROBE] raw ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x rtc_saved=0x%08x reset=%u rom=0x%08x irq_en=0x%x irq_sts=0x%x\r\n",
                (unsigned int)ctrl,
                (unsigned int)(keys & 0x3FFU),
                (unsigned int)max_pak,
@@ -873,14 +873,14 @@ void PsAppDiag_PrintProbe(PsAppDiagContext *ctx) {
                (unsigned int)rom_status,
                (unsigned int)(irq_en & 0x3U),
                (unsigned int)(irq_sts & 0x3U));
-    xil_printf("[PROBE] stat status0=0x%08x status1=0x%08x frame=%u miss=%u vsync=%u err=0x%08x\r\n",
+    PsLog_Printf("[PROBE] stat status0=0x%08x status1=0x%08x frame=%u miss=%u vsync=%u err=0x%08x\r\n",
                (unsigned int)status0,
                (unsigned int)status1,
                (unsigned int)(status1 & 0x3U),
                (unsigned int)PsGbaRegs_Missing(ctx->regs),
                (unsigned int)((status1 >> 16) & 0xFFFFU),
                (unsigned int)err_latch);
-    xil_printf("[PROBE] dbg pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x sdram_timeout=%u eeprom_cmd=%u sram=%u\r\n",
+    PsLog_Printf("[PROBE] dbg pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x sdram_timeout=%u eeprom_cmd=%u sram=%u\r\n",
                (unsigned int)dbg_pc,
                (unsigned int)dbg_mix,
                (unsigned int)dbg_irq,
@@ -889,7 +889,7 @@ void PsAppDiag_PrintProbe(PsAppDiagContext *ctx) {
                (unsigned int)mem_sdram_timeout,
                (unsigned int)mem_eeprom_cmd,
                (unsigned int)mem_sram_enable);
-    xil_printf("[PROBE] gpu vcount=%u disp_lo=0x%02x\r\n",
+    PsLog_Printf("[PROBE] gpu vcount=%u disp_lo=0x%02x\r\n",
                (unsigned int)gpu_vcount,
                (unsigned int)gpu_disp_low);
 
@@ -916,7 +916,7 @@ void PsAppDiag_PrintTrace(PsAppDiagContext *ctx, u32 samples, u32 interval_ms) {
         interval_ms = PS_APP_TRACE_DEFAULT_INTERVAL_MS;
     }
 
-    xil_printf("[TRACE] begin samples=%u interval_ms=%u\r\n",
+    PsLog_Printf("[TRACE] begin samples=%u interval_ms=%u\r\n",
                (unsigned int)samples,
                (unsigned int)interval_ms);
 
@@ -950,7 +950,7 @@ void PsAppDiag_PrintTrace(PsAppDiagContext *ctx, u32 samples, u32 interval_ms) {
         dbg_mem = PsGbaRegs_Read(ctx->regs, GBA_REG_DEBUG_MEM);
         dbg_dma = PsGbaRegs_Read(ctx->regs, GBA_REG_DEBUG_DMA);
 
-        xil_printf("[TRACE] i=%u frame=%u miss=%u vsync=%u reset=%u rombusy=%u irq=0x%x err=0x%08x park=%u vdma_sr=0x%08x vdma_irq=%u vdma_err=%u dma_err=0x%03x pc=0x%08x mem=0x%08x dma=0x%08x\r\n",
+        PsLog_Printf("[TRACE] i=%u frame=%u miss=%u vsync=%u reset=%u rombusy=%u irq=0x%x err=0x%08x park=%u vdma_sr=0x%08x vdma_irq=%u vdma_err=%u dma_err=0x%03x pc=0x%08x mem=0x%08x dma=0x%08x\r\n",
                    (unsigned int)idx,
                    (unsigned int)(status1 & 0x3U),
                    (unsigned int)PsGbaRegs_Missing(ctx->regs),
@@ -973,7 +973,7 @@ void PsAppDiag_PrintTrace(PsAppDiagContext *ctx, u32 samples, u32 interval_ms) {
         }
     }
 
-    xil_printf("[TRACE] end\r\n");
+    PsLog_Printf("[TRACE] end\r\n");
 }
 
 void PsAppDiag_PrintHangSnapshot(PsAppDiagContext *ctx, u32 samples, u32 interval_ms) {
@@ -1013,7 +1013,7 @@ void PsAppDiag_PrintHangSnapshot(PsAppDiagContext *ctx, u32 samples, u32 interva
         interval_ms = 20U;
     }
 
-    xil_printf("[HANG] begin samples=%u interval_ms=%u\r\n",
+    PsLog_Printf("[HANG] begin samples=%u interval_ms=%u\r\n",
                (unsigned int)samples,
                (unsigned int)interval_ms);
 
@@ -1130,7 +1130,7 @@ void PsAppDiag_PrintHangSnapshot(PsAppDiagContext *ctx, u32 samples, u32 interva
         }
     }
 
-    xil_printf("[HANG] summary pc_first=0x%08x pc_last=0x%08x pc_change=%u bios=%u rom=%u invalid=%u halt=%u wait_sdram=%u fbseq_first=%u fbseq_last=%u fbseq_change=%u\r\n",
+    PsLog_Printf("[HANG] summary pc_first=0x%08x pc_last=0x%08x pc_change=%u bios=%u rom=%u invalid=%u halt=%u wait_sdram=%u fbseq_first=%u fbseq_last=%u fbseq_change=%u\r\n",
                (unsigned int)first_pc,
                (unsigned int)last_pc,
                (unsigned int)pc_change_cnt,
@@ -1142,7 +1142,7 @@ void PsAppDiag_PrintHangSnapshot(PsAppDiagContext *ctx, u32 samples, u32 interva
                (unsigned int)first_fbseq,
                (unsigned int)last_fbseq,
                (unsigned int)fbseq_change_cnt);
-    xil_printf("[HANG] irq_summary no_enabled_irq=%u masked_irq=%u can_irq=%u vblank_flag=%u vblank_ie=%u\r\n",
+    PsLog_Printf("[HANG] irq_summary no_enabled_irq=%u masked_irq=%u can_irq=%u vblank_flag=%u vblank_ie=%u\r\n",
                (unsigned int)no_enabled_irq_cnt,
                (unsigned int)masked_irq_cnt,
                (unsigned int)can_irq_cnt,
@@ -1150,20 +1150,20 @@ void PsAppDiag_PrintHangSnapshot(PsAppDiagContext *ctx, u32 samples, u32 interva
                (unsigned int)vblank_ie_cnt);
 
     if ((bios_cnt == samples) && (pc_change_cnt == 0U)) {
-        xil_printf("[HANG] verdict=CPU_STABLE_IN_BIOS hint=%s\r\n",
+        PsLog_Printf("[HANG] verdict=CPU_STABLE_IN_BIOS hint=%s\r\n",
                    PsAppDiag_BiosPcHint(last_pc));
     } else if (halt_cnt == samples) {
-        xil_printf("[HANG] verdict=CPU_HALTED irq_path=%s\r\n",
+        PsLog_Printf("[HANG] verdict=CPU_HALTED irq_path=%s\r\n",
                    (can_irq_cnt != 0U) ? "wakeable" :
                    ((masked_irq_cnt != 0U) ? "masked" : "no_enabled_irq"));
     } else if (invalid_pc_cnt != 0U) {
-        xil_printf("[HANG] verdict=PC_RUNAWAY_OR_TORN_CDC invalid_samples=%u\r\n",
+        PsLog_Printf("[HANG] verdict=PC_RUNAWAY_OR_TORN_CDC invalid_samples=%u\r\n",
                    (unsigned int)invalid_pc_cnt);
     } else if (fbseq_change_cnt == 0U) {
-        xil_printf("[HANG] verdict=FRAME_CAPTURE_NOT_ADVANCING cpu_region=%s\r\n",
+        PsLog_Printf("[HANG] verdict=FRAME_CAPTURE_NOT_ADVANCING cpu_region=%s\r\n",
                    PsAppDiag_PcRegionName(last_pc));
     } else {
-        xil_printf("[HANG] verdict=CPU_AND_CAPTURE_ADVANCING cpu_region=%s\r\n",
+        PsLog_Printf("[HANG] verdict=CPU_AND_CAPTURE_ADVANCING cpu_region=%s\r\n",
                    PsAppDiag_PcRegionName(last_pc));
     }
 
@@ -1184,7 +1184,7 @@ void PsAppDiag_PrintHangSnapshot(PsAppDiagContext *ctx, u32 samples, u32 interva
     if (rom_pc_count > 0U) {
         PsAppDiag_DisasmHangPcs(rom_pcs, rom_pc_count);
     }
-    xil_printf("[HANG] end\r\n");
+    PsLog_Printf("[HANG] end\r\n");
 }
 
 void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval_ms) {
@@ -1208,7 +1208,7 @@ void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval
         interval_ms = PS_APP_LAUNCH_DIAG_INTERVAL_MS;
     }
 
-    xil_printf("[LAUNCHDIAG] begin samples=%u interval_ms=%u\r\n",
+    PsLog_Printf("[LAUNCHDIAG] begin samples=%u interval_ms=%u\r\n",
                (unsigned int)samples,
                (unsigned int)interval_ms);
 
@@ -1253,7 +1253,7 @@ void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval
         gpu_vcount = (dbg_irq >> 17) & 0xFFU;
         gpu_disp_low = (dbg_irq >> 25) & 0x7FU;
 
-        xil_printf("[LAUNCHDIAG] i=%u ctrl=0x%08x reset=%u rom=0x%08x status0=0x%08x status1=0x%08x frame=%u miss=%u vsync=%u irq_sts=0x%x err=0x%08x\r\n",
+        PsLog_Printf("[LAUNCHDIAG] i=%u ctrl=0x%08x reset=%u rom=0x%08x status0=0x%08x status1=0x%08x frame=%u miss=%u vsync=%u irq_sts=0x%x err=0x%08x\r\n",
                    (unsigned int)idx,
                    (unsigned int)ctrl,
                    (unsigned int)sw_reset,
@@ -1265,7 +1265,7 @@ void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval
                    (unsigned int)((status1 >> 16) & 0xFFFFU),
                    (unsigned int)(irq_sts & 0x3U),
                    (unsigned int)err_latch);
-        xil_printf("[LAUNCHDIAG] i=%u pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x vcount=%u disp_lo=0x%02x fbcap=0x%08x seq=%u\r\n",
+        PsLog_Printf("[LAUNCHDIAG] i=%u pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x vcount=%u disp_lo=0x%02x fbcap=0x%08x seq=%u\r\n",
                    (unsigned int)idx,
                    (unsigned int)dbg_pc,
                    (unsigned int)dbg_mix,
@@ -1276,7 +1276,7 @@ void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval
                    (unsigned int)gpu_disp_low,
                    (unsigned int)fbcap_status,
                    (unsigned int)fbcap_seq);
-        xil_printf("[LAUNCHDIAG] i=%u memdec state=0x%02x eepromMode=%u dma_eepromcount=%u\r\n",
+        PsLog_Printf("[LAUNCHDIAG] i=%u memdec state=0x%02x eepromMode=%u dma_eepromcount=%u\r\n",
                    (unsigned int)idx,
                    (unsigned int)mem_state,
                    (unsigned int)mem_eeprom_mode,
@@ -1305,7 +1305,7 @@ void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval
         }
     }
 
-    xil_printf("[LAUNCHDIAG] summary pc_nonzero=%u pc_change=%u dbg_nonzero=%u fbseq_change=%u chain=0x%08x\r\n",
+    PsLog_Printf("[LAUNCHDIAG] summary pc_nonzero=%u pc_change=%u dbg_nonzero=%u fbseq_change=%u chain=0x%08x\r\n",
                (unsigned int)pc_nonzero_cnt,
                (unsigned int)pc_change_cnt,
                (unsigned int)dbg_nonzero_cnt,
@@ -1314,7 +1314,7 @@ void PsAppDiag_PrintLaunchTrace(PsAppDiagContext *ctx, u32 samples, u32 interval
 
     PsAppDiag_PrintChainSnapshot(ctx, "launch");
     PsAppDiag_PrintVdmaSnapshot(ctx, "launch");
-    xil_printf("[LAUNCHDIAG] end\r\n");
+    PsLog_Printf("[LAUNCHDIAG] end\r\n");
 }
 
 void PsAppDiag_PrintRuntimeSample(PsAppDiagContext *ctx, const char *tag) {
@@ -1369,7 +1369,7 @@ void PsAppDiag_PrintRuntimeSample(PsAppDiagContext *ctx, const char *tag) {
     gpu_vcount = (dbg_irq >> 17) & 0xFFU;
     gpu_disp_low = (dbg_irq >> 25) & 0x7FU;
 
-    xil_printf("[RUNTIME] %s ctrl=0x%08x reset=%u rom=0x%08x status0=0x%08x status1=0x%08x frame=%u miss=%u vsync=%u irq_sts=0x%x err=0x%08x\r\n",
+    PsLog_Printf("[RUNTIME] %s ctrl=0x%08x reset=%u rom=0x%08x status0=0x%08x status1=0x%08x frame=%u miss=%u vsync=%u irq_sts=0x%x err=0x%08x\r\n",
                print_tag,
                (unsigned int)ctrl,
                (unsigned int)sw_reset,
@@ -1381,7 +1381,7 @@ void PsAppDiag_PrintRuntimeSample(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((status1 >> 16) & 0xFFFFU),
                (unsigned int)(irq_sts & 0x3U),
                (unsigned int)err_latch);
-    xil_printf("[RUNTIME] %s pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x vcount=%u disp_lo=0x%02x fbcap=0x%08x seq=%u\r\n",
+    PsLog_Printf("[RUNTIME] %s pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x vcount=%u disp_lo=0x%02x fbcap=0x%08x seq=%u\r\n",
                print_tag,
                (unsigned int)dbg_pc,
                (unsigned int)dbg_mix,
@@ -1392,7 +1392,7 @@ void PsAppDiag_PrintRuntimeSample(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)gpu_disp_low,
                (unsigned int)fbcap_status,
                (unsigned int)fbcap_seq);
-    xil_printf("[RUNTIME] %s memdec state=0x%02x vreq=%u vwe=%u vblk=%u vnz=%u sram=%u\r\n",
+    PsLog_Printf("[RUNTIME] %s memdec state=0x%02x vreq=%u vwe=%u vblk=%u vnz=%u sram=%u\r\n",
                print_tag,
                (unsigned int)mem_state,
                (unsigned int)mem_vram_req,
@@ -1469,7 +1469,7 @@ void PsAppDiag_PrintDdrLogSnapshot(PsAppDiagContext *ctx, const char *tag) {
                            &done_last_meta);
     blocked_at = PsAppDiag_InferDdrBlocker(mem_state, flags, counts0, counts1, err_latch);
 
-    xil_printf("[DDRLOG] %s state=0x%02x(%s) blocked_at=%s pc=0x%08x dma=0x%08x mix=0x%08x frame=%u miss=%u irq=0x%x err=0x%08x\r\n",
+    PsLog_Printf("[DDRLOG] %s state=0x%02x(%s) blocked_at=%s pc=0x%08x dma=0x%08x mix=0x%08x frame=%u miss=%u irq=0x%x err=0x%08x\r\n",
                label,
                (unsigned int)mem_state,
                PsAppDiag_MemStateName(mem_state),
@@ -1481,7 +1481,7 @@ void PsAppDiag_PrintDdrLogSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)PsGbaRegs_Missing(ctx->regs),
                (unsigned int)(irq_sts & 0x3U),
                (unsigned int)err_latch);
-    xil_printf("[DDRLOG] %s mem=0x%08x ctrl=0x%08x romsafe=%u vreq=%u vwe=%u vblk=%u vnz=%u sram=%u flags=0x%08x counts ch1=%u ddr=%u ar=%u r=%u dout=%u done=%u errp=%u we=%u pix=%u\r\n",
+    PsLog_Printf("[DDRLOG] %s mem=0x%08x ctrl=0x%08x romsafe=%u vreq=%u vwe=%u vblk=%u vnz=%u sram=%u flags=0x%08x counts ch1=%u ddr=%u ar=%u r=%u dout=%u done=%u errp=%u we=%u pix=%u\r\n",
                label,
                (unsigned int)dbg_mem,
                (unsigned int)ctrl,
@@ -1501,7 +1501,7 @@ void PsAppDiag_PrintDdrLogSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((counts1 >> 16) & 0xFFU),
                (unsigned int)((counts1 >> 24) & 0xFU),
                (unsigned int)((counts1 >> 28) & 0xFU));
-    xil_printf("[DDRLOG] %s last ch1=0x%08x lane=%u busy=%u ddr=0x%08x burst=%u rd=%u we=%u busy=%u ar=0x%08x len=%u size=%u burst=%u\r\n",
+    PsLog_Printf("[DDRLOG] %s last ch1=0x%08x lane=%u busy=%u ddr=0x%08x burst=%u rd=%u we=%u busy=%u ar=0x%08x len=%u size=%u burst=%u\r\n",
                label,
                (unsigned int)ch1_last_addr,
                (unsigned int)((ch1_last_meta >> 8) & 0x3U),
@@ -1515,7 +1515,7 @@ void PsAppDiag_PrintDdrLogSnapshot(PsAppDiagContext *ctx, const char *tag) {
                (unsigned int)((ar_last_meta >> 8) & 0xFFU),
                (unsigned int)((ar_last_meta >> 16) & 0x7U),
                (unsigned int)((ar_last_meta >> 19) & 0x3U));
-    xil_printf("[DDRLOG] %s last r_ar=0x%08x rresp=%u rlast=%u done=0x%08x done_lane=%u done_rresp=%u done_rlast=%u metas ch1=0x%08x ddr=0x%08x ar=0x%08x r=0x%08x done=0x%08x\r\n",
+    PsLog_Printf("[DDRLOG] %s last r_ar=0x%08x rresp=%u rlast=%u done=0x%08x done_lane=%u done_rresp=%u done_rlast=%u metas ch1=0x%08x ddr=0x%08x ar=0x%08x r=0x%08x done=0x%08x\r\n",
                label,
                (unsigned int)r_last_addr,
                (unsigned int)((r_last_meta >> 8) & 0x3U),
@@ -1661,7 +1661,7 @@ void PsAppDiag_PrintStatus(PsAppDiagContext *ctx) {
                       ctx->video->state->blit_average_us :
                       0U;
 
-    xil_printf("[STAT] frame=%u miss=%u vsync=%u rom=%u busy=%u irq=0x%x err=0x%08x park=%u vdma_sr=0x%08x vdma_irq=%u vdma_err=%u dma_err=0x%03x cap_seq=%u cap_buf=%u\r\n",
+    PsLog_Printf("[STAT] frame=%u miss=%u vsync=%u rom=%u busy=%u irq=0x%x err=0x%08x park=%u vdma_sr=0x%08x vdma_irq=%u vdma_err=%u dma_err=0x%03x cap_seq=%u cap_buf=%u\r\n",
                (unsigned int)frame_idx,
                (unsigned int)cycles_missing,
                (unsigned int)cycles_vsync_speed,
@@ -1676,7 +1676,7 @@ void PsAppDiag_PrintStatus(PsAppDiagContext *ctx) {
                (unsigned int)vdma_errs,
                (unsigned int)fbcap_seq,
                (unsigned int)(fbcap_status & 0x1U));
-    xil_printf("[STAT] blit count=%u last_us=%u max_us=%u avg_us=%u seq_gap_max=%u seq_glitch_drop=%u log_input=%u log_fbscan=%u log_ddr=%u ddr_interval=%u guard=%u romsafe=%u active=%u cd=%u rec=%u\r\n",
+    PsLog_Printf("[STAT] blit count=%u last_us=%u max_us=%u avg_us=%u seq_gap_max=%u seq_glitch_drop=%u log_input=%u log_fbscan=%u log_ddr=%u ddr_interval=%u guard=%u romsafe=%u active=%u cd=%u rec=%u\r\n",
                (unsigned int)ctx->video->state->blit_count,
                (unsigned int)ctx->video->state->blit_last_us,
                (unsigned int)ctx->video->state->blit_max_us,
@@ -1747,7 +1747,7 @@ void PsAppDiag_PrintDiag(PsAppDiagContext *ctx) {
                       ctx->video->state->blit_average_us :
                       0U;
 
-    xil_printf("[DIAG] ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x irq_en=0x%x reset=%u\r\n",
+    PsLog_Printf("[DIAG] ctrl=0x%08x keys=0x%03x maxpak=0x%08x cycle=%u rtc=0x%08x irq_en=0x%x reset=%u\r\n",
                (unsigned int)ctrl,
                (unsigned int)(keys & 0x3FFU),
                (unsigned int)max_pak,
@@ -1755,8 +1755,8 @@ void PsAppDiag_PrintDiag(PsAppDiagContext *ctx) {
                (unsigned int)rtc,
                (unsigned int)(irq_en & 0x3U),
                (unsigned int)(sw_reset & 0x1U));
-    xil_printf("[DIAG] physical_keys=0x%03x\r\n", (unsigned int)physical_keys);
-    xil_printf("[DIAG] dbg pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x sdram_timeout=%u eeprom_cmd=%u sram=%u\r\n",
+    PsLog_Printf("[DIAG] physical_keys=0x%03x\r\n", (unsigned int)physical_keys);
+    PsLog_Printf("[DIAG] dbg pc=0x%08x mix=0x%08x irq=0x%08x dma=0x%08x mem=0x%08x sdram_timeout=%u eeprom_cmd=%u sram=%u\r\n",
                (unsigned int)dbg_pc,
                (unsigned int)dbg_mix,
                (unsigned int)dbg_irq,
@@ -1765,11 +1765,11 @@ void PsAppDiag_PrintDiag(PsAppDiagContext *ctx) {
                (unsigned int)mem_sdram_timeout,
                (unsigned int)mem_eeprom_cmd,
                (unsigned int)mem_sram_enable);
-    xil_printf("[DIAG] gpu vcount=%u disp_lo=0x%02x\r\n",
+    PsLog_Printf("[DIAG] gpu vcount=%u disp_lo=0x%02x\r\n",
                (unsigned int)gpu_vcount,
                (unsigned int)gpu_disp_low);
 
-    xil_printf("[DIAG] audio rate=%u bits=%u mute=%u vol=%u path=%s route=%s request=%s route_err=%u pcm_overflow=%u\r\n",
+    PsLog_Printf("[DIAG] audio rate=%u bits=%u mute=%u vol=%u path=%s route=%s request=%s route_err=%u pcm_overflow=%u\r\n",
                (unsigned int)ctx->audio->sample_rate_hz,
                (unsigned int)ctx->audio->bits_per_sample,
                (unsigned int)ctx->audio->mute,
@@ -1779,30 +1779,30 @@ void PsAppDiag_PrintDiag(PsAppDiagContext *ctx) {
                PsAppAudioRouteLogic_PathName(ctx->audio->route.requested_path),
                (unsigned int)ctx->audio->route.last_error,
                (unsigned int)ctx->audio->pcm_source_overflow);
-    xil_printf("[DIAG] rom loaded=%u busy=%u bytes=%u aligned=%u maxpak=0x%08x\r\n",
+    PsLog_Printf("[DIAG] rom loaded=%u busy=%u bytes=%u aligned=%u maxpak=0x%08x\r\n",
                (unsigned int)ctx->rom->loaded,
                (unsigned int)(PsGbaRegs_Read(ctx->regs, GBA_REG_ROM_STATUS) & 0x1U),
                (unsigned int)ctx->rom->size_bytes,
                (unsigned int)ctx->rom->size_aligned,
                (unsigned int)ctx->config->max_pak_addr);
-    xil_printf("[DIAG] rom path=%s\r\n",
+    PsLog_Printf("[DIAG] rom path=%s\r\n",
                ctx->rom->path[0] != '\0' ? ctx->rom->path : "(none)");
 
-    xil_printf("[DIAG] hdmi wh=%ux%u bpp=%u line=%u frame_bytes=%u base=0x%08x\r\n",
+    PsLog_Printf("[DIAG] hdmi wh=%ux%u bpp=%u line=%u frame_bytes=%u base=0x%08x\r\n",
                (unsigned int)ctx->vdma->width,
                (unsigned int)ctx->vdma->height,
                (unsigned int)ctx->vdma->bytes_per_pixel,
                (unsigned int)ctx->vdma->line_stride_bytes,
                (unsigned int)ctx->vdma->frame_size_bytes,
                (unsigned int)ctx->vdma->frame_addrs[0]);
-    xil_printf("[DIAG] blit count=%u last_us=%u max_us=%u avg_us=%u seq_gap_max=%u seq_glitch_drop=%u\r\n",
+    PsLog_Printf("[DIAG] blit count=%u last_us=%u max_us=%u avg_us=%u seq_gap_max=%u seq_glitch_drop=%u\r\n",
                (unsigned int)ctx->video->state->blit_count,
                (unsigned int)ctx->video->state->blit_last_us,
                (unsigned int)ctx->video->state->blit_max_us,
                (unsigned int)blit_avg_us,
                (unsigned int)ctx->video->state->blit_seq_gap_max,
                (unsigned int)ctx->video->state->blit_seq_glitch_drop);
-    xil_printf("[DIAG] log input=%u fbscan=%u ddr=%u ddr_interval=%u guard=%u romsafe=%u active=%u cooldown=%u hold=%u rec=%u\r\n",
+    PsLog_Printf("[DIAG] log input=%u fbscan=%u ddr=%u ddr_interval=%u guard=%u romsafe=%u active=%u cooldown=%u hold=%u rec=%u\r\n",
                (unsigned int)(ctx->diag->log_input_delta_enable != 0U),
                (unsigned int)(ctx->diag->log_fbscan_auto_enable != 0U),
                (unsigned int)(ctx->diag->log_ddr_enable != 0U),
@@ -1813,7 +1813,7 @@ void PsAppDiag_PrintDiag(PsAppDiagContext *ctx) {
                (unsigned int)ctx->diag->pc_guard_cooldown_ticks,
                (unsigned int)ctx->diag->pc_guard_reset_hold_ticks,
                (unsigned int)ctx->diag->pc_guard_recovery_count);
-    xil_printf("[DIAG] guard last_bad_pc=0x%08x status1=0x%08x mem=0x%08x dma=0x%08x trigger_tick=%u\r\n",
+    PsLog_Printf("[DIAG] guard last_bad_pc=0x%08x status1=0x%08x mem=0x%08x dma=0x%08x trigger_tick=%u\r\n",
                (unsigned int)ctx->diag->pc_guard_last_bad_pc,
                (unsigned int)ctx->diag->pc_guard_last_bad_status1,
                (unsigned int)ctx->diag->pc_guard_last_bad_mem,
@@ -1828,12 +1828,12 @@ void PsAppDiag_PrintAutoBootAudit(PsAppDiagContext *ctx) {
         return;
     }
 
-    xil_printf("[AUTO] boot audit begin\r\n");
+    PsLog_Event("diag", PS_LOG_WARN, "[AUTO] boot audit begin\r\n");
     PsAppDiag_PrintConfigReadback(ctx, "boot");
     PsAppDiag_PrintDiag(ctx);
     PsAppDiag_PrintChainSnapshot(ctx, "boot");
     PsAppDiag_PrintProbe(ctx);
-    xil_printf("[AUTO] boot audit end\r\n");
+    PsLog_Event("diag", PS_LOG_WARN, "[AUTO] boot audit end\r\n");
 
     ctx->diag->auto_boot_audit_printed = 1U;
 }
@@ -1877,7 +1877,7 @@ void PsAppDiag_MaybePrintStallAudit(PsAppDiagContext *ctx,
         ((dbg_mem & 0xFFU) == PS_APP_MEM_STATE_WAIT_SDRAM) &&
         (ctx->diag->stall_same_sample_count >= PS_APP_AUTO_STALL_AUDIT_SAMPLES)) {
         err_latch = PsGbaRegs_Read(ctx->regs, GBA_REG_ERROR_LATCH);
-        xil_printf("[AUTO] stall audit begin samples=%u mem_state=0x%02x sdram_timeout=%u err=0x%08x\r\n",
+        PsLog_Event("diag", PS_LOG_WARN, "[AUTO] stall audit begin samples=%u mem_state=0x%02x sdram_timeout=%u err=0x%08x\r\n",
                    (unsigned int)ctx->diag->stall_same_sample_count,
                    (unsigned int)(dbg_mem & 0xFFU),
                    (unsigned int)mem_sdram_timeout,
@@ -1886,7 +1886,7 @@ void PsAppDiag_MaybePrintStallAudit(PsAppDiagContext *ctx,
         PsAppDiag_PrintDiag(ctx);
         PsAppDiag_PrintChainSnapshot(ctx, "stall");
         PsAppDiag_PrintProbe(ctx);
-        xil_printf("[AUTO] stall audit end\r\n");
+        PsLog_Event("diag", PS_LOG_WARN, "[AUTO] stall audit end\r\n");
         ctx->diag->auto_stall_audit_printed = 1U;
     }
 }

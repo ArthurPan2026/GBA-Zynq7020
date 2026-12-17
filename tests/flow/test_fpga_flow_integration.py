@@ -52,7 +52,7 @@ class ProjectProfileTests(unittest.TestCase):
         lock = json.loads((ROOT / lock_file).read_text(encoding="utf-8"))
         self.assertEqual(hardware["version"], lock["version"])
         self.assertEqual(ps_library["version"], lock["version"])
-        self.assertEqual(lock["vlnv"], "panfpga.org:video:embedded_video_ip:2.0")
+        self.assertEqual(lock["vlnv"], "ArthurPanFPGA:video:embedded_video_ip:2.1")
         self.assertEqual(
             (ROOT / hardware["package_dir"] / "VERSION").read_text().strip(),
             hardware["version"],
@@ -72,7 +72,7 @@ class ProjectProfileTests(unittest.TestCase):
     def test_composite_bd_cell_upgrades_before_parameter_updates(self) -> None:
         script = (ROOT / "scripts/vivado/embedded_video_ip_bd.tcl").read_text(encoding="utf-8")
         upgrade = script.index("upgrade_bd_cells $existing_pipeline")
-        set_config = script.index("evip_bd_set_v1_1_config $existing_pipeline")
+        set_config = script.index("evip_bd_set_tx_config $existing_pipeline")
         self.assertLess(upgrade, set_config)
         self.assertIn("set evip_upgraded_cells [upgrade_bd_cells $existing_pipeline]", script)
         self.assertIn("VLNV changed during core upgrade", script)
@@ -133,15 +133,15 @@ class ProjectProfileTests(unittest.TestCase):
             "schema_version": 1,
             "product": "EmbeddedVideoIP Vivado IP",
             "version": "0.3.0-dev.28",
-            "vlnv": "panfpga.org:video:embedded_video_ip:1.0",
+            "vlnv": "ArthurPanFPGA:video:embedded_video_ip:1.0",
             "core_revision": 29,
             "vivado_version": "2025.2.1",
             "source_commit": "commit-before",
             "canonical_source_sha256": "a" * 64,
             "package_files": {
-                "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml": "component-hash",
-                "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/PACKAGE_METADATA.json": "metadata-hash",
-                "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/core.sv": "source-hash",
+                "embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/component.xml": "component-hash",
+                "embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/PACKAGE_METADATA.json": "metadata-hash",
+                "embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/src/core.sv": "source-hash",
             },
         }
         new = {**old, "source_commit": "commit-after"}
@@ -151,7 +151,7 @@ class ProjectProfileTests(unittest.TestCase):
         changed_source = {**new, "canonical_source_sha256": "b" * 64}
         self.assertFalse(_same_release_metadata(encode(old), encode(changed_source)))
         changed_files = {**new, "package_files": {**new["package_files"],
-                         "embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/core.sv": "changed"}}
+                         "embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/src/core.sv": "changed"}}
         self.assertFalse(_same_release_metadata(encode(old), encode(changed_files)))
         missing_commit = {key: value for key, value in new.items() if key != "source_commit"}
         self.assertFalse(_same_release_metadata(encode(old), encode(missing_commit)))

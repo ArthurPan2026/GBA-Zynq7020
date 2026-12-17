@@ -4,7 +4,7 @@
 #include "Input/Inc/ps_app_input_driver.h"
 
 #include "xil_io.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 #include "xinterrupt_wrap.h"
 
 #include "usb_osal.h"
@@ -128,7 +128,7 @@ void PsAppUsbHost_ForceLogicalDetachIfGeneration(PsAppUsbHostImplContext *impl_c
     }
 
     if (had_binding != 0U) {
-        xil_printf("[USBH] forced logical detach (%s)\r\n",
+        PsLog_Event("usb", PS_LOG_WARN, "[USBH] forced logical detach (%s)\r\n",
                    (reason != NULL) ? reason : "unknown");
     }
 }
@@ -279,7 +279,7 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
      */
     switch (event) {
         case USBH_EVENT_DEVICE_CONNECTED:
-            xil_printf("[USBH] event DEVICE_CONNECTED hub=%u port=%u intf=%u\r\n",
+            PsLog_Event("usb", PS_LOG_INFO, "[USBH] event DEVICE_CONNECTED hub=%u port=%u intf=%u\r\n",
                        (unsigned int)hub_index,
                        (unsigned int)hub_port,
                        (unsigned int)intf);
@@ -298,13 +298,13 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
         {
             u32 portsc_now;
             u8 raw_ccs_now;
-            xil_printf("[USBH] event DEVICE_DISCONNECTED hub=%u port=%u intf=%u\r\n",
+            PsLog_Event("usb", PS_LOG_INFO, "[USBH] event DEVICE_DISCONNECTED hub=%u port=%u intf=%u\r\n",
                        (unsigned int)hub_index,
                        (unsigned int)hub_port,
                        (unsigned int)intf);
             portsc_now = Xil_In32((UINTPTR)PS_APP_USBHOST_BASE_ADDR + XUSBPS_PORTSCR1_OFFSET);
             raw_ccs_now = ((portsc_now & XUSBPS_PORTSCR_CCS_MASK) != 0U) ? 1U : 0U;
-            xil_printf("[USBH] disconnect sample ccs=%u portsc=0x%08x\r\n",
+            PsLog_Event("usb", PS_LOG_DEBUG, "[USBH] disconnect sample ccs=%u portsc=0x%08x\r\n",
                        (unsigned int)raw_ccs_now,
                        (unsigned int)portsc_now);
             if (raw_ccs_now != 0U) {
@@ -323,7 +323,7 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
                 impl_ctx->enum_observe_ticks = 0U;
                 impl_ctx->stale_detach_ticks = 0U;
                 PsAppUsbHost_RequestRootHubScan();
-                xil_printf("[USBH] disconnect deferred (ccs=1, wait re-enum)\r\n");
+                PsLog_Event("usb", PS_LOG_WARN, "[USBH] disconnect deferred (ccs=1, wait re-enum)\r\n");
                 break;
             }
             state->device_present = 0U;
@@ -349,7 +349,7 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
             break;
         }
         case USBH_EVENT_DEVICE_CONFIGURED:
-            xil_printf("[USBH] event DEVICE_CONFIGURED hub=%u port=%u intf=%u\r\n",
+            PsLog_Event("usb", PS_LOG_INFO, "[USBH] event DEVICE_CONFIGURED hub=%u port=%u intf=%u\r\n",
                        (unsigned int)hub_index,
                        (unsigned int)hub_port,
                        (unsigned int)intf);
@@ -365,7 +365,7 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
                 impl_ctx->unsupported_input_pid = 0U;
 
                 intf_count = hport->config.config_desc.bNumInterfaces;
-                xil_printf("[USBH] configured vid=0x%04x pid=0x%04x speed=%u intf=%u\r\n",
+                PsLog_Event("usb", PS_LOG_INFO, "[USBH] configured vid=0x%04x pid=0x%04x speed=%u intf=%u\r\n",
                            (unsigned int)state->vendor_id,
                            (unsigned int)state->product_id,
                            (unsigned int)state->port_speed,
@@ -373,7 +373,7 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
                 for (i = 0U; i < intf_count; ++i) {
                     const struct usb_interface_descriptor *id =
                         &hport->config.intf[i].altsetting[0].intf_desc;
-                    xil_printf("[USBH] intf%u cls=%02x/%02x/%02x eps=%u\r\n",
+                    PsLog_Event("usb", PS_LOG_DEBUG, "[USBH] intf%u cls=%02x/%02x/%02x eps=%u\r\n",
                                (unsigned int)i,
                                (unsigned int)id->bInterfaceClass,
                                (unsigned int)id->bInterfaceSubClass,
@@ -396,7 +396,7 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
              * 这本身不是错误；只要 MI_00 已由 xbox class 接管并持续有输入报告，
              * 就不应因为这些日志触发恢复或判定掉线。
              */
-            xil_printf("[USBH] event INTERFACE_UNSUPPORTED hub=%u port=%u intf=%u\r\n",
+            PsLog_Event("usb", PS_LOG_WARN, "[USBH] event INTERFACE_UNSUPPORTED hub=%u port=%u intf=%u\r\n",
                        (unsigned int)hub_index,
                        (unsigned int)hub_port,
                        (unsigned int)intf);
@@ -405,44 +405,43 @@ void PsAppUsbHost_OnEvent(u8 busid, u8 hub_index, u8 hub_port, u8 intf, u8 event
                 (intf < hport->config.config_desc.bNumInterfaces)) {
                 const struct usb_interface_descriptor *id =
                     &hport->config.intf[intf].altsetting[0].intf_desc;
-                xil_printf("[USBH] intf unsupported idx=%u cls=%02x/%02x/%02x vid=0x%04x pid=0x%04x\r\n",
+                PsLog_Event("usb", PS_LOG_WARN, "[USBH] intf unsupported idx=%u cls=%02x/%02x/%02x vid=0x%04x pid=0x%04x\r\n",
                            (unsigned int)intf,
                            (unsigned int)id->bInterfaceClass,
                            (unsigned int)id->bInterfaceSubClass,
                            (unsigned int)id->bInterfaceProtocol,
                            (unsigned int)hport->device_desc.idVendor,
                            (unsigned int)hport->device_desc.idProduct);
-                if ((id->bInterfaceClass == USB_DEVICE_CLASS_HID) &&
-                    (id->bNumEndpoints != 0U)) {
+                if (impl_ctx->active_xbox_ptr == NULL) {
                     impl_ctx->unsupported_input_interface = 1U;
                     impl_ctx->unsupported_input_intf = intf;
                     impl_ctx->unsupported_input_vid = hport->device_desc.idVendor;
                     impl_ctx->unsupported_input_pid = hport->device_desc.idProduct;
                     impl_ctx->enum_observe_ticks = 0U;
                     impl_ctx->recover_cooldown_ticks = 0U;
-                    xil_printf("[USBH] unsupported HID retained; automatic recovery paused\r\n");
+                    PsLog_Event("usb", PS_LOG_DEBUG, "[USBH] unsupported interface retained; waiting for a gamepad\r\n");
                 }
             }
             break;
         case USBH_EVENT_INTERFACE_START:
-            xil_printf("[USBH] event INTERFACE_START hub=%u port=%u intf=%u\r\n",
+            PsLog_Event("usb", PS_LOG_INFO, "[USBH] event INTERFACE_START hub=%u port=%u intf=%u\r\n",
                        (unsigned int)hub_index,
                        (unsigned int)hub_port,
                        (unsigned int)intf);
             if ((hport != NULL) && (intf != USB_INTERFACE_ANY)) {
-                xil_printf("[USBH] intf start idx=%u vid=0x%04x pid=0x%04x\r\n",
+                PsLog_Event("usb", PS_LOG_DEBUG, "[USBH] intf start idx=%u vid=0x%04x pid=0x%04x\r\n",
                            (unsigned int)intf,
                            (unsigned int)hport->device_desc.idVendor,
                            (unsigned int)hport->device_desc.idProduct);
             }
             break;
         case USBH_EVENT_INTERFACE_STOP:
-            xil_printf("[USBH] event INTERFACE_STOP hub=%u port=%u intf=%u\r\n",
+            PsLog_Event("usb", PS_LOG_INFO, "[USBH] event INTERFACE_STOP hub=%u port=%u intf=%u\r\n",
                        (unsigned int)hub_index,
                        (unsigned int)hub_port,
                        (unsigned int)intf);
             if ((hport != NULL) && (intf != USB_INTERFACE_ANY)) {
-                xil_printf("[USBH] intf stop idx=%u vid=0x%04x pid=0x%04x\r\n",
+                PsLog_Event("usb", PS_LOG_DEBUG, "[USBH] intf stop idx=%u vid=0x%04x pid=0x%04x\r\n",
                            (unsigned int)intf,
                            (unsigned int)hport->device_desc.idVendor,
                            (unsigned int)hport->device_desc.idProduct);
@@ -500,10 +499,10 @@ void PsAppUsbHost_LowLevelInit(PsAppUsbHostImplContext *impl_ctx, struct usbh_bu
         if (status == XST_SUCCESS) {
             state->irq_connected = 1U;
         } else {
-            xil_printf("[USBH] interrupt setup failed: %d\r\n", status);
+            PsLog_Event("usb", PS_LOG_ERROR, "[USBH] interrupt setup failed: %d\r\n", status);
         }
 #else
-        xil_printf("[USBH] interrupt macros are unavailable in xparameters.h\r\n");
+        PsLog_Event("usb", PS_LOG_ERROR, "[USBH] interrupt macros are unavailable in xparameters.h\r\n");
 #endif
     }
 }
@@ -526,13 +525,13 @@ void PsAppUsbHost_LowLevelPostInit(PsAppUsbHostImplContext *impl_ctx, struct usb
         (PsAppUsbHost_UlpiRead(impl_ctx, (UINTPTR)bus->hcd.reg_base, PS_APP_USBHOST_ULPI_REG_VENDOR_ID_HIGH, &vid_high) == XST_SUCCESS) &&
         (PsAppUsbHost_UlpiRead(impl_ctx, (UINTPTR)bus->hcd.reg_base, PS_APP_USBHOST_ULPI_REG_PRODUCT_ID_LOW, &pid_low) == XST_SUCCESS) &&
         (PsAppUsbHost_UlpiRead(impl_ctx, (UINTPTR)bus->hcd.reg_base, PS_APP_USBHOST_ULPI_REG_PRODUCT_ID_HIGH, &pid_high) == XST_SUCCESS)) {
-        xil_printf("[USBH] ulpi phy vid=0x%02x%02x pid=0x%02x%02x\r\n",
+        PsLog_Event("usb", PS_LOG_INFO, "[USBH] ulpi phy vid=0x%02x%02x pid=0x%02x%02x\r\n",
                    (unsigned int)vid_high,
                    (unsigned int)vid_low,
                    (unsigned int)pid_high,
                    (unsigned int)pid_low);
     } else {
-        xil_printf("[USBH] ulpi phy id read failed\r\n");
+        PsLog_Event("usb", PS_LOG_WARN, "[USBH] ulpi phy id read failed\r\n");
     }
 }
 

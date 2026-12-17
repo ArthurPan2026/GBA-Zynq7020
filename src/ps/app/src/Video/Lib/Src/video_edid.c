@@ -252,10 +252,12 @@ static VideoEdidStatus VideoEdid_ParseExtendedBlock(const uint8_t *payload,
         if (length != 2U)
             return VIDEO_EDID_STATUS_MALFORMED;
         if (sink != 0) {
+            /* HDMI 1.4b Table 8-23: VCDB byte 3 (payload[1]) bit 7 is QY, bit 6 is QS. */
             sink->vcdb_present = 1U;
             sink->rgb_quantization_selectable =
-                (uint8_t)((payload[1] >> 1) & 1U);
-            sink->ycc_quantization_selectable = (uint8_t)(payload[1] & 1U);
+                (uint8_t)((payload[1] >> 6) & 1U);
+            sink->ycc_quantization_selectable =
+                (uint8_t)((payload[1] >> 7) & 1U);
         }
     } else if (tag == 0x05U) {
         if (length != 3U)
@@ -435,7 +437,37 @@ static VideoEdidStatus VideoEdid_CommitRequiredCta(
     return VIDEO_EDID_STATUS_OK;
 }
 
-VideoEdidStatus VideoEdid_ReadSink(const VideoEdidReader *reader,
+int VideoEdid_DdcReadBlock(void *context, uint8_t index,
+                           uint8_t block[VIDEO_EDID_BLOCK_SIZE])
+{
+    VideoEdidDdc *ddc = context;
+    uint8_t segment = index >> 1;
+    uint8_t offset = (index & 1U) ? 128U : 0U;
+    VideoEdidMessage messages[] = {
+        {0x30U, 0U, &segment, 1U},
+        {0x50U, 0U, &offset, 1U},
+        {0x50U, 1U, block, VIDEO_EDID_BLOCK_SIZE}
+    };
+    uint32_t id;
+    int result;
+
+    if (!ddc || !ddc->connection_id || !ddc->transfer || !block)
+        return VIDEO_EDID_STATUS_INVALID_ARGUMENT;
+    id = ddc->connection_id(ddc->context);
+    if (!index)
+        ddc->active_id = id;
+    if (!id || id != ddc->active_id)
+        return VIDEO_EDID_STATUS_HPD_CHANGED;
+
+    /* Legacy monitors need no segment pointer for the first two blocks. */
+    result = segment ? ddc->transfer(ddc->context, messages, 3U)
+                     : ddc->transfer(ddc->context, messages + 1, 2U);
+    if (ddc->connection_id(ddc->context) != id)
+        return VIDEO_EDID_STATUS_HPD_CHANGED;
+    return result ? VIDEO_EDID_STATUS_READ_ERROR : VIDEO_EDID_STATUS_OK;
+}
+
+static VideoEdidStatus VideoEdid_ParseSink(const VideoEdidReader *reader,
                                    VideoEdidSinkCaps *sink)
 {
     uint8_t block[VIDEO_EDID_BLOCK_SIZE];
@@ -451,11 +483,7 @@ VideoEdidStatus VideoEdid_ReadSink(const VideoEdidReader *reader,
     VideoEdidSinkCaps parsed;
     VideoEdidStatus status;
 
-    if (sink == 0)
-        return VIDEO_EDID_STATUS_INVALID_ARGUMENT;
     memset(sink, 0, sizeof(*sink));
-    if ((reader == 0) || (reader->read_block == 0))
-        return VIDEO_EDID_STATUS_INVALID_ARGUMENT;
 
     if (reader->read_block(reader->context, 0U, block) != 0)
         return VIDEO_EDID_STATUS_READ_ERROR;
@@ -564,25 +592,60 @@ VideoEdidStatus VideoEdid_ReadSink(const VideoEdidReader *reader,
             }
         } else if (total_blocks > 128U) {
             parsed.optional_extensions_truncated = 1U;
-            for (index = 128U; index < total_blocks; ++index) {
-                status = VideoEdid_ReadOneExtension(reader, index, block);
-                if (status != VIDEO_EDID_STATUS_OK) {
-                    VideoEdid_SetBaseError(&parsed, index);
-                    unknown_before = 1U;
-                    continue;
-                }
-                if (block[0] == EDID_EXTENSION_CTA) {
-                    required_index = index;
-                    found_cea = 1U;
-                    if (unknown_before != 0U) {
-                        required_failed = 1U;
-                    } else {
-                        status = VideoEdid_CommitRequiredCta(
-                            block, required_index, &parsed);
-                        if (status != VIDEO_EDID_STATUS_OK)
-                            required_failed = 1U;
+            status = VideoEdid_ReadOneExtension(reader, 128U, block);
+            if ((status == VIDEO_EDID_STATUS_OK) &&
+                (block[0] == EDID_EXTENSION_BLOCK_MAP)) {
+                /* E-DDC secondary Block Map (block 128) bytes 1..126 map blocks 129..254; byte 127 is checksum. */
+                uint16_t high_limit = total_blocks - 1U;
+                uint16_t high_mapped = VIDEO_EDID_NO_BLOCK;
+                if (high_limit > 254U)
+                    high_limit = 254U;
+                for (index = 129U; index <= high_limit; ++index) {
+                    if (block[index - 128U] == EDID_EXTENSION_CTA) {
+                        high_mapped = index;
+                        break;
                     }
-                    break;
+                }
+                if (high_mapped != VIDEO_EDID_NO_BLOCK) {
+                    required_index = high_mapped;
+                    found_cea = 1U;
+                    status = VideoEdid_ReadOneExtension(reader, required_index, block);
+                    if ((status != VIDEO_EDID_STATUS_OK) ||
+                        (block[0] != EDID_EXTENSION_CTA) ||
+                        (VideoEdid_CommitRequiredCta(block, required_index,
+                                                     &parsed) != VIDEO_EDID_STATUS_OK)) {
+                        required_failed = 1U;
+                    }
+                }
+            } else {
+                for (index = 128U; index < total_blocks; ++index) {
+                    if (index > 128U)
+                        status = VideoEdid_ReadOneExtension(reader, index, block);
+                    if (status != VIDEO_EDID_STATUS_OK) {
+                        if ((status == VIDEO_EDID_STATUS_BAD_CHECKSUM) &&
+                            (block[0] == EDID_EXTENSION_CTA)) {
+                            required_index = index;
+                            found_cea = 1U;
+                            required_failed = 1U;
+                            break;
+                        }
+                        VideoEdid_SetBaseError(&parsed, index);
+                        unknown_before = 1U;
+                        continue;
+                    }
+                    if (block[0] == EDID_EXTENSION_CTA) {
+                        required_index = index;
+                        found_cea = 1U;
+                        if (unknown_before != 0U) {
+                            required_failed = 1U;
+                        } else {
+                            status = VideoEdid_CommitRequiredCta(
+                                block, required_index, &parsed);
+                            if (status != VIDEO_EDID_STATUS_OK)
+                                required_failed = 1U;
+                        }
+                        break;
+                    }
                 }
             }
         }
@@ -703,6 +766,42 @@ VideoEdidStatus VideoEdid_ReadSink(const VideoEdidReader *reader,
         parsed.required_cea_block_index = VIDEO_EDID_NO_BLOCK;
     *sink = parsed;
     return VIDEO_EDID_STATUS_OK;
+}
+
+typedef struct {
+    const VideoEdidReader *source;
+    int changed;
+} VideoEdidSession;
+
+static int VideoEdid_ReadSession(void *context, uint8_t index, uint8_t *block)
+{
+    VideoEdidSession *session = context;
+    const VideoEdidReader *source = session->source;
+    int status;
+    if (session->changed)
+        return VIDEO_EDID_STATUS_HPD_CHANGED;
+    status = source->read_block(source->context, index, block);
+    session->changed = status == VIDEO_EDID_STATUS_HPD_CHANGED;
+    return status;
+}
+
+VideoEdidStatus VideoEdid_ReadSink(const VideoEdidReader *reader,
+                                   VideoEdidSinkCaps *sink)
+{
+    VideoEdidSession session = {reader, 0};
+    VideoEdidReader guarded = {VideoEdid_ReadSession, &session};
+    VideoEdidStatus status;
+    if (!reader || !reader->read_block || !sink) {
+        if (sink)
+            memset(sink, 0, sizeof(*sink));
+        return VIDEO_EDID_STATUS_INVALID_ARGUMENT;
+    }
+    status = VideoEdid_ParseSink(&guarded, sink);
+    if (session.changed) {
+        memset(sink, 0, sizeof(*sink));
+        return VIDEO_EDID_STATUS_HPD_CHANGED;
+    }
+    return status;
 }
 
 static int VideoEdid_ClockWithinCtaTolerance(uint32_t profile_khz,

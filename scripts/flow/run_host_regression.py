@@ -12,6 +12,7 @@ OUTPUT_DIR = Path(os.environ.get("FPGA_FLOW_OUTPUT_DIR", str(ROOT / "build/fpga-
 HOST_CFLAGS = ("-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic")
 LVGL_VENDOR_REL = Path("src/ps/app/src/third-party/lvgl")
 HOST_TESTS = [
+    ("led-policy", "tests/host/ps/test_led_policy.c", ("src/ps/app/src/Led/Src/ps_led_policy.c",)),
     ("console-line-utf8", "tests/host/ps/test_console_line_utf8.c", ("src/ps/app/src/App/Src/ps_app_console_line.c",)),
     ("runtime-command-logic", "tests/host/ps/test_runtime_command_logic.c", ("src/ps/app/src/App/Src/ps_app_runtime_command_logic.c",)),
     ("xinput-parser", "tests/host/ps/test_xinput_parser.c", ("src/ps/app/src/Input/Src/ps_xinput_xbox360.c", "src/ps/app/src/Input/Drivers/ps_app_input_profile.c")),
@@ -70,8 +71,18 @@ def main() -> int:
             print(f"FPGA_FLOW_HOST_FAILED: test {name}", file=sys.stderr)
             return run.returncode or 2
         print(f"[HOST-PASS] {name}")
+    # Execute protocol replays and UI/USB integration alongside host C tests.
+    for pattern in ("test_pad*.py", "test_input_handoff.py"):
+        check = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover",
+                                "-s", "tests/host", "-p", pattern, "-v"],
+                               cwd=ROOT, capture_output=True, text=True)
+        log = (check.stdout or "") + (check.stderr or "")
+        (OUT / (pattern.split(".")[0].rstrip("*") + ".log")).write_text(log, encoding="utf-8")
+        print(log)
+        if check.returncode or "Ran 0 tests" in log:
+            return check.returncode or 2
     (OUT / "unittest.log").write_text(
-        f"HOST_TESTS_PASS count={len(HOST_TESTS)}\n",
+        f"HOST_TESTS_PASS count={len(HOST_TESTS)} gamepad=pass\n",
         encoding="utf-8",
     )
     print(f"FPGA_FLOW_HOST_PASS count={len(HOST_TESTS)}")

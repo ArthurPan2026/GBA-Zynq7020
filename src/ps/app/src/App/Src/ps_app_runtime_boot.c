@@ -1,4 +1,6 @@
 #include "App/Inc/ps_app_runtime.h"
+#include "Common/Inc/ps_settings.h"
+#include "Led/Inc/ps_volume_keys.h"
 #include "App/Inc/ps_app_runtime_command.h"
 
 #include <string.h>
@@ -8,7 +10,7 @@
 #include "xil_io.h"
 #include "xparameters.h"
 #include "xuartps.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 #include "Audio/Inc/ps_audio_codec.h"
 #include "Diagnostics/Inc/ps_app_diag.h"
@@ -49,9 +51,8 @@
 /* UI 音量参数（百分比域）：0..100，按键步进 5，I2S 默认音量恢复为 45。 */
 #define PS_APP_AUDIO_VOLUME_MAX        100U
 #define PS_APP_AUDIO_VOLUME_STEP       5U
-#define PS_APP_AUDIO_DEFAULT_VOLUME    45U
 static void PsAppRuntime_PrintPsButtons(u32 ps_btn_mask) {
-    xil_printf("[BTN] ps BTN4=%u BTN5=%u mask=0x%02x\r\n",
+    PsLog_Event("input", PS_LOG_INFO, "[BTN] ps BTN4=%u BTN5=%u mask=0x%02x\r\n",
                (unsigned int)((ps_btn_mask & PS_APP_BTN4_MASK) != 0U),
                (unsigned int)((ps_btn_mask & PS_APP_BTN5_MASK) != 0U),
                (unsigned int)(ps_btn_mask & (PS_APP_BTN4_MASK | PS_APP_BTN5_MASK)));
@@ -243,10 +244,16 @@ static XStatus PsAppRuntime_SetAudioVolumeOwned(PsAppRuntimeContext *ctx,
     }
     previous_volume = ctx->audio->volume;
     ctx->audio->volume = PsAppRuntime_ClampAudioVolumePercent(volume_percent);
+    if (ctx->audio->volume == previous_volume) {
+        PsLed_ShowVolume(ctx->audio->volume);
+        return XST_SUCCESS;
+    }
     status = PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
     if (status != XST_SUCCESS) {
         ctx->audio->volume = previous_volume;
         (void)PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
+    } else {
+        PsLed_ShowVolume(ctx->audio->volume);
     }
     return status;
 }
@@ -455,6 +462,7 @@ XStatus PsAppRuntime_RequestAudioOutputPath(PsAppRuntimeContext *ctx, u8 path) {
     }
     taskEXIT_CRITICAL();
     if (result == PS_APP_AUDIO_ROUTE_RESULT_OK) {
+        PsSettings_AudioPath(path);
         return XST_SUCCESS;
     }
     return (result == PS_APP_AUDIO_ROUTE_RESULT_BUSY) ? XST_DEVICE_BUSY : XST_INVALID_PARAM;
@@ -536,12 +544,12 @@ void PsAppRuntime_ProcessAudioOutputPathRequest(PsAppRuntimeContext *ctx) {
     ctx->audio->route = route;
     taskEXIT_CRITICAL();
     if (error != PS_APP_AUDIO_ROUTE_ERROR_NONE) {
-        xil_printf("[AUDIO] route switch failed active=%s requested=%s err=%u\r\n",
+        PsLog_Event("audio", PS_LOG_ERROR, "[AUDIO] route switch failed active=%s requested=%s err=%u\r\n",
                    PsAppAudioRouteLogic_PathName(route.active_path),
                    PsAppAudioRouteLogic_PathName(route.requested_path),
                    (unsigned int)route.last_error);
     } else {
-        xil_printf("[AUDIO] output route=%s\r\n",
+        PsLog_Event("audio", PS_LOG_INFO, "[AUDIO] output route=%s\r\n",
                    PsAppAudioRouteLogic_PathName(route.active_path));
     }
 }
@@ -586,7 +594,7 @@ XStatus PsAppRuntime_InitPsGpio(PsAppRuntimeContext *ctx) {
     return XST_SUCCESS;
 #else
     (void)status;
-    xil_printf("[INIT] 8 warning: BSP has no XGPIOPS instance, regenerate platform from updated XSA\r\n");
+    PsLog_Event("init", PS_LOG_WARN, "[INIT] 8 warning: BSP has no XGPIOPS instance, regenerate platform from updated XSA\r\n");
     return XST_SUCCESS;
 #endif
 }
@@ -613,9 +621,8 @@ static void PsAppRuntime_InitDefaults(PsAppRuntimeContext *ctx) {
     PsAppAudioRouteLogic_Init(&ctx->audio->route,
                               (u8)PS_APP_AUDIO_PATH_I2S_CODEC);
     ctx->audio->pcm_source_overflow = 0U;
-    ctx->audio->auto_hdmi_pending = 1U;
-    /* Restore the previously stable shared startup level; codec mapping is unchanged. */
-    ctx->audio->volume = (u8)PS_APP_AUDIO_DEFAULT_VOLUME;
+    ctx->audio->volume = (u8)PsSettings_Init();
+    ctx->audio->auto_hdmi_pending = (u8)PsSettings_AutoHdmi();
 
     ctx->video->display_frame_idx = 0xFFU;
     ctx->video->pending_frame_idx = 0xFFU;
@@ -772,13 +779,13 @@ static void PsAppRuntime_InitDefaults(PsAppRuntimeContext *ctx) {
 static XStatus PsAppRuntime_AutoloadDefaultRom(PsAppRuntimeContext *ctx) {
     XStatus status;
 
-    xil_printf("[INIT] 9: default rom path=%s\r\n", PS_APP_DEFAULT_ROM_SD_PATH);
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 9: default rom path=%s\r\n", PS_APP_DEFAULT_ROM_SD_PATH);
     status = PsAppRuntime_LoadRomFromSd(ctx, PS_APP_DEFAULT_ROM_SD_PATH);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 9 info: place a known-good ROM at %s\r\n",
+        PsLog_Event("init", PS_LOG_INFO, "[INIT] 9 info: place a known-good ROM at %s\r\n",
                    PS_APP_DEFAULT_ROM_SD_PATH);
-        xil_printf("[INIT] 9 info: or use 'rom load <path>' from the UART console\r\n");
-        xil_printf("[INIT] 9 info: avoid relying on the previous hardcoded homebrew ROM for bring-up\r\n");
+        PsLog_Event("init", PS_LOG_INFO, "[INIT] 9 info: or use 'rom load <path>' from the UART console\r\n");
+        PsLog_Event("init", PS_LOG_INFO, "[INIT] 9 info: avoid relying on the previous hardcoded homebrew ROM for bring-up\r\n");
     }
 
     return status;
@@ -821,8 +828,8 @@ XStatus PsAppRuntime_InitSystem(PsAppRuntimeContext *ctx) {
         return XST_FAILURE;
     }
 
-    xil_printf("[INIT] 0: context cleared\r\n");
-    xil_printf("[INIT] 1: gba regs bootstrap\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 0: context cleared\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 1: gba regs bootstrap\r\n");
     PsGbaRegs_Init(ctx->regs, XPAR_ZYNQ_GBA_TOP_0_BASEADDR);
     status = PsGbaRegs_CheckAbi(ctx->regs,
                                 GBA_ABI_CAP_MEMORY_LIFECYCLE |
@@ -831,11 +838,11 @@ XStatus PsAppRuntime_InitSystem(PsAppRuntimeContext *ctx) {
                                 GBA_ABI_CAP_SAVE_DIRTY_GENERATION |
                                 GBA_ABI_CAP_CONTRACT_BUILD_ID);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] PS/PL ABI mismatch or required capability missing: %d\r\n", status);
+        PsLog_Event("init", PS_LOG_ERROR, "[INIT] PS/PL ABI mismatch or required capability missing: %d\r\n", status);
         return status;
     }
     if (PsAppRuntimeCommand_IsReady() == 0U) {
-        xil_printf("[INIT] Runtime owner command queue is not initialized\r\n");
+        PsLog_Event("init", PS_LOG_ERROR, "[INIT] Runtime owner command queue is not initialized\r\n");
         return XST_FAILURE;
     }
     PsAppRuntime_InitDefaults(ctx);
@@ -844,9 +851,9 @@ XStatus PsAppRuntime_InitSystem(PsAppRuntimeContext *ctx) {
     PsAppRuntime_ApplyShadowConfig(ctx);
     PsGbaRegs_SetIrqEnable(ctx->regs, ctx->config->irq_enable);
     PsGbaRegs_ClearIrqStatus(ctx->regs, PS_APP_IRQ_MASK_VSYNC | PS_APP_IRQ_MASK_ERROR);
-    xil_printf("[INIT] 1: gba regs done\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 1: gba regs done\r\n");
 
-    xil_printf("[INIT] 2: vdma init\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 2: vdma init\r\n");
     status = PsHdmiVdma_Init(ctx->vdma,
                              XPAR_XAXIVDMA_0_BASEADDR,
                              (UINTPTR)PS_APP_VIDEO_CORE_REG_BASE,
@@ -856,109 +863,111 @@ XStatus PsAppRuntime_InitSystem(PsAppRuntimeContext *ctx) {
                              PS_APP_HDMI_BOOT_HEIGHT,
                              PS_APP_HDMI_BPP);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 2 failed: %d\r\n", status);
+        PsLog_Event("init", PS_LOG_ERROR, "[INIT] 2 failed: %d\r\n", status);
         return status;
     }
 
     status = PsAppVideo_InitInterrupts(ctx->video_ctx);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 2.1 failed: %d\r\n", status);
+        PsLog_Event("init", PS_LOG_ERROR, "[INIT] 2.1 failed: %d\r\n", status);
         return status;
     }
 
     PsAppDiag_PrintVdmaSnapshot(ctx->diag_ctx, "post-init");
-    xil_printf("[INIT] 2: vdma done\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 2: vdma done\r\n");
     status = PsHdmiVdma_SetAudioMute(ctx->vdma, 1U);
     if (status == XST_SUCCESS) {
         status = PsHdmiVdma_SetHdmiAudioEnabled(ctx->vdma, 0U);
     }
     if (status != XST_SUCCESS) {
         /* V1 默认走原有 codec 路径；失败仅诊断，不能阻止视频和 I2S 启动。 */
-        xil_printf("[INIT] audio HDMI safe-off warning: %d\r\n", status);
+        PsLog_Event("init", PS_LOG_WARN, "[INIT] audio HDMI safe-off warning: %d\r\n", status);
     }
 
-    xil_printf("[INIT] 3: audio codec i2c init\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 3: audio codec i2c init\r\n");
     status = PsAudioCodec_Init(ctx->codec,
                                XPAR_XIICPS_0_BASEADDR,
                                SSM2603_I2C_ADDR,
                                100000U);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 3 warning: %d (audio disabled)\r\n", status);
+        PsLog_Event("init", PS_LOG_WARN, "[INIT] 3 warning: %d (audio disabled)\r\n", status);
         ctx->codec->is_ready = 0U;
     } else {
-        xil_printf("[INIT] 3: audio i2c ready (defer program)\r\n");
+        PsLog_Event("init", PS_LOG_INFO, "[INIT] 3: audio i2c ready (defer program)\r\n");
     }
 
-    xil_printf("[INIT] 5: clear boot framebuffers\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 5: clear boot framebuffers\r\n");
     status = PsAppVideo_RenderBootFrames(ctx->video_ctx);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 5 failed: %d\r\n", status);
+        PsLog_Event("init", PS_LOG_ERROR, "[INIT] 5 failed: %d\r\n", status);
         return status;
     }
-    xil_printf("[INIT] 5: framebuffers ready\r\n");
-    xil_printf("[INIT] 5: trying park frame 0\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 5: framebuffers ready\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 5: trying park frame 0\r\n");
     status = PsAppVideo_RequestFrame(ctx->video_ctx, 0U);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 5 park failed: %d\r\n", status);
+        PsLog_Event("init", PS_LOG_ERROR, "[INIT] 5 park failed: %d\r\n", status);
     } else {
-        xil_printf("[INIT] 5 park ok\r\n");
+        PsLog_Event("init", PS_LOG_INFO, "[INIT] 5 park ok\r\n");
     }
     PsAppVideo_SyncDisplayFrame(ctx->video_ctx);
 
     if (ctx->codec->is_ready != 0U) {
-        xil_printf("[INIT] 7: audio codec program\r\n");
+        PsLog_Event("init", PS_LOG_INFO, "[INIT] 7: audio codec program\r\n");
         status = PsAppRuntime_ProgramAudio(ctx);
         if (status != XST_SUCCESS) {
-            xil_printf("[INIT] 7 warning: %d (audio disabled)\r\n", status);
+            PsLog_Event("init", PS_LOG_WARN, "[INIT] 7 warning: %d (audio disabled)\r\n", status);
             ctx->codec->is_ready = 0U;
         } else {
-            xil_printf("[INIT] 7: audio done\r\n");
+            PsLog_Event("init", PS_LOG_INFO, "[INIT] 7: audio done\r\n");
         }
     }
 
-    xil_printf("[INIT] 8: ps gpio BTN4/BTN5 init\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 8: ps gpio BTN4/BTN5 init\r\n");
     status = PsAppRuntime_InitPsGpio(ctx);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 8 failed: %d\r\n", status);
+        PsLog_Event("init", PS_LOG_ERROR, "[INIT] 8 failed: %d\r\n", status);
         return status;
     }
     if (ctx->ps_gpio_ready != 0U) {
         PsAppRuntime_PrintPsButtons(ctx->ps_btn_last_mask);
     }
 
-    xil_printf("[INIT] 8.1: hdmi hpd/ddc init (HPD=GPIO54, DDC=IIC1)\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 8.1: hdmi hpd/ddc init (HPD=GPIO54, DDC=IIC1)\r\n");
+    PsAppHdmiLink_SetBootSafe((ctx->ps_btn_last_mask & (PS_APP_BTN4_MASK | PS_APP_BTN5_MASK)) ==
+                              (PS_APP_BTN4_MASK | PS_APP_BTN5_MASK));
     status = PsAppHdmiLink_Init(ctx->hdmi_ctx);
     if (status != XST_SUCCESS) {
-        xil_printf("[INIT] 8.1 warning: hdmi link init failed: %d (keep fixed 640x480@60)\r\n",
+        PsLog_Event("init", PS_LOG_WARN, "[INIT] 8.1 warning: hdmi link init failed: %d (keep fixed 640x480@60)\r\n",
                    status);
     }
 
-    xil_printf("[INIT] 8.2: input map BTN3/2/1/0=left/up/down/right SW3/2/1/0=select(start-mod)/start/b/a SW3+BTN3=L SW3+BTN0=R\r\n");
-    xil_printf("[INIT] 8.3: xinput parser init\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 8.2: input map BTN3/2/1/0=left/up/down/right SW3/2/1/0=select(start-mod)/start/b/a SW3+BTN3=L SW3+BTN0=R\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 8.3: gamepad service init\r\n");
     PsAppInput_Init(ctx->input_ctx);
 #if (PS_APP_INPUT_MAP_AB_BY_POSITION != 0U)
-    xil_printf("[INIT] 8.3: gba map A<=B(right) B<=A(bottom) deadzone=%d trig=%u\r\n",
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 8.3: gba map A<=B(right) B<=A(bottom) deadzone=%d trig=%u\r\n",
                (int)PS_APP_INPUT_LSTICK_DEADZONE,
                (unsigned int)PS_APP_INPUT_TRIGGER_THRESHOLD);
 #else
-    xil_printf("[INIT] 8.3: gba map A<=A(bottom) B<=B(right) deadzone=%d trig=%u\r\n",
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 8.3: gba map A<=A(bottom) B<=B(right) deadzone=%d trig=%u\r\n",
                (int)PS_APP_INPUT_LSTICK_DEADZONE,
                (unsigned int)PS_APP_INPUT_TRIGGER_THRESHOLD);
 #endif
-    xil_printf("[INIT] 8.4: usb host init\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 8.4: usb host init\r\n");
     if (PsAppUsbHost_Init(ctx->usb_host_ctx) != XST_SUCCESS) {
-        xil_printf("[INIT] 8.4 warning: usb host unavailable\r\n");
+        PsLog_Event("init", PS_LOG_WARN, "[INIT] 8.4 warning: usb host unavailable\r\n");
     } else {
         (void)PsAppUsbHost_PrintStatusChecked(ctx->usb_host_ctx);
     }
 
-    xil_printf("[INIT] 9: startup ui menu mode (autoload disabled)\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 9: startup ui menu mode (autoload disabled)\r\n");
 #if (PS_APP_AUTOLOAD_DEFAULT_ROM != 0U)
     if (PsAppRuntime_AutoloadDefaultRom(ctx) != XST_SUCCESS) {
-        xil_printf("[INIT] 9 warning: ROM autoload skipped\r\n");
+        PsLog_Event("init", PS_LOG_WARN, "[INIT] 9 warning: ROM autoload skipped\r\n");
     }
 #else
-    xil_printf("[INIT] 9 info: use UI launcher or 'rom load <path>' to start a game\r\n");
+    PsLog_Event("init", PS_LOG_INFO, "[INIT] 9 info: use UI launcher or 'rom load <path>' to start a game\r\n");
 #endif
 
     return XST_SUCCESS;

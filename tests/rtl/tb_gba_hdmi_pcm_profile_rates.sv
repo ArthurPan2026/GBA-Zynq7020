@@ -48,12 +48,14 @@ module tb_gba_hdmi_pcm_profile_rates;
   always #3 audio_pcm_clk=~audio_pcm_clk;
 
   hdmi_pcm_packet_source #(.ENABLE_HDMI_AUDIO(1'b1), .USE_VIDEO_PROFILE_CLOCKS(1'b1),
+    .USE_PACKET_PHASE_CREDIT(1'b1),
     .AUDIO_SAMPLE_RATE_HZ(48_000),
     .FIFO_ADDR_WIDTH(FIFO_ADDR_WIDTH)) profile48 (
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk), .pixel_clock_hz(pixel_clock_hz),
     .h_total(h_total), .video_vic(video_vic),
     .pixel_aresetn(resetn), .audio_pcm_aresetn(resetn), .hdmi_mode_active(hdmi_mode_active),
     .vsync(vsync), .line_prepare(line_prepare), .second_slot_window(line_prepare), .packet_active(1'b0),
+    .packet_island_committed(1'b0), .output_color_ycbcr(1'b0),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid), .audio_pcm_tready(ready48),
     .hdmi_audio_enable(hdmi_audio_enable), .audio_mute(1'b0), .audio_gain_q15(17'd32768),
     .packet_ready(packet_ready), .packet_valid(valid48), .packet_cancel(cancel48), .packet_cancel_link(link_cancel48),
@@ -61,12 +63,14 @@ module tb_gba_hdmi_pcm_profile_rates;
     .audio_underflow_event(under48), .audio_overflow_event(over48)
   );
   hdmi_pcm_packet_source #(.ENABLE_HDMI_AUDIO(1'b1), .USE_VIDEO_PROFILE_CLOCKS(1'b1),
+    .USE_PACKET_PHASE_CREDIT(1'b1),
     .AUDIO_SAMPLE_RATE_HZ(96_000),
     .FIFO_ADDR_WIDTH(FIFO_ADDR_WIDTH)) profile96 (
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk), .pixel_clock_hz(pixel_clock_hz),
     .h_total(h_total), .video_vic(video_vic),
     .pixel_aresetn(resetn), .audio_pcm_aresetn(resetn), .hdmi_mode_active(hdmi_mode_active),
     .vsync(vsync), .line_prepare(line_prepare), .second_slot_window(line_prepare), .packet_active(1'b0),
+    .packet_island_committed(1'b0), .output_color_ycbcr(1'b0),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid), .audio_pcm_tready(ready96),
     .hdmi_audio_enable(hdmi_audio_enable), .audio_mute(1'b0), .audio_gain_q15(17'd32768),
     .packet_ready(packet_ready), .packet_valid(valid96), .packet_cancel(cancel96), .packet_cancel_link(link_cancel96),
@@ -74,12 +78,14 @@ module tb_gba_hdmi_pcm_profile_rates;
     .audio_underflow_event(under96), .audio_overflow_event(over96)
   );
   hdmi_pcm_packet_source #(.ENABLE_HDMI_AUDIO(1'b1), .USE_VIDEO_PROFILE_CLOCKS(1'b1),
+    .USE_PACKET_PHASE_CREDIT(1'b1),
     .AUDIO_SAMPLE_RATE_HZ(192_000),
     .FIFO_ADDR_WIDTH(FIFO_ADDR_WIDTH)) profile192 (
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk), .pixel_clock_hz(pixel_clock_hz),
     .h_total(h_total), .video_vic(video_vic),
     .pixel_aresetn(resetn), .audio_pcm_aresetn(resetn), .hdmi_mode_active(hdmi_mode_active),
     .vsync(vsync), .line_prepare(line_prepare), .second_slot_window(line_prepare), .packet_active(1'b0),
+    .packet_island_committed(1'b0), .output_color_ycbcr(1'b0),
     .audio_pcm_tdata(audio_pcm_tdata), .audio_pcm_tvalid(audio_pcm_tvalid), .audio_pcm_tready(ready192),
     .hdmi_audio_enable(hdmi_audio_enable), .audio_mute(1'b0), .audio_gain_q15(17'd32768),
     .packet_ready(packet_ready), .packet_valid(valid192), .packet_cancel(cancel192), .packet_cancel_link(link_cancel192),
@@ -332,7 +338,7 @@ module tb_gba_hdmi_pcm_profile_rates;
     repeat(6) @(posedge pixel_clk);
     @(negedge pixel_clk); resetn=1; hdmi_audio_enable=1;
     repeat(12) @(posedge pixel_clk);
-    run_mode(0,32'd25_178_571,32'd800,8'd1,31,32,"VGA 480p VIC1");
+    run_mode(0,32'd25_169_492,32'd800,8'd1,31,32,"VGA 480p VIC1");
     run_mode(1,32'd74_250_000,32'd1650,8'd4,45,45,"720p60 VIC4");
     run_mode(2,32'd74_250_000,32'd2200,8'd34,33,34,"1080p30 VIC34");
     run_mode(3,32'd148_500_000,32'd2200,8'd16,67,68,"1080p60 VIC16");

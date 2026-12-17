@@ -8,34 +8,66 @@ ROM loading clears game keys and short-press buffers. LVGL continues receiving r
 
 Run `python -m unittest discover -s tests/host -p test_input_handoff.py` for handoff, taps, disconnect and reload.
 
-## Device matching
+## Controller setup in v1.1.3
 
-Under `src/ps/app/src/`, UsbHost handles enumeration and transport. Input owns `PsAppInputState`, decodes 20- or 32-byte Xbox 360-style reports and Switch HID reports 0x30, 0x21 and 0x3F. Match Switch profiles first, then known VID/PID pairs, then generic XInput interfaces. Connection, detach and transfer APIs require nonzero generations. Compatibility wrappers assign a generation on connect and stamp queued disconnects and interrupt reports. Stale reports are discarded.
+Connect a USB gamepad or its receiver. Press Y or use SW2 to open settings and choose **Controller**. If no menu button works, use BTN2 and BTN1 to move, SW0 to confirm and SW1 to return. The interface defaults to English. The Language setting and controller profiles are stored separately.
 
-## Default controls
+1. **Layout** offers Classic, Letters and Custom. Classic assigns A to the east face button and B to the south button. Xbox-style devices default to Letters. Custom becomes available after mapping.
+2. Select **Map buttons**. Center both sticks and release all controls. Press and release Up, Down, Left, Right, A, B, L, R, START and SELECT in order. Use BTN2 to skip any of the last four prompts if needed.
+3. Release all controls. Press the newly assigned START or BTN0 to save. SELECT or BTN3 cancels. BTN3 also cancels at any earlier step. Wait for the saved indication before removing power.
+4. **Input test** shows decoded physical controls. Press START and SELECT together or use BTN3 to exit. Check the new layout in the menu. The stick dead zone is adjustable from 5% to 50%.
+5. In a game, hold Y first, then hold START with it for 1.5 seconds to exit. Without a free Y button, hold START and SELECT for five seconds or BTN4 and BTN5 for two seconds. Disconnect releases all controls. Optional START on loss sends a single press and defaults to off. The game determines whether it pauses.
 
-D-pad and left stick beyond the dead zone drive directions. Back maps to Select and Start to Start. LB or LT at threshold drives L. RB or RT at threshold drives R. With `PS_APP_INPUT_MAP_AB_BY_POSITION=0`, bottom A maps to GBA A and right B maps to GBA B. Configure this flag, `PS_APP_INPUT_LSTICK_DEADZONE` and `PS_APP_INPUT_TRIGGER_THRESHOLD` in `Common/Inc/ps_project_config.h`.
+## Compatibility
 
-## UART
+| Transport | Scope |
+|---|---|
+| USB HID | Game Pad and Joystick application collections. Decode buttons, hats and axes from the report descriptor. The menu offers learning for unfamiliar layouts. |
+| XUSB and device profiles | FF/5D/01 interfaces, selected 8BitDo and Switch modes. Physical input, manual mapping and restart recovery were tested with 2DC8:310B. |
+| Wired Sony | Selected DualShock 4 and DualSense IDs with 64-byte USB reports. Verified by report replay. |
+| Xbox GIP | Experimental wired support for vendor 045E, products 02D1, 02DD, 02E3, 02EA, 0B00 and 0B12. Initialization and packet handling were simulated. |
 
-Inspect `usb status` and `input status`. Use `input inject <hex>` to test parsing, send a release report and finish with `input detach`. Injection does not exercise the physical link.
+Use one active controller directly on the host port. Wireless receivers must expose a supported interface. Generic Bluetooth adapters, external hubs and simultaneous controllers are outside this build. Rumble requires a supported output driver. A sleeping receiver may expose only its management interface. Wake the pad and check for valid reports.
 
-## Hot-plug recovery
+Generic HID accepts report descriptors up to 2048 bytes and individual input reports up to 64 bytes including the ID. The first matching game application collection per interface can use up to 16 report IDs, 64 buttons, eight axes and one hat. Devices requiring proprietary startup commands may need an additional driver before mapping is possible.
 
-Debounce both transitions of `PORTSC.CCS`. Scan the root hub and observe first. Use `PortReset` only after an enumeration timeout with exponential backoff. A stable disconnect without an upper-layer event triggers a delayed logical detach to clear held keys.
+## Profiles and diagnostics
 
-Tune these values in `Common/Inc/ps_project_config.h`.
+Use 115200 8N1. Run `usb status` for endpoints, queue peak and deferrals, `input status` for valid reports and errors, and `input pad` for the profile key and state. Use `input inject` and `input detach` only when a physical device does not own input.
 
-- `PS_APP_USBHOST_CONNECT_DEBOUNCE_TICKS`
-- `PS_APP_USBHOST_DISCONNECT_DEBOUNCE_TICKS`
-- `PS_APP_USBHOST_ENUM_OBSERVE_TICKS`
-- `PS_APP_USBHOST_SCAN_RETRY_TICKS`
-- `PS_APP_USBHOST_STALE_DETACH_TICKS`
-- `PS_APP_USBHOST_ENUM_RETRY_COOLDOWN_BASE_TICKS`
-- `PS_APP_USBHOST_ENUM_RETRY_COOLDOWN_MAX_TICKS`
+Each profile under `0:/controllers/user/` alternates between two TOML records with a sequence number and CRC. The latest valid record takes priority. If neither is valid, an optional `0:/controllers/mappings.toml` file of up to 16 KiB supplies device defaults. Use one entry per line. Copy the key from `input pad`. This example uses a fictitious device.
 
-## Add a device
+```toml
+p1234_5678_0100_00_01_abcd1234 = [2,25,0,0,1,65,66,67,68,3,2,5,6,10,9]
+```
 
-1. Register VID/PID, interface mask, capabilities and timing in `Input/Drivers/ps_app_input_profile.c`.
-2. Reuse a parser or register operations in `ps_app_input_driver.c` with decoding in the protocol module.
-3. Add matching, policy, timing and valid report cases to `tests/host/ps/test_input_driver_registry.c`. Run host regression and physically reconnect the device.
+The first five integers specify layout (0 Classic, 1 Letters, 2 Custom), dead zone percentage, START on loss, rumble and custom binding availability. The ten remaining integers follow the learning order. Generic HID uses 1–64 for button usages, 65–68 for hat Up, Down, Left and Right, then 69–84 for negative and positive directions on X, Y, Z, Rx, Ry, Rz, slider and dial. Zero skips an optional control. Use the wizard for proprietary protocols whose source bits refer to decoded controls.
+
+## Engineering checks
+
+Run `python3 -m unittest discover -s tests/host -p 'test_pad*.py'` and `python3 -m unittest discover -s tests/host -p test_input_handoff.py`. Collect descriptors and sample reports before adding a device. Prefer a layout entry where possible. Add a driver for exceptional startup or wire formats. Record simulated and physical reconnects separately.
+
+Physical testing exposed stale attach events after synthetic sessions. The transport now tracks physical generations independently and disallows injection over a live device. The original 16-entry queue overflowed 21 times during menu activity. The new 128-entry queue pauses polling at 120 entries and resumes at 32 or fewer. During a language change and mapping session, occupancy peaked at 65. The 5,910 reports produced zero parse errors, stale events or overflows.
+
+## In-game shortcuts
+
+Y is the key used to open Settings. Hold Y first and use D-pad Up/Down or the left stick to adjust volume. Hold to repeat. The top-center bar stays for about 840 ms and fades over 160 ms. The library header shows the same meter continuously. In Audio output settings, hold Up or Down directly.
+
+Hold Y, then START. An amber return arrow and four LEDs indicate progress. Release either key early to cancel. Completion uses the usual unload and save path. Holding LT alone no longer exits. A learned binding takes priority over the Y shortcut. Use the board controls if that key is occupied. The fallback START and SELECT combination remains visible to the game.
+
+## Board volume controls
+
+BTN4 raises volume and BTN5 lowers it in five percentage point steps. Hold either for about 400 ms to repeat. Repeat speeds up after about 1.2 seconds. Press both together for two seconds in a game to return to the menu. A single key held for at least 80 ms before the second key can already have changed volume.
+
+Each accepted operation refreshes the indicator for about 1.5 seconds. At 100% all four segments light and LD5 turns cyan. At zero the bar is empty and LD5 turns blue. Repeating a limit request refreshes feedback without rewriting the same volume. LED Off, loading, lamp tests and warnings retain their display priorities.
+
+## Calibration and diagnostics
+
+Open Settings → Controller and scroll down, or press Up from the first item to wrap to the end.
+
+- **Device details** shows the USB identity, descriptor CRC, report counters, center and profile origin. Lookup order is user slots, SD table, exact built-in profile, then protocol defaults. Identical devices may share settings.
+- **Calibrate stick** operates on the left stick. Release it and press A. Roll around the rim until all four directions have stars. Release and press A or BTN0 to save. Excessive center offset, incomplete range and a failed return to center prevent saving. B or BTN3 cancels. X on the initial screen clears calibration only. Per-unit corrections stay in the local slots.
+- **Export profile** writes a single TOML mapping. Back up controllers/mappings.toml before merging and keep only one row per device key.
+- **Export diagnostics** includes interface details, settings and counters. Generic HID can include the descriptor and up to eight recent distinct valid samples. XUSB retains only the 14-byte control prefix. Other protocols omit raw reports. A device must bind successfully before export. Review data privately before sharing.
+
+Confirm to write to `0:/controllers/export/`. Another export of the same type for this identity replaces the previous file. Wait for “Saved and verified” before removing the card. UART commands are `input export-profile` and `input export-diag`. Check `input pad` for state 1 (writing), 2 (verified) or 3 (failed). Source 0 means protocol default, 1 user, 2 SD and 3 built-in. Run inspect_pad.py from EmbeddedGamepad on a computer to check an export offline.

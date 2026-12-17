@@ -12,7 +12,8 @@ class InputHandoffTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "handoff"
             subprocess.run([
-                "gcc", "-std=c11", "-O2", "-ffunction-sections", "-Wl,--gc-sections",
+                "gcc", "-std=c11", "-O2", "-ffunction-sections", "-Wl,--gc-sections", "-DPAD_HOST_TEST",
+                *sorted((src/"Gamepad").glob("*.c")),
                 "-I", test, "-I", test.parent / "stubs", "-I", src,
                 test / "test.c", src / "Input/Drivers/ps_app_input_driver.c",
                 src / "Input/Drivers/ps_app_input_profile.c",

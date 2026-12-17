@@ -36,7 +36,8 @@ typedef struct {u32 bytes_written;} PsFatFsStorageWriteResult;
 typedef struct {u8 loaded_from_sd,active_kind,protected_mask;u32 last_bytes,last_checksum;char path[896];} State;
 typedef struct {u8 sig_flash1m,sig_sram,sig_eeprom,sig_flash;char path[896];} Rom;
 typedef struct {State *state;Rom *rom;} PsAppSaveContext;
-#define xil_printf printf
+#define PsLog_Printf printf
+#define PsLog_Event(module, level, ...) printf(__VA_ARGS__)
 #define Xil_DCacheFlushRange(a,b) ((void)0)
 #define PsFatFsStorage_StrError(e) "mock"
 #define PsFatFsStorage_EnsureDirectory(path) 0

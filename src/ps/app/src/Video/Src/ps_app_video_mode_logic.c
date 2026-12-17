@@ -40,11 +40,6 @@ static u8 PsAppVideoMode_IsSupportedInput(u16 width, u16 height) {
     return 0U;
 }
 
-u8 PsAppVideoMode_HardwareMask(u32 status) {
-    /* EVIP 1.1 STATUS[9:6] is the compile-time VIC 1/4/34/16 mask. */
-    return (u8)(((status >> 6) & VIDEO_OUT_SUPPORTED_MODE_MASK) | 1U);
-}
-
 static void PsAppVideoMode_SetTxCaps(const VideoOutBuildCapabilities *build,
                                      VideoEdidTxCaps *tx) {
     if (build == NULL || tx == NULL) return;
@@ -61,25 +56,15 @@ static void PsAppVideoMode_SetTxCaps(const VideoOutBuildCapabilities *build,
 u8 PsAppVideoMode_SelectSink(const PsAppHdmiEdidInfo *edid,
                              const VideoOutBuildCapabilities *capabilities,
                              VideoEdidSelection *selection) {
-    VideoEdidTxCaps tx;
-    VideoEdidStatus status;
-    if (edid == NULL || capabilities == NULL || selection == NULL ||
-        edid->base_valid == 0U) {
-        return 0U;
+    static const u8 order[] = {
+        PS_APP_VIDEO_MODE_1080P60, PS_APP_VIDEO_MODE_720P60,
+        PS_APP_VIDEO_MODE_1080P30, PS_APP_VIDEO_MODE_VGA480
+    };
+    for (size_t i = 0; i < sizeof(order) / sizeof(order[0]); ++i) {
+        if (PsAppVideoMode_SelectMode(edid, capabilities, order[i], selection))
+            return 1U;
     }
-    PsAppVideoMode_SetTxCaps(capabilities, &tx);
-    status = VideoOut_SelectEdidMode(edid, &tx, capabilities, selection);
-    if (status != VIDEO_EDID_STATUS_OK) return 0U;
-    /* The portable selector's profile_index indexes its filtered list. Map
-     * its VIC back to the GBA mode table before application code uses it. */
-    switch (selection->vic) {
-    case 1U: selection->profile_index = PS_APP_VIDEO_MODE_VGA480; break;
-    case 4U: selection->profile_index = PS_APP_VIDEO_MODE_720P60; break;
-    case 34U: selection->profile_index = PS_APP_VIDEO_MODE_1080P30; break;
-    case 16U: selection->profile_index = PS_APP_VIDEO_MODE_1080P60; break;
-    default: return 0U;
-    }
-    return 1U;
+    return 0U;
 }
 
 u8 PsAppVideoMode_SelectMode(const PsAppHdmiEdidInfo *edid,
@@ -88,7 +73,10 @@ u8 PsAppVideoMode_SelectMode(const PsAppHdmiEdidInfo *edid,
                              VideoEdidSelection *selection) {
     VideoOutBuildCapabilities selected_caps;
     u8 mode_bit;
-    if (capabilities == NULL || selection == NULL ||
+    VideoEdidTxCaps tx;
+    if (edid == NULL || !edid->base_valid || capabilities == NULL ||
+        !(capabilities->output_mode_mask & VIDEO_OUT_MODE_VIC_1_MASK) ||
+        selection == NULL ||
         mode >= PS_APP_VIDEO_MODE_COUNT) {
         return 0U;
     }
@@ -96,7 +84,9 @@ u8 PsAppVideoMode_SelectMode(const PsAppHdmiEdidInfo *edid,
     if ((capabilities->output_mode_mask & mode_bit) == 0U) return 0U;
     selected_caps = *capabilities;
     selected_caps.output_mode_mask = (u8)(VIDEO_OUT_MODE_VIC_1_MASK | mode_bit);
-    if (PsAppVideoMode_SelectSink(edid, &selected_caps, selection) == 0U)
+    PsAppVideoMode_SetTxCaps(&selected_caps, &tx);
+    if (VideoOut_SelectEdidMode(edid, &tx, &selected_caps, selection) !=
+        VIDEO_EDID_STATUS_OK || selection->vic != modes[mode].vic)
         return 0U;
     return (selection->profile_index == mode) ? 1U : 0U;
 }
@@ -118,7 +108,7 @@ u8 PsAppVideoMode_Preferred(const PsAppHdmiEdidInfo *edid,
 int PsAppVideoMode_Select(const PsAppHdmiEdidInfo *edid, u16 source_width,
                           u16 source_height, PsAppVideoModeProfile *profile) {
     const VideoOutBuildCapabilities capabilities = {
-        .output_mode_mask = VIDEO_OUT_SUPPORTED_MODE_MASK,
+        .output_mode_mask = PS_APP_VIDEO_CANVAS_MASK,
         .dvi_only = 0U,
         .hdmi_audio_enabled = 1U,
         .max_tmds_clock_khz = 165000U,

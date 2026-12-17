@@ -63,6 +63,8 @@ extern "C" {
 #define PS_APP_USBHOST_BIND_MODE_STANDARD_XINPUT  2U
 #define PS_APP_USBHOST_BIND_MODE_VENDOR_FALLBACK  3U
 #define PS_APP_USBHOST_BIND_MODE_SWITCH_HID       4U
+#define PS_APP_USBHOST_BIND_MODE_HID              5U
+#define PS_APP_USBHOST_BIND_MODE_GIP              6U
 
 #define PS_APP_USBHOST_ULPI_ADDR_SHIFT 16U
 #define PS_APP_USBHOST_ULPI_DATRD_SHIFT 8U
@@ -125,6 +127,10 @@ typedef struct PsAppUsbHostImplContext {
     PsAppUsbHostContext *public_context_ptr;
     /* 当前被我们认定为“有效输入链路”的 xbox class 实例。用于过滤旧实例晚到事件。 */
     struct usbh_xbox *active_xbox_ptr;
+    u8 protocol_id;
+    u8 gip_ack_pending;
+    u8 gip_ack_seq;
+    u8 gip_power_retry;
     u32 active_device_generation;
     u32 active_input_host_init_policy;
     u32 active_input_first_report_fallback_timeout_ticks;
@@ -155,6 +161,9 @@ typedef struct PsAppUsbHostImplContext {
     u16 unsupported_input_pid;
     /* ISR records errors only; task context performs bounded retry/recovery. */
     volatile u8 intin_retry_pending;
+    volatile u8 poll_deferred;
+    volatile u32 high_water;
+    volatile u32 deferrals;
     volatile u8 intin_error_streak;
     volatile u8 intin_recovery_in_progress;
     volatile u8 intin_waiting_enumeration;

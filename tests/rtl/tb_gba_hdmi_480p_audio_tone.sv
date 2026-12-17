@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 module tb_gba_hdmi_480p_audio_tone;
-localparam integer PCLK=25_178_571, HT=800;
+localparam integer PCLK=25_169_492, HT=800;
 integer run_cycles=5300000, cycles=0, lp=0, lines=0, phase=0, tidx=0;
 integer gen=0, accepted=0, dropped=0, frames=0, packets=0, acrs=0, underflows=0, deferred=0, maxgap=0, lastpacket=-1;
 integer n,i,gap;
@@ -8,12 +8,14 @@ logic clk=0,rstn=0,aen=0,ten=0,line_prepare=0,vsync=0;
 logic [47:0] pcm=0; logic pvalid=0;
 wire pready,pvalid_out,pcancel,pclink,underflow,overflow;
 wire [23:0] header; wire [55:0] s0,s1,s2,s3;
-always #19.858 clk=~clk;
+always #19.865 clk=~clk;
 function automatic logic signed [23:0] tone(input integer idx);
 real a,v; begin a=6.283185307179586*(idx%48)/48.0; v=4000000.0*$sin(a); tone=$rtoi(v); end
 endfunction
 hdmi_pcm_packet_source #(.AUDIO_SAMPLE_RATE_HZ(48000),.FIFO_ADDR_WIDTH(4),.ACR_N(6144),
-.USE_VIDEO_PROFILE_CLOCKS(1'b1),.VGA_PROFILE_CLOCK_HZ(PCLK)) dut(
+.USE_VIDEO_PROFILE_CLOCKS(1'b1),.USE_PACKET_PHASE_CREDIT(1'b1),.VGA_PROFILE_CLOCK_HZ(PCLK)) dut(
+// Model immediate acceptance and two additional VGA packet opportunities.
+.packet_island_committed(pvalid_out),.output_color_ycbcr(1'b0),.second_slot_window(lp==49 || lp==97),
 .pixel_clk(clk),.audio_pcm_clk(clk),.pixel_clock_hz(32'(PCLK)),.h_total(32'(HT)),.video_vic(8'd1),
 .pixel_aresetn(rstn),.audio_pcm_aresetn(rstn),.hdmi_mode_active(1'b1),.vsync(vsync),
 .line_prepare(line_prepare),.packet_active(1'b0),.audio_pcm_tdata(pcm),.audio_pcm_tvalid(pvalid),
@@ -37,7 +39,7 @@ always @(posedge clk) if(rstn) begin
  if(pvalid)begin if(pready)accepted=accepted+1;else dropped=dropped+1;end if(underflow && ten)underflows=underflows+1;
  if(pvalid_out&&header[7:0]==8'h01)begin
   acrs=acrs+1;
-  if(s0[7:0]!==0||s0[15:8]!==0||s0[23:16]!==8'h62||s0[31:24]!==8'h5b||
+  if(s0[7:0]!==0||s0[15:8]!==0||s0[23:16]!==8'h62||s0[31:24]!==8'h51||
   s0[39:32]!==0||s0[47:40]!==8'h18||s0[55:48]!==0||s1!==s0||s2!==s0||s3!==s0)
    $fatal(1,"ACR mismatch %h",s0);
  end

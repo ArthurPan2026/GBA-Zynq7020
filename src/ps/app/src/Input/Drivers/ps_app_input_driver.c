@@ -180,7 +180,21 @@ static const PsAppInputDriverOps s_generic_xinput_ops = {
     PsAppInputDriver_Detach
 };
 
+static XStatus ProbeGamepad(const PsAppInputUsbDeviceInfo *d) {
+    if (!d || !(d->ep_in_addr & 0x80U)) return XST_FAILURE;
+    if (d->protocol_id >= 1 && d->protocol_id <= 3 && d->probe_token &&
+        d->interface_class == 3) return XST_SUCCESS;
+    return (d->protocol_id == 4 && d->interface_class == 255 &&
+            d->interface_subclass == 0x47 && d->interface_protocol == 0xd0)
+           ? XST_SUCCESS : XST_FAILURE;
+}
+
+/* Stateful, multi-ID reports are dispatched by the input owner. */
+static const PsAppInputDriverOps s_gamepad_ops = {
+    .probe = ProbeGamepad, .init = ProbeGamepad, .detach = PsAppInputDriver_Detach
+};
 static const PsAppInputDriver s_driver_registry[] = {
+    { PS_APP_INPUT_DRIVER_ID_GAMEPAD, "usb-gamepad", &s_gamepad_ops },
     { PS_APP_INPUT_DRIVER_ID_SWITCH_HID,
       "switch-hid-057e-2009",
       &s_switch_hid_ops },

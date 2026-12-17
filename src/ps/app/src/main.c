@@ -3,9 +3,10 @@
 
 #include "sleep.h"
 #include "xil_cache.h"
-#include "xil_printf.h"
+#include "App/Inc/ps_log.h"
 
 #include "Common/Inc/ps_project_config.h"
+#include "Common/Inc/ps_settings.h"
 #include "Common/Inc/ps_app_context.h"
 #include "Common/Inc/ps_app_time.h"
 #include "App/Inc/ps_app_console.h"
@@ -20,7 +21,7 @@
 static PsAppContext s_ps_app_context;
 
 static void PsAppStartup_Fatal(const char *message, XStatus status) {
-    xil_printf("[PS] startup failed: %s status=%d\r\n",
+    PsLog_Event("sys", PS_LOG_FATAL, "[PS] startup failed: %s status=%d\r\n",
                (message != NULL) ? message : "unknown",
                status);
     taskDISABLE_INTERRUPTS();
@@ -34,6 +35,7 @@ static void PsAppStartupTask(void *arg) {
     XStatus status;
 
     if (app == NULL) PsAppStartup_Fatal("null app context", XST_FAILURE);
+    if (!PsLog_Start()) PsAppStartup_Fatal("UART TX service", XST_FAILURE);
     PsAppRuntimeCommand_SetBootstrapTask();
 
     status = PsAppRuntime_InitSystem(&app->runtime_ctx);
@@ -44,8 +46,12 @@ static void PsAppStartupTask(void *arg) {
     PsAppVideo_SyncDisplayFrame(&app->video_ctx);
     PsAppDiag_PrintAutoBootAudit(&app->diag_ctx);
 
-    xil_printf("[PS] init done: VDMA+Audio+Regs+UART ready\r\n");
-    xil_printf("[PS] boot selftest done: HDMI framebuffers cleared, audio playback configured\r\n");
+    PsLog_Printf("[PS] init done: VDMA+Audio+Regs+UART ready\r\n");
+    PsLog_Printf("[PS] boot selftest done: HDMI framebuffers cleared, audio playback configured\r\n");
+
+    task_status = xTaskCreate(PsLed_Task, "led", configMINIMAL_STACK_SIZE * 6U,
+                              &app->runtime_ctx, tskIDLE_PRIORITY + 1U, NULL);
+    if (task_status != pdPASS) PsAppStartup_Fatal("led", XST_FAILURE);
 
     task_status = xTaskCreate(PsAppMonitorTask,
                               "mon",
@@ -92,26 +98,26 @@ int main(void) {
     PsAppContext_Init(&s_ps_app_context);
     status = PsAppRuntimeCommand_Init();
     if (status != XST_SUCCESS) {
-        xil_printf("[PS] runtime command owner init failed: %d\r\n", status);
+        PsLog_Printf("[PS] runtime command owner init failed: %d\r\n", status);
         return 1;
     }
     status = PsFatFsStorage_Init();
     if (status != XST_SUCCESS) {
-        xil_printf("[PS] storage owner init failed: %d\r\n", status);
+        PsLog_Printf("[PS] storage owner init failed: %d\r\n", status);
         return 1;
     }
     status = PsAppSave_Init(&s_ps_app_context.save_ctx);
     if (status != XST_SUCCESS) {
-        xil_printf("[PS] save owner init failed: %d\r\n", status);
+        PsLog_Printf("[PS] save owner init failed: %d\r\n", status);
         return 1;
     }
     status = PsAppRuntime_InitUart(&s_ps_app_context.runtime_ctx);
     if (status != XST_SUCCESS) {
-        xil_printf("[PS] uart init failed: %d\r\n", status);
+        PsLog_Printf("[PS] uart init failed: %d\r\n", status);
         return 1;
     }
 
-    xil_printf("\r\n=== Zynq GBA PS Runtime(Made by SDJU Panziyu) ===\r\n");
+    PsLog_Printf("\r\n=== Zynq GBA PS Runtime(Made by SDJU Panziyu) ===\r\n");
 
     task_status = xTaskCreate(PsAppSaveTask,
                               "save",
@@ -120,7 +126,7 @@ int main(void) {
                               PS_APP_SAVE_TASK_PRIORITY,
                               NULL);
     if (task_status != pdPASS) {
-        xil_printf("[PS] failed to create save owner task\r\n");
+        PsLog_Printf("[PS] failed to create save owner task\r\n");
         return 1;
     }
 
@@ -131,7 +137,7 @@ int main(void) {
                               PS_APP_SYS_TASK_PRIORITY,
                               NULL);
     if (task_status != pdPASS) {
-        xil_printf("[PS] failed to create startup task\r\n");
+        PsLog_Printf("[PS] failed to create startup task\r\n");
         return 1;
     }
 
@@ -144,7 +150,7 @@ int main(void) {
 
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName) {
     (void)xTask;
-    xil_printf("\r\n[RTOS][FATAL] stack overflow task=%s\r\n",
+    PsLog_Event("sys", PS_LOG_FATAL, "\r\n[RTOS][FATAL] stack overflow task=%s\r\n",
                (pcTaskName != NULL) ? pcTaskName : "(null)");
     taskDISABLE_INTERRUPTS();
     for (;;) {
@@ -152,7 +158,7 @@ void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName) {
 }
 
 void vApplicationMallocFailedHook(void) {
-    xil_printf("\r\n[RTOS][FATAL] malloc failed free=%u min=%u\r\n",
+    PsLog_Event("sys", PS_LOG_FATAL, "\r\n[RTOS][FATAL] malloc failed free=%u min=%u\r\n",
                (unsigned int)xPortGetFreeHeapSize(),
                (unsigned int)xPortGetMinimumEverFreeHeapSize());
     taskDISABLE_INTERRUPTS();
@@ -161,7 +167,7 @@ void vApplicationMallocFailedHook(void) {
 }
 
 void vApplicationAssert(const char *pcFile, uint32_t ulLine) {
-    xil_printf("\r\n[RTOS][FATAL] assert %s:%lu\r\n",
+    PsLog_Event("sys", PS_LOG_FATAL, "\r\n[RTOS][FATAL] assert %s:%lu\r\n",
                (pcFile != NULL) ? pcFile : "(null)",
                (unsigned long)ulLine);
     taskDISABLE_INTERRUPTS();

@@ -6,7 +6,10 @@ from __future__ import annotations
 import datetime as dt
 import re
 import time
-from typing import Any
+if __package__:
+    from .uart_protocol import ProtocolError, Session
+else:
+    from uart_protocol import ProtocolError, Session
 
 
 BAUD_RATE = 115200
@@ -37,26 +40,6 @@ def wait_any_key() -> None:
         msvcrt.getch()
     except ImportError:
         input()
-
-
-def read_serial_lines(ser: Any, timeout_s: float) -> list[str]:
-    lines: list[str] = []
-    end_time = time.monotonic() + timeout_s
-    while time.monotonic() < end_time:
-        raw = ser.readline()
-        if raw:
-            text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-            if text:
-                lines.append(text)
-        else:
-            time.sleep(0.02)
-    return lines
-
-
-def send_cmd(ser: Any, cmd: str, read_timeout_s: float = READ_TIMEOUT_S) -> list[str]:
-    ser.write((cmd + "\r\n").encode("utf-8"))
-    ser.flush()
-    return read_serial_lines(ser, read_timeout_s)
 
 
 def choose_serial_port() -> str | None:
@@ -113,14 +96,11 @@ def calibrate(port: str) -> int:
             ser.reset_output_buffer()
             time.sleep(STARTUP_WAIT_S)
 
-            ser.write(b"\r\n")
-            ser.flush()
-            _ = read_serial_lines(ser, 0.5)
-
-            unix_now = int(time.time())
-            print("正在校准开发板 RTC...")
-            _ = send_cmd(ser, f"rtc sync {unix_now} {UNCERT_S}")
-            status_lines = send_cmd(ser, "rtc status")
+            with Session(ser.write, lambda left: ser.read(max(1, ser.in_waiting))) as session:
+                unix_now = int(time.time())
+                print("正在校准开发板 RTC...")
+                session.ask(f"rtc sync {unix_now} {UNCERT_S}", 5.0)
+                status_lines = session.ask("rtc status", READ_TIMEOUT_S).splitlines()
 
             board_bj = board_bj_text_from_status(status_lines)
             print("\n校准完成。")
@@ -129,7 +109,7 @@ def calibrate(port: str) -> int:
                 print(f"开发板本机北京时间：{board_bj}")
             else:
                 print("开发板本机北京时间：未能从 rtc status 返回中解析")
-    except serial.SerialException as exc:
+    except (serial.SerialException, ProtocolError) as exc:
         print(f"串口错误：{exc}")
         return 1
 

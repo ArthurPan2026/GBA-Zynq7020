@@ -2,7 +2,7 @@
 
 #include "sleep.h"
 #include "xil_io.h"
-#include "xil_printf.h"
+#include "ps_log.h"
 
 static void PsAppUsbHost_DelayMsBootSafe(u32 delay_ms)
 {
@@ -135,7 +135,7 @@ static XStatus PsAppUsbHost_RecoverUlpiPath(PsAppUsbHostImplContext *impl_ctx,
          (impl_ctx->public_context_ptr->state->initialized != 0U)) ? 1U : 0U;
 
     impl_ctx->ulpi_recovering = 1U;
-    xil_printf("[USBH] ulpi recover start (%s)\r\n", (tag != NULL) ? tag : "unknown");
+    PsLog_Event("usb", PS_LOG_INFO, "[USBH] ulpi recover start (%s)\r\n", (tag != NULL) ? tag : "unknown");
 
     PsAppUsbHost_ForceSlcrUsb0Config();
     PsAppUsbHost_PulsePhyReset();
@@ -143,7 +143,7 @@ static XStatus PsAppUsbHost_RecoverUlpiPath(PsAppUsbHostImplContext *impl_ctx,
     if (runtime_initialized == 0U) {
         status = PsAppUsbHost_ControllerSoftReset(base_addr);
         if (status != XST_SUCCESS) {
-            xil_printf("[USBH] ulpi recover failed: controller reset timeout\r\n");
+            PsLog_Event("usb", PS_LOG_ERROR, "[USBH] ulpi recover failed: controller reset timeout\r\n");
             impl_ctx->ulpi_recovering = 0U;
             return XST_FAILURE;
         }
@@ -166,12 +166,12 @@ static XStatus PsAppUsbHost_RecoverUlpiPath(PsAppUsbHostImplContext *impl_ctx,
 
     ulpi_view = Xil_In32(base_addr + XUSBPS_ULPIVIEW_OFFSET);
     if ((ulpi_view & XUSBPS_ULPIVIEW_RUN_MASK) != 0U) {
-        xil_printf("[USBH] ulpi recover failed: viewport still busy\r\n");
+        PsLog_Event("usb", PS_LOG_ERROR, "[USBH] ulpi recover failed: viewport still busy\r\n");
         impl_ctx->ulpi_recovering = 0U;
         return XST_FAILURE;
     }
 
-    xil_printf("[USBH] ulpi recover done\r\n");
+    PsLog_Event("usb", PS_LOG_INFO, "[USBH] ulpi recover done\r\n");
     impl_ctx->ulpi_recovering = 0U;
     return XST_SUCCESS;
 }
@@ -322,7 +322,7 @@ XStatus PsAppUsbHost_SetVbusDriveByBase(PsAppUsbHostImplContext *impl_ctx, UINTP
     }
 
     if (ulpi_ready == 0U) {
-        xil_printf("[USBH] vbus: ulpi write unavailable, fallback to OTGCSR/PORTSC\r\n");
+        PsLog_Event("usb", PS_LOG_WARN, "[USBH] vbus: ulpi write unavailable, fallback to OTGCSR/PORTSC\r\n");
     }
 
     otgcsr_ctrl = Xil_In32(base_addr + XUSBPS_OTGCSR_OFFSET) & PS_APP_USBHOST_OTGSC_CTRL_BITS;
@@ -394,7 +394,7 @@ void PsAppUsbHost_PrintSlcrSummary(void)
     mio39 = Xil_In32(PS_APP_USBHOST_MIO28_CFG_ADDR + (11U * 4U));
     mio46 = Xil_In32(PS_APP_USBHOST_MIO46_CFG_ADDR);
 
-    xil_printf("[USBH] slcr aper=0x%08x usb0_clk=0x%08x usb_rst=0x%08x mio28=0x%08x mio39=0x%08x mio46=0x%08x\r\n",
+    PsLog_Printf("[USBH] slcr aper=0x%08x usb0_clk=0x%08x usb_rst=0x%08x mio28=0x%08x mio39=0x%08x mio46=0x%08x\r\n",
                (unsigned int)aper_clk,
                (unsigned int)usb0_clk,
                (unsigned int)usb_rst,

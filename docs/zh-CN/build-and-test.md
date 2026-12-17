@@ -19,7 +19,7 @@ python firmware/open-bios/test_services.py bios-test.bin
 
 ## FPGAFlow 构建
 
-安装 FPGAFlow 1.2.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
+安装 FPGAFlow 1.5.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
 
 ```sh
 fpga-flow --project fpga-project.toml doctor --stage hardware

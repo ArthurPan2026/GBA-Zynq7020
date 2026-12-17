@@ -104,7 +104,6 @@
         "audio_pcm_tready": [ { "direction": "in", "driver_value": "1" } ],
         "btns": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
         "sws": [ { "direction": "in", "size_left": "3", "size_right": "0" } ],
-        "leds": [ { "direction": "out", "size_left": "3", "size_right": "0" } ],
         "irq": [ { "direction": "out" } ]
       },
       "interfaces": {
@@ -376,5 +375,5 @@
       }
     }
   },
-  "checksum": "1c734aa0"
+  "checksum": "2e721cd7"
 }

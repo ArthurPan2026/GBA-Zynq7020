@@ -40,7 +40,7 @@ typedef enum {
     PS_APP_VIDEO_MODE_ERR_TIMEOUT = -3
 } PsAppVideoModeResult;
 
-u8 PsAppVideoMode_HardwareMask(u32 status);
+#define PS_APP_VIDEO_CANVAS_MASK 0x0fU
 u8 PsAppVideoMode_SelectSink(const PsAppHdmiEdidInfo *edid,
                              const VideoOutBuildCapabilities *capabilities,
                              VideoEdidSelection *selection);

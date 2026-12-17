@@ -24,6 +24,7 @@ expected_reqp_1577_outputs = [
 [methodology]
 expected_dynamic_timing1_clocks = [
   "evip_480_serdes",
+  "evip_sd_serdes",
   "evip_720_serdes",
   "evip_1080p30_serdes",
   "evip_1080p60_serdes",
@@ -40,20 +41,20 @@ TIMING-9 = 1
 profile_zero_critical_rules = ["CDC-10", "CDC-11", "CDC-12"]
 
 [cdc.combined_critical_counts]
-"CDC-4" = 8
+"CDC-4" = 0
 "CDC-10" = 0
 "CDC-11" = 0
 "CDC-12" = 0
 
 [cdc.profile_expected_critical_counts]
-"CDC-4" = 2
+"CDC-4" = 0
 
 [cdc.gray_pointer_paths]
 read_source_regex = "u_audio_fifo/rd_gray_reg\\[4:0\\]/C$"
 read_destination_regex = "u_audio_fifo/rd_gray_wsync1_reg\\[4:0\\]/D$"
 write_source_regex = "u_audio_fifo/wr_gray_reg\\[4:0\\]/C$"
 write_destination_regex = "u_audio_fifo/wr_gray_rsync1_reg\\[4:0\\]/D$"
-combined_per_direction = 4
+combined_per_direction = 5
 profile_per_direction = 1
 
 [hold_fix]
@@ -99,14 +100,14 @@ minimum_slack_ns = 0.0
 [[profiles]]
 id = 0
 name = "480p60"
-ref_period_ns = 7.943
+ref_period_ns = 53.6363636364
 clock_prefix = "evip_480"
 ref_pin = "CLKIN1"
-ref_clock = "clkout2_raw"
+ref_clock = "vga_raw"
 case_value = 1
-clkout0_divide_f = 5.0
-clkout1_divide = 25
-clkout2_divide = 25
+clkout0_divide_f = 8.0
+clkout1_divide = 40
+clkout2_divide = 40
 clkout3_divide = 5
 pixel_clock_hz = 25175000
 h_total = 800
@@ -119,7 +120,7 @@ v_sync_start = 490
 [[profiles]]
 id = 1
 name = "720p60"
-ref_period_ns = 6.7340067
+ref_period_ns = 72.7272727273
 clock_prefix = "evip_720"
 ref_pin = "CLKIN2"
 ref_clock = "hd_ref_raw"
@@ -139,7 +140,7 @@ v_sync_start = 725
 [[profiles]]
 id = 2
 name = "1080p30"
-ref_period_ns = 6.7340067
+ref_period_ns = 72.7272727273
 clock_prefix = "evip_1080p30"
 ref_pin = "CLKIN2"
 ref_clock = "hd_ref_raw"
@@ -159,7 +160,7 @@ v_sync_start = 1084
 [[profiles]]
 id = 3
 name = "1080p60"
-ref_period_ns = 6.7340067
+ref_period_ns = 72.7272727273
 clock_prefix = "evip_1080p60"
 ref_pin = "CLKIN2"
 ref_clock = "hd_ref_raw"

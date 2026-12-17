@@ -24,6 +24,10 @@ static int xQueueReceive(void *q, PsAppInputEvent *out, int t) {
     return 1;
 }
 #include "Input/Src/ps_app_input.c"
+#include "Gamepad/pad_profile.h"
+void PadStorage_Start(void) {}
+int PadStorage_Post(const PadJob *job) {(void)job;return 0;}
+int PadStorage_Result(PadJob *job) {(void)job;return 0;}
 TickType_t PsAppTime_MsToTicksCeil(uint32_t ms) { return (ms+9)/10; }
 static PsAppInputState state;
 static PsAppInputContext ctx={.state=&state};
@@ -84,12 +88,40 @@ int main(void) {
     events[(tail-1)%16].data.report[7]=100;
     tick(4,2,128);
     queue_pad(0); tick(20,3,0);
+    const unsigned y=PS_XINPUT_BUTTON_MASK_Y, start=PS_XINPUT_BUTTON_MASK_START;
+    queue_pad(y|1); tick(12,4,0); assert(state.shortcut==1);
+    queue_pad(1); tick(12,5,0); assert(!state.shortcut);
+    queue_pad(0);queue_pad(y|2);tick(10,6,0);assert(state.shortcut==2);
+    queue_pad(y);tick(4,7,0);assert(!state.shortcut);
+    queue_pad(y|start);tick(4,8,0);assert(state.shortcut==4);
+    unsigned epoch=state.shortcut_epoch;
+    queue_pad(y);queue_pad(y|start);tick(4,9,0);
+    assert(state.shortcut==4 && state.shortcut_epoch!=epoch);
+    queue_pad(start);tick(5,10,0);assert(!state.shortcut);
+    queue_pad(0);queue_pad(start);tick(5,11,8);
+    queue_pad(0);tick(20,12,0);
+    queue_pad(y);events[(tail-1)%16].data.report[9]=100;
+    tick(2,13,0);assert(state.shortcut==1);
+    queue_pad(0);tick(5,14,0);
+    queue_pad(start|PS_XINPUT_BUTTON_MASK_BACK);tick(5,15,12);
+    assert(state.shortcut==8);
+    queue_pad(0);tick(20,16,0);
 
     PsAppInput_EndGame(&ctx);
     PsAppInput_ApplyUsbDetached(&ctx,ctx.active_device_generation);
-    PsAppInputUsbDeviceInfo sw={.vendor_id=0x057e,.product_id=0x2009,
+    /* Three test sessions must not consume any physical USB generations. */
+    for(int i=0;i<2;i++) {
+        queue_pad(0);tick(1,0,0);
+        PsAppInput_ApplyUsbDetached(&ctx,ctx.active_device_generation);
+    }
+    assert(ctx.active_device_generation==3 && !ctx.physical_generation);
+    PsAppInputUsbDeviceInfo sw={.vendor_id=0x057e,.product_id=0x2009,.device_generation=1,
         .interface_class=3,.ep_in_addr=0x81,.ep_out_addr=1};
     assert(PsAppInput_ApplyUsbAttached(&ctx,&sw)==XST_SUCCESS);
+    assert(PsAppInput_ApplyUsbAttached(&ctx,&sw)==XST_FAILURE);
+    assert(ctx.active_device_generation==1 && state.active);
+    queue_pad(b);tick(1,0,0);
+    assert(!state.buttons && !ctx.active_device.synthetic);
     u8 report[13]={0x30,0,0,8,0,0,0,8,128,0,8,128,0};
     assert(PsAppInput_UpdateFromReport(&ctx,ctx.active_device_generation,report,sizeof report)==XST_SUCCESS);
     assert(state.buttons==a);

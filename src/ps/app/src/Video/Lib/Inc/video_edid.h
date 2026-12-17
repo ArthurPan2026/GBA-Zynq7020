@@ -30,10 +30,12 @@ typedef enum {
     VIDEO_EDID_STATUS_TOO_MANY_BLOCKS = -5,
     VIDEO_EDID_STATUS_MALFORMED = -6,
     VIDEO_EDID_STATUS_NO_COMMON_MODE = -7,
-    VIDEO_EDID_STATUS_CAPACITY = -8
+    VIDEO_EDID_STATUS_CAPACITY = -8,
+    VIDEO_EDID_STATUS_HPD_CHANGED = -9
 } VideoEdidStatus;
 
-/* The callback returns 0 on success and nonzero on failure. block_index is absolute. */
+/* VIDEO_EDID_STATUS_HPD_CHANGED invalidates the entire read, including optional blocks.
+ * The callback returns 0 on success and nonzero on failure. block_index is absolute. */
 typedef int (*VideoEdidReadBlockFn)(void *context, uint8_t block_index,
                                     uint8_t block[VIDEO_EDID_BLOCK_SIZE]);
 
@@ -41,6 +43,29 @@ typedef struct {
     VideoEdidReadBlockFn read_block;
     void *context;
 } VideoEdidReader;
+
+/* Synchronous transfer at <=100 kHz. Use 7-bit addresses, repeated START
+ * between messages, NACK the final read byte and STOP only at the end.
+ * Return zero only on complete success. */
+typedef struct {
+    uint8_t address;
+    uint8_t read;
+    uint8_t *data;
+    size_t length;
+} VideoEdidMessage;
+
+typedef struct {
+    void *context;
+    int (*transfer)(void *context, const VideoEdidMessage *messages, size_t count);
+    /* Zero while disconnected, otherwise a new nonzero value on each HPD rise. */
+    uint32_t (*connection_id)(void *context);
+    uint32_t active_id;
+} VideoEdidDdc;
+
+/* Use as VideoEdidReader.read_block with a per-port VideoEdidDdc context.
+ * A discovery begins with block zero. Serialize calls on each port. */
+int VideoEdid_DdcReadBlock(void *context, uint8_t index,
+                           uint8_t block[VIDEO_EDID_BLOCK_SIZE]);
 
 typedef struct {
     uint32_t pixel_clock_khz;

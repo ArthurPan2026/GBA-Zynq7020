@@ -23,7 +23,7 @@ static void fake_write(void *context, uint32_t offset, uint32_t value) {
     fake->writes++;
 }
 
-static VideoOutBuildCapabilities make_caps(uint8_t mask, uint8_t dvi_only,
+static VideoOutBuildCapabilities make_caps(uint16_t mask, uint8_t dvi_only,
                                            uint8_t audio_enabled) {
     VideoOutBuildCapabilities caps;
     memset(&caps, 0, sizeof(caps));
@@ -108,6 +108,11 @@ static void test_common_mode_and_tmds_limit(void) {
     make_hdmi_edid(&sink, 75U);
     add_vic(&sink, 4U);
     add_vic(&sink, 34U);
+    add_vic(&sink, 16U);
+    add_vic(&sink, 19U);
+    assert(PsAppVideoMode_SelectSink(&sink, &caps, &selection) == 1U);
+    assert(selection.profile_index == PS_APP_VIDEO_MODE_720P60);
+    caps.output_mode_mask &= ~VIDEO_OUT_MODE_VIC_4_MASK;
     assert(PsAppVideoMode_SelectSink(&sink, &caps, &selection) == 1U);
     assert(selection.profile_index == PS_APP_VIDEO_MODE_1080P30);
 
@@ -171,7 +176,7 @@ static void test_evip_mode_commit_contract(void) {
                                   VIDEO_OUT_COLOR_RGB, 1U, 0U, 1U) == 0);
     assert(fake.regs[1] == ((1080U << 16) | 1920U));
     assert((fake.regs[0] & 1U) != 0U);
-    assert(((fake.regs[0] >> 1) & 3U) == 3U);
+    assert(((fake.regs[0] >> 9) & 15U) == 3U);
     assert((fake.regs[0] & (1U << 3)) != 0U);
     assert((fake.regs[0] & (1U << 5)) != 0U);
     assert(fake.writes == 2U);
@@ -183,8 +188,12 @@ static void test_evip_mode_commit_contract(void) {
 }
 
 int main(void) {
-    assert(PsAppVideoMode_HardwareMask(0U) == 1U);
-    assert(PsAppVideoMode_HardwareMask(3U << 6) == 3U);
+    FakeVideoOut hardware = {0};
+    VideoOutIo io = {.context=&hardware, .read_reg=fake_read, .write_reg=fake_write};
+    VideoOutBuildCapabilities caps;
+    hardware.regs[7] = VIDEO_OUT_MODE_VIC_19_MASK | PS_APP_VIDEO_CANVAS_MASK;
+    assert(VideoOut_GetBuildCapabilities(&io, &caps) == 0);
+    assert(caps.output_mode_mask == 0x10fU);
     test_mode_selection_uses_build_capabilities();
     test_common_mode_and_tmds_limit();
     test_gba_integer_scale_geometry();

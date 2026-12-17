@@ -1,26 +1,29 @@
 {
   "schema_version": 1,
-  "recipe_revision": 4,
+  "recipe_revision": 5,
   "part": "xc7z020clg400-1",
   "board_part": "digilentinc.com:zybo-z7-20:part0:1.2",
   "top": "zynq_gba_system_wrapper",
   "files": [
+    "ip-repo/led-controller/ip_repo/component.xml",
+    "ip-repo/led-controller-DEPENDENCY-LOCK.json",
     "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json",
-    "ip-repo/embedded-audio-ip/ip_repo/panfpga/embedded_audio_ip/component.xml",
+    "ip-repo/embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml",
     "config/ps-pl-contract.json",
     "scripts/vivado/embedded_video_ip_consumer.tcl",
     "scripts/vivado/embedded_video_ip_bd.tcl",
     "src/constraints/zybo_z7_20.xdc",
-    "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/component.xml"
+    "ip-repo/embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/component.xml"
   ],
   "source_roots": [
+    "ip-repo/led-controller/ip_repo/src",
     "ip-repo/embedded-audio-ip/ip/adapters",
     "ip-repo/embedded-audio-ip/ip/constraints",
-    "ip-repo/embedded-audio-ip/ip_repo/panfpga/embedded_audio_ip/src",
+    "ip-repo/embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/src",
     "src/rtl",
     "vivado/gba-zynq7020.srcs/sources_1",
     "src/constraints",
-    "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src",
+    "ip-repo/embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/src",
     "ip-repo/embedded-video-ip/ip_repo/if"
   ]
 }

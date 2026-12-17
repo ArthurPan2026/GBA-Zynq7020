@@ -431,22 +431,26 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
             ])
         path.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
-    def write_cdc(self, path: Path, cdc4: int = 8, cdc10: int = 0, cdc12: int = 0) -> None:
+    def write_cdc(self, path: Path, cdc6: int = 10, cdc10: int = 0, cdc12: int = 0,
+                  pixel: str = "") -> None:
         rows = [
             "CDC Report",
-            f"CDC-4   Critical  {cdc4}  Multi-bit unknown CDC circuitry",
+            f"CDC-6   Warning  {cdc6}  Multi-bit synchronized with ASYNC_REG property",
             f"CDC-10  Critical  {cdc10}  Combinational logic detected before a synchronizer",
             f"CDC-12  Critical  {cdc12}  Multi-clock fan-in to synchronizer",
             "CDC-3   Info       4  1-bit synchronized with ASYNC_REG property",
         ]
-        for index in range(cdc4 // 2):
+        for index in range(cdc6 // 2):
+            source = pixel or "evip_" + ("480", "sd", "720", "1080p30", "1080p60")[index] + "_pixel"
+            rows.extend([f"Source Clock: {source}", "Destination Clock: clk_fpga_1"])
             rows.append(
-                f"  {index + 1} CDC-4 Critical Multi-bit unknown CDC circuitry 0 "
+                f"  {index + 1} CDC-6 Warning Multi-bit synchronized with ASYNC_REG property 2 "
                 "Max Delay Datapath Only top/u_audio_fifo/rd_gray_reg[4:0]/C "
                 "top/u_audio_fifo/rd_gray_wsync1_reg[4:0]/D"
             )
+            rows.extend(["Source Clock: clk_fpga_1", f"Destination Clock: {source}"])
             rows.append(
-                f"  {index + 1} CDC-4 Critical Multi-bit unknown CDC circuitry 0 "
+                f"  {index + 1} CDC-6 Warning Multi-bit synchronized with ASYNC_REG property 2 "
                 "Max Delay Datapath Only top/u_audio_fifo/wr_gray_reg[4:0]/C "
                 "top/u_audio_fifo/wr_gray_rsync1_reg[4:0]/D"
             )
@@ -486,7 +490,7 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
             (mode / "profile_clock_map.tsv").write_text(
                 "\n".join(
                     [f"{suffix}_clock_name={clock_names[suffix]}" for suffix in clock_dividers]
-                    + [f"{suffix}_period_ns={period * divider / 5:.6f}" for suffix, divider in clock_dividers.items()]
+                    + [f"{suffix}_period_ns={period * divider / 54:.6f}" for suffix, divider in clock_dividers.items()]
                 ) + "\n",
                 encoding="utf-8",
             )
@@ -520,11 +524,11 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
                 mode / "methodology.rpt",
                 dict(self.policy["methodology"]["profile_expected_warning_counts"]),
             )
-            self.write_cdc(mode / "cdc.rpt", cdc4=2, cdc10=0, cdc12=0)
+            self.write_cdc(mode / "cdc.rpt", cdc6=2, pixel=clock_names["pixel"])
             self.write_bus_skew(mode / "bus_skew.rpt")
             (mode / "clocks.rpt").write_text(
                 "\n".join(
-                    f"{clock_names[suffix]} {period * divider / 5:.3f} {{0.000 1.000}} P,G,A {{source}}"
+                    f"{clock_names[suffix]} {period * divider / 54:.3f} {{0.000 1.000}} P,G,A {{source}}"
                     for suffix, divider in clock_dividers.items()
                 ) + "\n", encoding="utf-8",
             )
@@ -598,11 +602,20 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
                 expected_counts,
                 timing1_clocks,
             )[0])
-            self.write_cdc(cdc, cdc4=8, cdc10=0, cdc12=0)
+            self.write_cdc(cdc)
             self.assertTrue(gate_helper.combined_cdc_gate(cdc, self.policy)[0])
-            self.write_cdc(cdc, cdc4=6, cdc10=0, cdc12=0)
+            cdc.write_text(cdc.read_text().replace("evip_sd_pixel", "evip_480_pixel"))
             self.assertFalse(gate_helper.combined_cdc_gate(cdc, self.policy)[0])
-            self.write_cdc(cdc, cdc4=8, cdc10=1, cdc12=0)
+            self.write_cdc(cdc)
+            original = cdc.read_text()
+            for bad in (original + "CDC-4 Critical 1 Multi-bit unknown CDC circuitry\n",
+                        original.replace("property 2 ", "property 1 ", 1),
+                        original.replace("Max Delay Datapath Only", "False Path", 1)):
+                cdc.write_text(bad)
+                self.assertFalse(gate_helper.combined_cdc_gate(cdc, self.policy)[0])
+            self.write_cdc(cdc, cdc6=6, cdc10=0, cdc12=0)
+            self.assertFalse(gate_helper.combined_cdc_gate(cdc, self.policy)[0])
+            self.write_cdc(cdc, cdc10=1)
             self.assertFalse(gate_helper.combined_cdc_gate(cdc, self.policy)[0])
 
     def test_static_profile_reports_are_all_required_and_independently_gated(self) -> None:
@@ -668,15 +681,15 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
 
     def test_profile_manifest_matches_the_vendored_drp_table_and_xdc(self) -> None:
         root = Path(__file__).resolve().parents[2]
-        package = root / "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src"
+        package = root / "ip-repo/embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/src"
         rtl = package / "hdmi_clock_profile_mux.sv"
-        xdc = root / "ip-repo/embedded-video-ip/ip_repo/panfpga/embedded_video_ip/src/embedded_video_ip_clocks.xdc"
+        xdc = root / "ip-repo/embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/src/embedded_video_ip_clocks.xdc"
         self.assertTrue(rtl.is_file())
         self.assertTrue(xdc.is_file())
         rtl_text = " ".join(rtl.read_text(encoding="utf-8").split())
         xdc_text = xdc.read_text(encoding="utf-8")
         expected_dividers = {
-            0: [5, 25, 25, 5],
+            0: [8, 40, 40, 5],
             1: [2, 10, 10, 5],
             2: [2, 10, 10, 5],
             3: [1, 5, 5, 5],
@@ -694,7 +707,9 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
                 "pixel": profile["clkout2_divide"],
                 "monitor": profile["clkout3_divide"],
             }
-            default_dividers = {"serial": 5, "serdes": 25, "pixel": 25, "monitor": 5}
+            pll_divide = 59 if profile["id"] == 0 else 80
+            self.assertAlmostEqual(profile["ref_period_ns"], 20 * pll_divide / 22)
+            default_dividers = {"serial": 8, "serdes": 40, "pixel": 40, "monitor": 5}
             for suffix, divider in actual_dividers.items():
                 numerator = default_dividers[suffix]
                 divisor = math.gcd(numerator, int(divider))
@@ -704,7 +719,9 @@ puts [qor_hold_audit_matches_current {{{audit}}} {{{checkpoint}}} {{{policy}}} {
                     xdc_text,
                     rf"create_generated_clock -name {prefix}_{suffix} .*?-multiply_by {multiply_by} -divide_by {divide_by} ",
                 )
-        self.assertIn("(output_id == 2'd0) ? 5 : (output_id == 2'd3) ? 5 : 25", rtl_text)
+        self.assertIn(".CLKFBOUT_MULT_F(54.0)", rtl_text)
+        self.assertIn(".CLKOUT0_DIVIDE(80), .CLKOUT1_DIVIDE(59), .CLKOUT2_DIVIDE(55)", rtl_text)
+        self.assertIn("(output_id == 2'd0) ? 8 : (output_id == 2'd3) ? 5 : 40", rtl_text)
         self.assertIn("(output_id == 2'd0) ? 2 : (output_id == 2'd3) ? 5 : 10", rtl_text)
         self.assertIn("(output_id == 2'd0) ? 1 : 5", rtl_text)
 

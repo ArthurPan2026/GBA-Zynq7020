@@ -1,7 +1,8 @@
 {
   "schema_version": 1,
   "abi_magic": "0x5A474241",
-  "abi_version": "0x00020001",
+  "abi_version": "0x00020002",
+  "led_controller": {"base": "0x43030000", "control": 0, "status": 4, "peak_shift": 16},
   "capabilities": {
     "MEMORY_LIFECYCLE": 0,
     "ATOMIC_SNAPSHOT": 1,
