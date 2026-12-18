@@ -2,7 +2,9 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
-## v1.1.5
+## v1.1.5 (2026-12-18)
+
+- Check inventory, interfaces and host tests before invoking Vivado. Reuse 64 hardware outputs after validating matching inputs, reports, artifact hashes and the bitstream inside the XSA.
 
 - Pair EmbeddedAudioIP 1.0.0 with the Zynq driver. Protect source changes on both outputs and wait for DAC quiet before codec mute.
 - Bank the 240 × 160 history and move two shallow cheat memories to LUTRAM. Keep the video line buffers and the original frame precision.

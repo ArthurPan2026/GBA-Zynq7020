@@ -8,7 +8,7 @@
 
 用 `python -m unittest discover -s tests/host -p test_input_handoff.py` 回归交接、短按、断开和重新加载。
 
-## v1.1.4 手柄设置
+## v1.1.5 手柄设置
 
 连接 USB 手柄或其无线接收器。按 Y 或使用板载 SW2 打开设置，选择 **Controller / 手柄**。手柄没有可用的菜单键时，可用板载 BTN2、BTN1 移动，SW0 确认，SW1 返回。首次启动默认英文，通过 **Language / 语言** 切换。手柄设置和界面语言分别保存。
 

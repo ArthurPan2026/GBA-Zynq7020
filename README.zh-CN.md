@@ -4,9 +4,9 @@
 
 在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.5 默认使用英文，可在系统设置中切换为简体中文。
 
-**v1.1.5 源码版** 已接入 EmbeddedAudioIP 1.0.0，调整帧历史缓存和金手指存储的映射。请配套构建硬件与应用。下方下载链接保留上一个正式版本。
+**v1.1.5** 集成 EmbeddedAudioIP 1.0.0，在游戏加载、重启和回溯时平滑切换音频。帧历史与金手指缓存重新分配后，节省 10.5 块 BRAM 和 1,899 个 LUT。请使用同一发布包内的硬件与应用。
 
-[下载 v1.1.4](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.4) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
+[下载 v1.1.5](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.5) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
 
 **v1.1.4**　修复即时存档与游戏数据重叠的问题，改进卡带 GPIO、Flash 和实时时钟识别。自动模式仍优先选择 1080p60。20 份重点样本均在实板按键后进入后续画面，其中 4 份在 v1.1.3 上曾受阻。[存档迁移与兼容性](docs/zh-CN/architecture.md#即时存档与卡带兼容性) · [手柄设置](docs/zh-CN/input.md)
 
@@ -30,20 +30,20 @@
 
 ## 性能实测
 
-**表 1　v1.1.4 在 Zybo Z7-20 上的第一关开场实测。** 每档使用同一份日文版测试副本，独立测量 10 秒。输入列按 EmbeddedVideoIP 接收的帧起始事件统计。
+**表 1　v1.1.5 在 Zybo Z7-20 上的四档实测。** 每档从菜单载入 MechPlatoon 后独立测量 10 秒。输入列按 EmbeddedVideoIP 接收的帧起始事件统计。
 
 | 模式 | 捕获 (fps) | PS 提交 (fps) | 输入 (fps) | 欠拍 / 目标周期 | 比例 (ppm) |
 |---|---:|---:|---:|---:|---:|
-| 480p60 | 59.30 | 59.30 | 59.90 | 0 / 166533605 | 0 |
-| 720p60 | 59.30 | 59.30 | 59.90 | 0 / 166532906 | 0 |
-| 1080p30 | 59.30 | 59.30 | 30.00 | 0 / 166533345 | 0 |
-| 1080p60 | 59.40 | 59.40 | 60.00 | 0 / 166807031 | 0 |
+| 480p60 | 59.40 | 59.30 | 59.90 | 32828 / 166670239 | 196 |
+| 720p60 | 59.30 | 59.30 | 60.00 | 32919 / 166670295 | 197 |
+| 1080p30 | 59.30 | 59.40 | 30.00 | 33040 / 166670295 | 198 |
+| 1080p60 | 59.30 | 59.30 | 60.00 | 32889 / 166670272 | 197 |
 
-另行检查了 20 个启动窗口和 24 个运行窗口，均未记录新增欠拍、DMA 错误或故障。[测量方法](docs/zh-CN/performance.md) · [运行编号及范围](docs/zh-CN/verification.md)
+四档欠拍率均低于 600 ppm，未记录 DMA 错误或故障。[测量方法](docs/zh-CN/performance.md) · [运行编号及范围](docs/zh-CN/verification.md)
 
 ## 快速开始
 
-备份 SD 卡，下载上一版 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) 或从 v1.1.5 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝旧快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
+备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.5/BOOT.BIN) 或从 v1.1.5 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝旧快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
 
 ## 源码构建
 

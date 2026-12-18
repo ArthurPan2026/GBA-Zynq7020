@@ -4,7 +4,11 @@
 
 ## v1.1.5 audio and storage
 
+[BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.5/BOOT.BIN) is 9,620,336 bytes with SHA-256 `d96ed2c18012799a136efb42c242ddb3cf7220b22b6bbe890caeaa6dcdf9a455`. QSPI release run `20261218T053916Z-d5eb87d9dc` used the image from boot run `20261218T050726Z-66a9ad828e`. Vitis 2025.2.1 reported successful erase, blank check, programming and readback verification at offset 0 on the W25Q128JV. Runtime tests used JTAG.
+
 Both columns use the post-route `hold_util_after.rpt` for Zybo Z7-20 in Vivado 2025.2.1. Run IDs are `20261217T194531Z-cb71986ed6` and `20261218T045106Z-c88c375723` respectively. The two LUT subcategories sum to the total. The memory percentage uses the 17,400 memory-capable LUTs as denominator.
+
+![Post-route utilization and counts. BRAM falls from 132 to 121.5 tiles while slice occupancy rises to 96.83%.](../architecture/resource-use.svg)
 
 | | v1.1.4 | v1.1.5 | Δ | v1.1.5 % |
 |---|---:|---:|---:|---:|
@@ -25,15 +29,15 @@ All four static clock scenarios have WNS +0.519 ns and WHS +0.206 ns, with zero 
 - Temporary Zybo Z7-20 JTAG run `20261218T050750Z-4bf03f4718` passed MechPlatoon launch, input, return to menu, four display modes and runtime checks. The table uses separate ten-second windows after loading.
 - Across eight snapshots from smoke, four modes and final runtime checks, frame and playback counters each advanced by 24,000,057 in epoch 2. Underruns, maximum gap, monitor drops and PCM overflow stayed at zero.
 - `tests/board/audio_guard_stress.py` checked 82 snapshots in 16 menu cycles. With I²S selected before gameplay, `--game` checked 98 snapshots in 24 cycles, including 93 with nonzero data in both channels. Tests covered mute, DAC swap, rejection of 44.1 kHz, restoring 48 kHz, menu routing and rejecting route changes during play. Digital rail count stayed at zero. The launch suite requires HDMI audio. It initially failed with I²S muted and passed after restoring HDMI in the menu.
-- No J7 analog capture, QSPI write or power-cycle test was performed for this build. The board results cannot rule out analog transients or resolve the serializer timing exception.
+- No J7 analog capture or power-cycle test was performed. Digital counters cannot rule out analog transients.
 - 94 Python tests, 14 host C groups and 14 regular XSim benches passed in addition to the five targeted tests below. Run `20261218T050708Z-58ea4e6e38` reused 64 verified hardware outputs. The backend took 4.35 seconds including preflight, without Vivado implementation. BOOT.BIN, bitstream and ELF hashes matched the first successful build.
 
-| Mode | Capture fps | PS submit fps | Video input fps | Missing cycles ppm |
-|---|---:|---:|---:|---:|
-| 480p60 | 59.40 | 59.30 | 59.90 | 196 |
-| 720p60 | 59.30 | 59.30 | 60.00 | 197 |
-| 1080p30 | 59.30 | 59.40 | 30.00 | 198 |
-| 1080p60 | 59.30 | 59.30 | 60.00 | 197 |
+| Mode | Capture fps | PS submit fps | Video input fps | Missed / target cycles | Ratio ppm | Run ID |
+|---|---:|---:|---:|---:|---:|---|
+| 480p60 | 59.40 | 59.30 | 59.90 | 32828 / 166670239 | 196 | 20261218T051401Z-fc15e082bf |
+| 720p60 | 59.30 | 59.30 | 60.00 | 32919 / 166670295 | 197 | 20261218T051438Z-e529ab00d3 |
+| 1080p30 | 59.30 | 59.40 | 30.00 | 33040 / 166670295 | 198 | 20261218T051516Z-5c31e18b3e |
+| 1080p60 | 59.30 | 59.30 | 60.00 | 32889 / 166670272 | 197 | 20261218T051553Z-97d04f3666 |
 
 With Vivado 2025.2.1 on PATH, run `python3 tests/rtl/run_gba_balance.py`. Five XSim tests passed, covering one million history and FIFO cycles, single-clock transitions, opposite full-scale inputs, backpressure and overflow, 15 forced monitor drops and 1,700 frames with reconstruction and TX protection active. The external reference clock model does not verify the board PLL or analog distortion.
 

@@ -2,6 +2,10 @@
 
 **English** · [简体中文](../zh-CN/performance.md) · [Home](../../README.md)
 
+## Four display modes in v1.1.5
+
+Each 10-second window followed a fresh load of MechPlatoon from the menu. Missed cycles accounted for 196–198 ppm, below the 600 ppm limit. The longest burst was eight cycles. Both capture and submission gaps peaked at 20 ms. The previous release used a different game and scene, so these results cannot establish a change in performance between versions. See [counts and run IDs](verification.md).
+
 ## Interpreting v1.1.4 measurements
 
 The [four-mode checks](verification.md) used 10-second windows in the same level. With automatic rewind off, short startup windows on 20 images also recorded no new missed cycles. The main sessions logged three skipped frames while a writer was active. Assess frame counters, CPU progress and visible responses separately.

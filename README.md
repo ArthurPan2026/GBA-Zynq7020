@@ -4,9 +4,9 @@
 
 An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.5 interface defaults to English and offers Simplified Chinese.
 
-**v1.1.5 source build** integrates EmbeddedAudioIP 1.0.0 and repacks the frame history and cheat buffers. Build the matching hardware and application together. The download below is the previous release.
+**v1.1.5** integrates EmbeddedAudioIP 1.0.0 and smooths audio transitions on load, restart and rewind. Repacking frame history and cheat storage saves 10.5 BRAM tiles and 1,899 LUTs. Use the hardware and application from the same release.
 
-[Download v1.1.4](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.4) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
+[Download v1.1.5](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.5) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
 
 **v1.1.4** isolates save states from game memory and improves cartridge GPIO, Flash and RTC detection. Auto still prefers 1080p60. All 20 targeted images advanced beyond the title on hardware after button input, including four that stalled on v1.1.3. [Save migration and compatibility](docs/en/architecture.md#save-states-and-cartridge-compatibility) · [Gamepad setup](docs/en/input.md)
 
@@ -30,20 +30,20 @@ An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. 
 
 ## Measured performance
 
-**Table I. Level 1 introduction on the Zybo Z7-20, v1.1.4.** Each mode uses a separate 10 s window with the same Japanese game image. Input counts start-of-frame events accepted by EmbeddedVideoIP.
+**Table I. MechPlatoon on the Zybo Z7-20, v1.1.5.** Each 10 s window starts after loading the game from the menu. Input counts start-of-frame events accepted by EmbeddedVideoIP.
 
 | Mode | Capture (fps) | PS submit (fps) | Input (fps) | Missed / target cycles | Ratio (ppm) |
 |---|---:|---:|---:|---:|---:|
-| 480p60 | 59.30 | 59.30 | 59.90 | 0 / 166533605 | 0 |
-| 720p60 | 59.30 | 59.30 | 59.90 | 0 / 166532906 | 0 |
-| 1080p30 | 59.30 | 59.30 | 30.00 | 0 / 166533345 | 0 |
-| 1080p60 | 59.40 | 59.40 | 60.00 | 0 / 166807031 | 0 |
+| 480p60 | 59.40 | 59.30 | 59.90 | 32828 / 166670239 | 196 |
+| 720p60 | 59.30 | 59.30 | 60.00 | 32919 / 166670295 | 197 |
+| 1080p30 | 59.30 | 59.40 | 30.00 | 33040 / 166670295 | 198 |
+| 1080p60 | 59.30 | 59.30 | 60.00 | 32889 / 166670272 | 197 |
 
-Across 20 additional startup windows and 24 gameplay windows, counters recorded no missed cycles, DMA errors or faults. [Methods](docs/en/performance.md) · [Run IDs and scope](docs/en/verification.md)
+All four modes stayed below 600 ppm with zero DMA errors or faults. [Methods](docs/en/performance.md) · [Run IDs and scope](docs/en/verification.md)
 
 ## Quick start
 
-Back up your card. Download the previous [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) or build it from v1.1.5 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The new loader rejects old snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
+Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.5/BOOT.BIN) or build it from v1.1.5 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The new loader rejects old snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
 
 ## Build from source
 

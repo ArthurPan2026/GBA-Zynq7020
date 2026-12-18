@@ -1,5 +1,72 @@
 {
   "release": {
+    "version": "1.1.5",
+    "date": "2026-12-18",
+    "hardware_run": "20261218T050708Z-58ea4e6e38",
+    "routed_reports_run": "20261218T045106Z-c88c375723",
+    "platform_run": "20261218T050714Z-a0d98988c5",
+    "app_run": "20261218T050718Z-3bbd0b8817",
+    "boot_run": "20261218T050726Z-66a9ad828e",
+    "app_sha256": "77fce3231c193b6cece8f65d0a696cc235e1b85eb8093264d3484086774bf5b1",
+    "boot_sha256": "d96ed2c18012799a136efb42c242ddb3cf7220b22b6bbe890caeaa6dcdf9a455",
+    "qspi_run": "20261218T053916Z-d5eb87d9dc",
+    "qspi_programmed": true,
+    "qspi_verify": true,
+    "qspi_offset": 0,
+    "qspi_bytes": 9620336,
+    "qspi_blank_check": true,
+    "power_cycle": "unverified",
+    "wns_ns": 0.519,
+    "whs_ns": 0.206,
+    "serializer_min_period_slack_ns_1080p60": -0.32,
+    "mode_runs": {
+      "480p60": "20261218T051401Z-fc15e082bf",
+      "720p60": "20261218T051438Z-e529ab00d3",
+      "1080p30": "20261218T051516Z-5c31e18b3e",
+      "1080p60": "20261218T051553Z-97d04f3666"
+    },
+    "resources": {
+      "BRAM": [
+        132,
+        121.5,
+        140
+      ],
+      "LUT": [
+        36803,
+        34904,
+        53200
+      ],
+      "FF": [
+        37621,
+        38295,
+        106400
+      ],
+      "DSP": [
+        27,
+        31,
+        220
+      ],
+      "Slice": [
+        12810,
+        12878,
+        13300
+      ]
+    },
+    "resource_columns": [
+      "v1.1.4",
+      "v1.1.5",
+      "available"
+    ],
+    "release_notes": {
+      "python_tests": 94,
+      "host_c_groups": 14,
+      "xsim_benches": 14,
+      "additional_xsim_tests": 5,
+      "menu_stress_cycles": 16,
+      "game_stress_cycles": 24
+    }
+  },
+  "save_state_release": {
     "version": "1.1.4",
     "date": "2026-12-18",
     "hardware_run": "20261217T194531Z-cb71986ed6",
@@ -142,6 +209,10 @@
     }
   ],
   "windows": [
+    {"series":"20261218T051401Z-fc15e082bf","mode":"480p60","window":1,"valid":1,"game":1,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":0,"miss_end":32828,"cycles_missing_delta":32828,"target_cycles_delta":166670239,"cycles_missing_ppm":196,"budget_ok":1,"peak_miss":8,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"ahead":16385,"dma_errors":0,"consecutive":0,"passed":true},
+    {"series":"20261218T051438Z-e529ab00d3","mode":"720p60","window":1,"valid":1,"game":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":32919,"cycles_missing_delta":32919,"target_cycles_delta":166670295,"cycles_missing_ppm":197,"budget_ok":1,"peak_miss":8,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"ahead":16383,"dma_errors":0,"consecutive":0,"passed":true},
+    {"series":"20261218T051516Z-5c31e18b3e","mode":"1080p30","window":1,"valid":1,"game":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":30,"miss_start":0,"miss_end":33040,"cycles_missing_delta":33040,"target_cycles_delta":166670295,"cycles_missing_ppm":198,"budget_ok":1,"peak_miss":8,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"ahead":16387,"dma_errors":0,"consecutive":0,"passed":true},
+    {"series":"20261218T051553Z-97d04f3666","mode":"1080p60","window":1,"valid":1,"game":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":32889,"cycles_missing_delta":32889,"target_cycles_delta":166670272,"cycles_missing_ppm":197,"budget_ok":1,"peak_miss":8,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"ahead":16384,"dma_errors":0,"consecutive":0,"passed":true},
     {"series":"20261217T215617Z-fcfaefd6ca","mode":"480p60","game":1,"window":1,"valid":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166533605,"cycles_missing_ppm":0,"budget_ok":1,"peak_miss":0,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"ahead":16385,"dma_errors":0,"consecutive":0,"passed":true},
     {"series":"20261217T215617Z-fcfaefd6ca","mode":"720p60","game":1,"window":1,"valid":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166532906,"cycles_missing_ppm":0,"budget_ok":1,"peak_miss":0,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"ahead":16390,"dma_errors":0,"consecutive":0,"passed":true},
     {"series":"20261217T215617Z-fcfaefd6ca","mode":"1080p30","game":1,"window":1,"valid":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":30,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166533345,"cycles_missing_ppm":0,"budget_ok":1,"peak_miss":0,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"ahead":16384,"dma_errors":0,"consecutive":0,"passed":true},

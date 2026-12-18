@@ -86,16 +86,21 @@ def check():
     records = [(DOCS / lang / 'verification.md') for lang in ('en', 'zh-CN')]
     run_ids = [dict(re.findall(r'^\| (\d+p\d+) \| .*?\| (\d+T\d+Z-\w+) \|$', read(doc).split('## ' + version, 1)[1].split('\n## ', 1)[0], re.M))
                for doc in records]
-    require(set(run_ids[0].values()) == {evidence['release']['mode_series']}, 'Incorrect release session')
+    require(run_ids[0] == evidence['release']['mode_runs'], 'Incorrect release sessions')
     require(run_ids[0] == run_ids[1] and len(run_ids[0]) == 4, 'Check mode run IDs')
     for path in pairs[0]:
         require('/releases/tag/' + version + ')' in read(path), f'{path}: stale release')
         rows = re.findall(r'^\| (\d+p\d+) \| (.+)$', read(path), re.M)
         require(len(rows) == 4 and len(dict(rows)) == 4, f'{path}: missing mode')
         for mode, cells in rows:
+            require(mode in run_ids[0], f'{path}: unknown mode {mode}')
             w, = (x for x in evidence['windows'] if x['series'] == run_ids[0][mode]
                   and x['mode'] == mode and x['window'] == 1)
             m, t = w['cycles_missing_delta'], w['target_cycles_delta']
+            require(w['passed'] and w['valid'] and w['game'] and w['budget_ok']
+                    and w['faults'] == w['dma_errors'] == 0 and 0 <= m * 10000 < t * 6
+                    and w['cycles_missing_ppm'] == m * 1000000 // t,
+                    f'{path}: invalid measurement for {mode}')
             rates = [format(w[k], '.2f') for k in (
                 'capture_seq_fps', 'ps_frame_submit_fps', 'evip_input_sof_fps')]
             for doc in records:
@@ -111,7 +116,13 @@ def check():
                 require(f'](../{stem}.{ext})' in page, f'{lang}: missing {stem}.{ext}')
             if name == 'gba-overview':
                 require(f'](docs/{stem}.svg)' in read(pairs[0][index]), f'{lang}: wrong README figure')
-    print(f'Checked {len(pairs)} pairs, 4 measurements and 2 figure pairs')
+    chart = ET.parse(DOCS / 'architecture/resource-use.svg')
+    labels = [''.join(node.itertext()) for node in chart.findall('.//{*}text')]
+    for name, (old, new, available) in evidence['release']['resources'].items():
+        start = labels.index(name)
+        require(labels[start+1:start+5] == [f'{old/available:.2%}', f'{new/available:.2%}',
+                                            f'{old:,}', f'{new:,}'], f'{name}: outdated chart')
+    print(f'Checked {len(pairs)} pairs, 4 measurements, 2 figure pairs and resource chart')
 
 
 if __name__ == '__main__':

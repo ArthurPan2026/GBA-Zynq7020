@@ -8,7 +8,7 @@ ROM loading clears game keys and short-press buffers. LVGL continues receiving r
 
 Run `python -m unittest discover -s tests/host -p test_input_handoff.py` for handoff, taps, disconnect and reload.
 
-## Controller setup in v1.1.4
+## Controller setup in v1.1.5
 
 Connect a USB gamepad or its receiver. Press Y or use SW2 to open settings and choose **Controller**. If no menu button works, use BTN2 and BTN1 to move, SW0 to confirm and SW1 to return. The interface defaults to English. The Language setting and controller profiles are stored separately.
 
