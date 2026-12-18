@@ -15,6 +15,8 @@ typedef struct PsAudioCodec {
     u8 is_ready;
     u8 is_muted;
     u8 hp_volume;
+    u8 prepared;
+    u8 holding;
     u8 swapped;
     u16 bits_per_sample;
     u32 sample_rate_hz;
@@ -29,7 +31,8 @@ XStatus PsAudioCodec_ProgramPlayback(PsAudioCodec *ctx, u32 sample_rate_hz, u16 
 XStatus PsAudioCodec_SetSwap(PsAudioCodec *ctx, u8 swap);
 void PsAudioCodec_PrintStats(void);
 XStatus PsAudioCodec_SetMute(PsAudioCodec *ctx, u8 mute);
-XStatus PsAudioCodec_SetHeadphoneVolume(PsAudioCodec *ctx, u8 volume_7bit);
+XStatus PsAudioCodec_SetDigitalMute(PsAudioCodec *ctx, u8 mute);
+XStatus PsAudioCodec_SetHeadphoneVolume(PsAudioCodec *ctx, u8 percent);
 
 #ifdef __cplusplus
 }

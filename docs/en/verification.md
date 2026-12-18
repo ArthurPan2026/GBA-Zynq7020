@@ -2,13 +2,50 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.7 release verification
+
+[BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.7/BOOT.BIN) contains 9,597,616 bytes. SHA-256 is `034fe22a39e24f56beb20501edb417850405ed983ab399ae651056e0ac7d3d96`. Hardware run `20261218T073259Z-b2cbb4ef9a` integrates EmbeddedAudioIP 1.0.1 revision 3. Final application and boot runs were `20261218T085521Z-11987d22b0` and `20261218T085538Z-e45ad28893`.
+
+QSPI run `20261218T091556Z-8418e29619` detected a 16 MiB W25Q128JV. Erase, blank check and programming at offset 0 passed. All 292 full 32,768-byte blocks and the final 29,360 bytes matched on readback. Runtime check `20261218T092450Z-4d42d7c312` passed after reloading via JTAG. QSPI boot after power loss remains untested.
+
+| Mode | Capture fps | Submit fps | Input fps | Missed / target cycles | ppm | Run |
+|---|---:|---:|---:|---:|---:|---|
+| 480p60 | 59.30 | 59.30 | 59.90 | 33049 / 166670265 | 198 | 20261218T085744Z-70784ebcd7 |
+| 720p60 | 59.40 | 59.30 | 60.00 | 33064 / 166670266 | 198 | 20261218T085831Z-d7ce5b83ae |
+| 1080p30 | 59.30 | 59.30 | 30.00 | 32839 / 166670260 | 197 | 20261218T085919Z-4992238bcf |
+| 1080p60 | 59.40 | 59.30 | 60.00 | 33031 / 166670276 | 198 | 20261218T090007Z-2d487be265 |
+
+Each 10 s window followed a separate MechPlatoon launch with `rom fresh`. See [raw counters](../evidence/verification-summary.json).
+
+![Routed resource comparison](../architecture/resource-v117.svg)
+
+With Vivado 2025.2.1, the final implementation used 35,330 LUTs (+426), 38,394 registers (+99) and 12,812 occupied slices (−66). BRAM, DSP, PLL and MMCM counts stayed at 121.5, 31, 3 and 1. The LUT increase exceeds the initial estimate of 250. Slice occupancy remains high at 96.33%.
+
+All four static display scenarios used the same routed checkpoint. Each reported +0.500 ns WNS, +0.227 ns WHS and zero TNS and THS. The combined report had zero DRC errors. Setup slack reached the project threshold exactly. The 480p60, 720p60 and 1080p30 scenarios had no pulse-width violations. At 1080p60, the combined report lists eight OSERDESE2 minimum period violations (−0.320 ns). The static scenario also includes the TMDS BUFIO input (−0.319 ns). The v1.1.5 static report also counts nine failing endpoints. Select 720p60 or 1080p30 to avoid this limitation.
+
+94 Python tests, 14 host checks and six targeted XSim tests passed. The managed CLEAN=1 test compared 1,568 consumed monitor frames with the original stereo stream. In a separate diagnostic design, three power cycles with J5 connected to J7 showed a maximum silent step of 0.0341% FS over 3,180 writes. At 250 Hz, toggling between 95% and 100% produced median 3 kHz high-pass peaks at or below −73.83 dBFS. Withholding input for 23 frames could already cause a fast fade before an underrun flag. These measurements exclude power-switch transients and real headphone loads.
+
+### Headphones, menu and gameplay
+
+- XInput injection exercised LVGL taps, holds, mute and both volume limits. The two outputs retained 48% and 60% after reload. This input test used no physical controller.
+- 16 menu and 24 game rounds covered 180 snapshots. A separate sweep checked gain and faults after 206 writes. Recovery checks followed three save/load cycles and three rewind trials.
+- Over about 300 s, total and played counters both advanced by 14,398,883 with no underruns, monitor drops, PCM overflows or rail counts. The separate [IP waveforms and comparisons](https://github.com/ArthurPan2026/EmbeddedAudioIP/blob/v1.0.1/docs/validation.md) used dedicated loopback firmware.
+
+### Fresh start and checkpoint resume
+
+The first two smoke runs loaded an automatic checkpoint and reported three missed emulated cycles at entry. Three controlled trials of a core restart followed by a slot load gave 0 then 3 each time. The counter measures the GBA CPU schedule. Audio has its own counters. A normal launch may resume a scene that differs from the game intro.
+
+The board smoke, gameplay start and display mode suites now request `rom fresh` and check the explicit skip acknowledgement. The original start criteria remain unchanged. The final smoke run `20261218T085658Z-d5f5bb3eb4` passed with zero cumulative missed cycles through the first three seconds and 198 ppm in the next ten seconds. In four separate fresh 10 s display trials, misses were 198, 198, 197 and 198 ppm at 480p60, 720p60, 1080p30 and 1080p60 respectively. The acceptance limit is strictly below 600 ppm. External USB capture detected stereo HDMI audio in every mode. The capture driver supplied 44.1 kHz 16-bit PCM, so this check establishes signal presence only.
+
+On a card with a valid MechPlatoon checkpoint, run `python3.15 -m tests.board.audio_resume /dev/ttyUSB1` from the library with I²S enabled. It checks invalid arguments and confirms actual auto-restore, continuous audio frame counts and no additional missed cycles over ten seconds. The measured counter remained at 3. The three initial cycles remain visible. No checkpoint was deleted or performance counter cleared by the test.
+
 ## v1.1.5 audio and storage
 
 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.5/BOOT.BIN) is 9,620,336 bytes with SHA-256 `d96ed2c18012799a136efb42c242ddb3cf7220b22b6bbe890caeaa6dcdf9a455`. QSPI release run `20261218T053916Z-d5eb87d9dc` used the image from boot run `20261218T050726Z-66a9ad828e`. Vitis 2025.2.1 reported successful erase, blank check, programming and readback verification at offset 0 on the W25Q128JV. Runtime tests used JTAG.
 
 Both columns use the post-route `hold_util_after.rpt` for Zybo Z7-20 in Vivado 2025.2.1. Run IDs are `20261217T194531Z-cb71986ed6` and `20261218T045106Z-c88c375723` respectively. The two LUT subcategories sum to the total. The memory percentage uses the 17,400 memory-capable LUTs as denominator.
 
-![Post-route utilization and counts. BRAM falls from 132 to 121.5 tiles while slice occupancy rises to 96.83%.](../architecture/resource-use.svg)
+![Post-route utilization and counts. BRAM falls from 132 to 121.5 tiles while slice occupancy rises to 96.83%.](../architecture/resource-v115.svg)
 
 | | v1.1.4 | v1.1.5 | Δ | v1.1.5 % |
 |---|---:|---:|---:|---:|

@@ -36,6 +36,10 @@
     "RX_SENT": 176,
     "MAX_GAP": 184,
     "PEAK_L": 192,
-    "PEAK_R": 196
+    "PEAK_R": 196,
+    "OUT_CFG": 224,
+    "OUT_CMD": 228,
+    "OUT_STATUS": 232,
+    "OUT_FAULT": 236
   }
 }

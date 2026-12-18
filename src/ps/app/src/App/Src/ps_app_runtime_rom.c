@@ -527,7 +527,7 @@ static int PsAppRuntime_ResolveRomPath(const char *input,
     return 0;
 }
 
-static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const char *requested_path) {
+static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const char *requested_path, u32 fresh) {
     PsRomLoadResult load_result;
     char resolved_path[PS_APP_ROM_PATH_MAX_CHARS];
     XStatus status;
@@ -757,7 +757,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     ctx->rom->size_aligned = load_result.bytes_aligned;
     /* Keep periodic feature/save/video consumers gated while the newly loaded
      * ROM's cheat/RTC state is restored on the serialized runtime path. */
-    PsAppRuntimeFeature_OnRomLoaded(ctx);
+    PsAppRuntimeFeature_OnRomLoaded(ctx, fresh);
     ctx->rom->is_loading = 0U;
 
     PsLog_Event("rom", PS_LOG_INFO, "[ROM] ready bytes=%u aligned=%u maxpak=0x%08x addr=0x%08x\r\n",
@@ -892,16 +892,21 @@ static XStatus PsAppRuntime_UnloadRomOwned(PsAppRuntimeContext *ctx) {
 
 
 XStatus PsAppRuntime_LoadRomFromSd(PsAppRuntimeContext *ctx, const char *requested_path) {
+    return PsAppRuntime_LoadRomWithPolicy(ctx, requested_path, 0U);
+}
+
+XStatus PsAppRuntime_LoadRomWithPolicy(PsAppRuntimeContext *ctx, const char *requested_path, u32 fresh) {
     XStatus status;
 
-    if ((ctx == NULL) || (ctx->rom == NULL)) {
+    if ((ctx == NULL) || (ctx->rom == NULL) || fresh > 1U ||
+        (fresh && (!requested_path || !*requested_path))) {
         return XST_INVALID_PARAM;
     }
 
     if ((PsAppRuntimeCommand_IsOwnerTask() != 0U) ||
         (PsAppRuntimeCommand_IsBootstrapTask() != 0U)) {
         (void)PsAppRomLoadProgress_Begin(ctx->rom);
-        status = PsAppRuntime_LoadRomFromSdOwned(ctx, requested_path);
+        status = PsAppRuntime_LoadRomFromSdOwned(ctx, requested_path, fresh);
         PsAppRomLoadProgress_Complete(ctx->rom, status);
         return status;
     }
@@ -913,7 +918,7 @@ XStatus PsAppRuntime_LoadRomFromSd(PsAppRuntimeContext *ctx, const char *request
         status = PsAppRuntimeCommand_Submit(ctx,
                                             PS_APP_RUNTIME_COMMAND_LOAD_ROM,
                                             requested_path,
-                                            0U);
+                                            fresh);
         if (status != XST_SUCCESS) {
             (void)PsAppRomLoadProgress_FailIfUnchanged(ctx->rom,
                                                        before.attempt_id,

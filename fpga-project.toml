@@ -220,7 +220,7 @@ vivado = "2025.2.1"
 component_xml = "ip-repo/embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml"
 metadata = ["ip-repo/embedded-audio-ip/VERSION", "ip-repo/embedded-audio-ip/RELEASE-METADATA.json", "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "ip-repo/embedded-audio-ip"
-version = "1.0.0"
+version = "1.0.1"
 
 [dependencies.embedded_audio_ip_hardware.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -230,7 +230,7 @@ vivado = "2025.2.1"
 [dependencies.embedded_audio_ip_ps_zynq7000]
 metadata = ["ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "src/ps/app/src/Audio/Lib"
-version = "1.0.0"
+version = "1.0.1"
 
 [dependencies.embedded_audio_ip_ps_zynq7000.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -359,7 +359,7 @@ description = "Migrated FPGA project"
 id = "gba-zynq7020"
 name = "GBA-Zynq7020"
 profile = "custom"
-version = "1.1.5"
+version = "1.1.7"
 
 [release]
 optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "rtl-legacy-unit", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]
@@ -779,8 +779,8 @@ send = "audio status"
 timeout_seconds = 5.0
 
 [[validation.stages.board_smoke.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 45.0
 
 [[validation.stages.board_smoke.options.steps]]
@@ -1121,8 +1121,8 @@ send = "video mode status"
 timeout_seconds = 5
 
 [[validation.stages.gameplay_start.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[validation.stages.gameplay_start.options.steps]]
@@ -1321,8 +1321,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[validation.stages.video_mode_1080p30.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[validation.stages.video_mode_1080p30.options.steps]]
@@ -1402,8 +1402,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[validation.stages.video_mode_1080p60.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[validation.stages.video_mode_1080p60.options.steps]]
@@ -1483,8 +1483,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[validation.stages.video_mode_480p60.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[validation.stages.video_mode_480p60.options.steps]]
@@ -1564,8 +1564,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[validation.stages.video_mode_720p60.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[validation.stages.video_mode_720p60.options.steps]]
@@ -1637,8 +1637,8 @@ xsa = "build/fpga-flow/artifacts/hardware.xsa"
 [workflow.bundle.dependencies]
 led_controller = "1.0.0"
 board_profile = "zybo_z7_20"
-embedded_audio_ip_hardware = "1.0.0"
-embedded_audio_ip_ps_zynq7000 = "1.0.0"
+embedded_audio_ip_hardware = "1.0.1"
+embedded_audio_ip_ps_zynq7000 = "1.0.1"
 embedded_video_ip_hardware = "2.1.0"
 embedded_video_ip_ps_zynq7000 = "2.1.0"
 
@@ -1820,8 +1820,8 @@ send = "audio status"
 timeout_seconds = 5.0
 
 [[workflow.stages.board_smoke.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 45.0
 
 [[workflow.stages.board_smoke.options.steps]]
@@ -2231,8 +2231,8 @@ send = "video mode status"
 timeout_seconds = 5
 
 [[workflow.stages.gameplay_start.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[workflow.stages.gameplay_start.options.steps]]
@@ -2747,8 +2747,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[workflow.stages.video_mode_1080p30.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[workflow.stages.video_mode_1080p30.options.steps]]
@@ -2828,8 +2828,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[workflow.stages.video_mode_1080p60.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[workflow.stages.video_mode_1080p60.options.steps]]
@@ -2909,8 +2909,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[workflow.stages.video_mode_480p60.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[workflow.stages.video_mode_480p60.options.steps]]
@@ -2990,8 +2990,8 @@ send = "audio status"
 timeout_seconds = 5
 
 [[workflow.stages.video_mode_720p60.options.steps]]
-expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608"]
-send = "rom load 0:/games/MechPlatoon.gba"
+expect = ["\\[CMD\\] rom load ok", "\\[ROM\\] ready bytes=8388608", "checkpoint_restore=skipped"]
+send = "rom fresh 0:/games/MechPlatoon.gba"
 timeout_seconds = 60
 
 [[workflow.stages.video_mode_720p60.options.steps]]

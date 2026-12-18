@@ -21,7 +21,9 @@ module ea_engine #(
  output wire sample_ce,up,tx_commit,rx_commit,
  output wire [3:0] fault,
  output wire [15:0] tx_fill,rx_fill,
- output wire [18:0] guard_state,output wire [47:0] committed
+ output wire [18:0] guard_state,output wire [47:0] committed,
+ input wire [5:0] out_cfg,input wire [9:0] out_cmd,input wire out_submit,
+ output wire out_valid,output wire [31:0] out_status,output wire [1:0] out_fault
 );
  localparam integer RD=RX_DEPTH?RX_DEPTH:DEPTH;
  localparam integer MD=MON_DEPTH?MON_DEPTH:DEPTH;
@@ -67,7 +69,7 @@ module ea_engine #(
  wire [47:0] next_tx,active_tx,record,record_sync;
  wire tx_room,tx_pending,tx_available,tx_loaded,used,missing,frame,rx_strobe;
  wire rx_in, rx_space, rx_idle, tap_idle, observe;
- wire [49:0] played;
+ wire [50:0] played;
  wire [$clog2(DEPTH):0] tx_count;
  wire [$clog2(RD):0] rx_count;
  wire tap_room;
@@ -84,11 +86,16 @@ module ea_engine #(
  
  // Independent attenuation is applied only on the codec leg.
  wire [15:0] active_gain;
- wire [15:0] ramp;
+ wire [15:0] ramp,legacy,shaped;
+ wire managed=out_cfg[0];
+ wire managed_pin,audible;
  wire [15:0] target=gain>32768?16'h8000:gain;
  ea_guard #(DEPTH) guard(aclk,up,tx_run,safe,control[2] || (!control[3] && !control[5]),
-   control[4],observe,tx_valid && tx_ready,tx_fill,target,ramp,filled,low,quiet);
- assign guard_state={quiet,low,filled,ramp};
+   control[4],observe,tx_valid && tx_ready,tx_fill,target,legacy,filled,low,quiet);
+ ea_envelope #(DEPTH) shape(aclk,up,observe,!managed || !safe || !tx_run || !filled || (|out_fault),
+   low,out_cfg[1],audible ? target : 16'b0,shaped);
+ assign ramp=managed ? shaped : legacy;
+ assign guard_state={managed ? out_status[4] : quiet,low,filled,ramp};
  assign committed=played[47:0];
  ea_mailbox #(64) forward(aclk,up,tx_pending && forward_en,{ramp,next_tx},tx_available,
                     bitclk,bup,used,{active_gain,active_tx},tx_loaded);
@@ -116,7 +123,13 @@ module ea_engine #(
     .din(cfg[3]?tx_sdata:rx_sdata),.rx(record),.rx_valid(rx_strobe));
  assign tx_lrclk=ws;
  assign rx_lrclk=ws;
- ea_mailbox #(50) feedback(bitclk,bup,frame,{missing,used,used?active_tx:48'b0},
+ // At the rising edge after the WS transition, the previous right
+ // slot's final bit is sampled. The new word was loaded half a cycle ago.
+ reg slot_zero;
+ always @(posedge bitclk or negedge bup)
+   if(!bup) slot_zero<=0;
+   else if(frame) slot_zero<=used && active_gain==0;
+ ea_mailbox #(51) feedback(bitclk,bup,frame,{slot_zero,missing,used,used?active_tx:48'b0},
                            tap_idle,aclk,up,1'b1,played,observe);
  assign sample_ce=observe;
  assign tx_commit=observe && played[48];
@@ -153,5 +166,9 @@ module ea_engine #(
    else if(!tx_run || !primed || !safe) speaker<=0;
    else if(allow) speaker<=1;
    else if(quiet) speaker<=0;
- assign codec_muten=up && lock_seen && (safe?speaker:allow) && tx_run && primed && !error_sync[1];
+ ea_output_ctrl #(RATE) outputs(aclk,up,managed,tx_run && safe,allow,filled,low,primed,
+    observe,played[50],error_sync[1],&watchdog,ramp==0,{4'b0,out_cfg[5:2]},
+    out_cmd,out_submit,out_valid,audible,managed_pin,out_status,out_fault);
+ assign codec_muten=up && lock_seen && (managed ? managed_pin :
+    ((safe?speaker:allow) && tx_run && primed && !error_sync[1]));
 endmodule

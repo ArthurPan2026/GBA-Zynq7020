@@ -5482,7 +5482,7 @@
       },
       "audio": {
         "vlnv": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
-        "ip_revision": "2",
+        "ip_revision": "3",
         "xci_name": "zynq_gba_system_audio_1",
         "xci_path": "ip/zynq_gba_system_audio_1/zynq_gba_system_audio_1.xci",
         "inst_hier_path": "audio",
@@ -5553,8 +5553,8 @@
       "hdmi_video_mode_route": {
         "vlnv": "xilinx.com:module_ref:gba_axis_video_mode_route_bd:1.0",
         "ip_revision": "1",
-        "xci_name": "zynq_gba_system_hdmi_video_mode_route_19",
-        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_19/zynq_gba_system_hdmi_video_mode_route_19.xci",
+        "xci_name": "zynq_gba_system_hdmi_video_mode_route_20",
+        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_20/zynq_gba_system_hdmi_video_mode_route_20.xci",
         "inst_hier_path": "hdmi_video_mode_route",
         "has_run_ip_tcl": "true",
         "reference_info": {
@@ -6222,7 +6222,7 @@
           "hdmi_gba_nn_canvas/aresetn"
         ]
       },
-      "hdmi_video_mode_route_debug_status1": {
+      "hdmi_video_mode_route_debug_status": {
         "ports": [
           "hdmi_video_mode_route/debug_status",
           "hdmi_video_cfg_gpio/gpio2_io_i"

@@ -42,6 +42,10 @@ fpga-flow --project fpga-project.toml build --stage app --with-deps
 
 工作区的 host 和 RTL 节点依赖两组导入结果。四种模式的验证节点在每种模式结束后返回 LVGL 主菜单。导入器保存 ZIP 和目录树哈希。重新导入前核实版本、发布包哈希及本地差异。工作区还包含可选的 QSPI 节点，运行前应检查计划。
 
+### 音频依赖核验
+
+单工程构建可直接使用仓库自带的 IP 与驱动。复查归档时，从 [EmbeddedAudioIP v1.0.1](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.0.1) 下载两个 ZIP 及 SHA256SUMS，在独立目录运行 `sha256sum -c SHA256SUMS`。再与 `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json` 对照。硬件 ZIP 摘要为 `e54922471e442fb5891b41711781d8382312d8922885c46d87292516af76c402`，驱动为 `670f6efe306170c3741c4610637001d48e70afc5fda9e5043fa7801a94759b1b`。工作区要求版本 1.0.1、核修订 3。Vivado 重新打包会写入创建时间，复现已发布的压缩包哈希时请直接取用发布附件。
+
 ## Vivado/Vitis GUI
 
 在 Vivado 2025.2.1 打开 `vivado/gba-zynq7020.xpr`，生成 BD 输出产品，依次运行综合、实现与 bitstream，并导出包含 bitstream 的 XSA。
@@ -74,7 +78,7 @@ Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用
 
 ## QSPI
 
-v1.1.5 的 QSPI 写入记录见[验证矩阵](verification.md)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
+v1.1.7 的 QSPI 写入记录见[验证矩阵](verification.md)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
 
 v1.1.0 的镜像校验值和启动记录见[验证矩阵](verification.md#v110-qspi-烧录记录)。日常验证使用 JTAG。
 

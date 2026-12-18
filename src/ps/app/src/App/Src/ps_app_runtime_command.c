@@ -55,7 +55,7 @@ static XStatus PsAppRuntimeCommand_Execute(PsAppRuntimeContext *ctx,
                                    config_snapshot->rtc_timestamp_saved);
             return XST_SUCCESS;
         case PS_APP_RUNTIME_COMMAND_LOAD_ROM:
-            return PsAppRuntime_LoadRomFromSd(ctx, path);
+            return PsAppRuntime_LoadRomWithPolicy(ctx, path, value);
         case PS_APP_RUNTIME_COMMAND_UNLOAD_ROM:
             return PsAppRuntime_UnloadRom(ctx);
         case PS_APP_RUNTIME_COMMAND_SAVE_STATE:

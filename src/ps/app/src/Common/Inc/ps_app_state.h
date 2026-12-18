@@ -74,7 +74,9 @@ typedef struct {
     PsAppAudioRouteState route;
     u8 pcm_source_overflow;
     u8 auto_hdmi_pending;
-    u16 reserved_audio1;
+    u8 boot_hold;
+    u8 save_route;
+    u32 boot_started_ms;
 } PsAppAudioState;
 
 typedef enum {

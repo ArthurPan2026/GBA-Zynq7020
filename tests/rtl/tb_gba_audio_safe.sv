@@ -20,6 +20,7 @@ module tb_gba_audio_safe;
     .tx_data(tx),.tx_valid(valid),.tx_ready(ready),.rx_ready(1'b1),.rx_sdata(1'b0),
     .mon_data(monitor),.mon_valid(monitor_valid),.mon_ready(1'b1),.committed(played),
     .sample_ce(tick),.up(up),.tx_commit(commit),.fault(fault),.codec_muten(unmute),
+    .out_cfg(6'd0),.out_cmd(10'd0),.out_submit(1'b0),
     .guard_state(guard),.tx_fill(fill));
   int commits, samples, nonzero, muted_audio, ticks;
   reg [47:0] expected;

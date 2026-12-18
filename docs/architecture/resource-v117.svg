@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 386" width="920" height="386" role="img" aria-labelledby="title desc">
+<title id="title">Zybo Z7-20 · GBA v1.1.5 / v1.1.7</title>
+<desc id="desc">Post-route resource usage. Unchanged BRAM, DSP, MMCM and PLL counts. 426 additional LUTs and 99 additional registers. 66 fewer occupied slices.</desc>
+<rect width="920" height="386" fill="#fff"/>
+<g font-family="Segoe UI,Arial,sans-serif" font-size="16" fill="#122840">
+<text x="26" y="37" font-size="21" font-weight="bold">Zybo Z7-20   /   GBA   ·   Vivado 2025.2.1</text>
+<g font-size="14"><text x="166" y="76">0%</text><text x="352" y="76">50%</text><text x="532" y="76">100%</text><text x="622" y="76" fill="#586e84">v1.1.5</text><text x="724" y="76" fill="#06716b">v1.1.7</text><text x="828" y="76">Δ</text></g>
+<g transform="translate(26 104)">
+<text font-weight="bold" y="6">Slice</text><text x="123" y="6" text-anchor="end">96.33%</text>
+<rect x="140" y="-10" width="400" height="22" fill="#eff3f6"/>
+<rect x="140" y="-10" width="387.31" height="9" fill="#8c9db0"/>
+<rect x="140" y="2" width="385.32" height="10" fill="#06716b"/>
+<text y="6" x="596" fill="#586e84">12,878</text><text y="6" x="698" fill="#06716b" font-weight="bold">12,812</text><text x="802" y="6">-66</text>
+</g>
+<g transform="translate(26 145)">
+<text font-weight="bold" y="6">BRAM</text><text x="123" y="6" text-anchor="end">86.79%</text>
+<rect x="140" y="-10" width="400" height="22" fill="#eff3f6"/>
+<rect x="140" y="-10" width="347.14" height="9" fill="#8c9db0"/>
+<rect x="140" y="2" width="347.14" height="10" fill="#06716b"/>
+<text y="6" x="596" fill="#586e84">121.5</text><text y="6" x="698" fill="#06716b" font-weight="bold">121.5</text><text x="802" y="6">0</text>
+</g>
+<g transform="translate(26 186)">
+<text font-weight="bold" y="6">LUT</text><text x="123" y="6" text-anchor="end">66.41%</text>
+<rect x="140" y="-10" width="400" height="22" fill="#eff3f6"/>
+<rect x="140" y="-10" width="262.44" height="9" fill="#8c9db0"/>
+<rect x="140" y="2" width="265.64" height="10" fill="#06716b"/>
+<text y="6" x="596" fill="#586e84">34,904</text><text y="6" x="698" fill="#06716b" font-weight="bold">35,330</text><text x="802" y="6">+426</text>
+</g>
+<g transform="translate(26 227)">
+<text font-weight="bold" y="6">FF</text><text x="123" y="6" text-anchor="end">36.08%</text>
+<rect x="140" y="-10" width="400" height="22" fill="#eff3f6"/>
+<rect x="140" y="-10" width="143.97" height="9" fill="#8c9db0"/>
+<rect x="140" y="2" width="144.34" height="10" fill="#06716b"/>
+<text y="6" x="596" fill="#586e84">38,295</text><text y="6" x="698" fill="#06716b" font-weight="bold">38,394</text><text x="802" y="6">+99</text>
+</g>
+<g transform="translate(26 268)">
+<text font-weight="bold" y="6">DSP</text><text x="123" y="6" text-anchor="end">14.09%</text>
+<rect x="140" y="-10" width="400" height="22" fill="#eff3f6"/>
+<rect x="140" y="-10" width="56.36" height="9" fill="#8c9db0"/>
+<rect x="140" y="2" width="56.36" height="10" fill="#06716b"/>
+<text y="6" x="596" fill="#586e84">31</text><text y="6" x="698" fill="#06716b" font-weight="bold">31</text><text x="802" y="6">0</text>
+</g>
+<g transform="translate(26 309)">
+<text font-weight="bold" y="6">PLL</text><text x="123" y="6" text-anchor="end">75.00%</text>
+<rect x="140" y="-10" width="400" height="22" fill="#eff3f6"/>
+<rect x="140" y="-10" width="300.00" height="9" fill="#8c9db0"/>
+<rect x="140" y="2" width="300.00" height="10" fill="#06716b"/>
+<text y="6" x="596" fill="#586e84">3</text><text y="6" x="698" fill="#06716b" font-weight="bold">3</text><text x="802" y="6">0</text>
+</g>
+<g transform="translate(26 350)">
+<text font-weight="bold" y="6">MMCM</text><text x="123" y="6" text-anchor="end">25.00%</text>
+<rect x="140" y="-10" width="400" height="22" fill="#eff3f6"/>
+<rect x="140" y="-10" width="100.00" height="9" fill="#8c9db0"/>
+<rect x="140" y="2" width="100.00" height="10" fill="#06716b"/>
+<text y="6" x="596" fill="#586e84">1</text><text y="6" x="698" fill="#06716b" font-weight="bold">1</text><text x="802" y="6">0</text>
+</g>
+</g></svg>

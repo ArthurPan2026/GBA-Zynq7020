@@ -24,7 +24,8 @@ module tb_embedded_audio_bridge;
         .aclk(clk),.aresetn(resetn),.audio_ref_clk(refclk),.control(control),.gain(16'h8000),
         .tx_data(tx),.tx_valid(valid),.tx_ready(ready),.rx_ready(1'b1),.rx_sdata(1'b0),
         .mon_data(tap),.mon_valid(tap_valid),.mon_ready(drain),.tx_sdata(serial),
-        .sample_ce(tick),.up(up),.tx_commit(played),.fault(errors),.codec_muten(unmute)
+        .sample_ce(tick),.up(up),.tx_commit(played),.fault(errors),.codec_muten(unmute),
+        .out_cfg(6'd0),.out_cmd(10'd0),.out_submit(1'b0)
     );
     integer commits=0, drops=0;
     reg [15:0] expected=1;

@@ -98,6 +98,12 @@ unsigned PsSettings_Init(void) {
         config_fault = 1;
         PsLog_Event("led", PS_LOG_WARN, "[SETTINGS] read/validation failed, using defaults\r\n");
     }
+    // Older 16-byte records held a single volume. The last two spare
+    // bytes now carry HDMI level and a marker, including a valid zero.
+    if (prefs.reserved[2]!=0xa6 || prefs.reserved[1]>100) {
+        prefs.reserved[1]=prefs.volume;
+        prefs.reserved[2]=0xa6;
+    }
     if (prefs.mode != PS_LED_OFF)
         led_write(BASE, (1U << 15) | 1U);
     return prefs.volume;
@@ -114,6 +120,13 @@ void PsSettings_SetDisplay(unsigned mode) {
     if (mode < 4 || mode == 255) change(&prefs.display, mode);
 }
 unsigned PsSettings_AutoHdmi(void) { return prefs.prefer_hdmi; }
+unsigned PsSettings_Volume(unsigned path) {
+    return path==PS_APP_AUDIO_PATH_HDMI ? prefs.reserved[1] : prefs.volume;
+}
+void PsSettings_SetVolume(unsigned path, unsigned percent) {
+    if(percent<=100)
+        change(path==PS_APP_AUDIO_PATH_HDMI ? &prefs.reserved[1] : &prefs.volume,percent);
+}
 void PsSettings_AudioPath(unsigned path) { change(&prefs.prefer_hdmi, path == PS_APP_AUDIO_PATH_HDMI); }
 const char *PsLed_ModeName(void) { return names[prefs.mode]; }
 unsigned PsLed_Brightness(void) { return prefs.brightness; }
@@ -249,7 +262,7 @@ void PsLed_Task(void *arg) {
             previous = volume;
             volume_tick = now;
             show = 1;
-            change(&prefs.volume, volume);
+            // The audio owner saves the correct output before signalling us.
         }
         if (now - volume_tick >= PsAppTime_MsToTicksCeil(1500)) show = 0;
         v.volume_bar = show;

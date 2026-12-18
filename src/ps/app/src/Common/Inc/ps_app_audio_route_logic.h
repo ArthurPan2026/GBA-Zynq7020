@@ -58,10 +58,10 @@ void PsAppAudioRouteLogic_Init(PsAppAudioRouteState *state, uint8_t default_path
 PsAppAudioRouteResult PsAppAudioRouteLogic_Request(PsAppAudioRouteState *state,
                                                     uint8_t requested_path);
 uint8_t PsAppAudioRouteLogic_IsTransitionInProgress(const PsAppAudioRouteState *state);
-uint8_t PsAppAudioRouteLogic_VolumeToCodecRegister(uint8_t volume_percent);
 PsAppAudioRouteError PsAppAudioRouteLogic_Transition(PsAppAudioRouteState *state,
                                                       uint8_t user_mute,
-                                                      uint8_t volume_percent,
+                                                      uint8_t old_volume,
+                                                      uint8_t target_volume,
                                                       const PsAppAudioRouteOps *ops);
 /* Maps 0-100% to linear HDMI amplitude in Q15; values above 100 are clamped. */
 uint16_t PsAppAudioRouteLogic_VolumeToGainQ15(uint8_t volume_percent);

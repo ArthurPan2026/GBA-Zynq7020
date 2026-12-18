@@ -1760,7 +1760,7 @@ XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx) {
     return XST_SUCCESS;
 }
 
-void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx) {
+void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 fresh) {
     if ((ctx == NULL) || (ctx->rom == NULL) || (ctx->feature == NULL) ||
         (ctx->rom->loaded == 0U)) {
         return;
@@ -1788,7 +1788,12 @@ void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx) {
     }
 
     PsAppRuntimeFeature_LoadRtcIn(ctx);
-    (void)PsAppRuntimeFeature_RestoreLatestCheckpoint(ctx);
+    if (fresh) {
+        /* Preserve the ring cursor. No state DMA is issued on a fresh launch. */
+        (void)PsAppRuntimeFeature_LoadCheckpointMeta(ctx);
+    } else {
+        (void)PsAppRuntimeFeature_RestoreLatestCheckpoint(ctx);
+    }
     (void)PsAppRuntimeFeature_EnsureFeatureCtrl(ctx);
     PsAppRuntimeFeature_EnsureSolarGpioRouting(ctx);
     PsAppRuntimeFeature_WriteSolarAndVerify(ctx, 0U);

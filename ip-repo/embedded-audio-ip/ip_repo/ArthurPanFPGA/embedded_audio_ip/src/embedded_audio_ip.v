@@ -27,6 +27,11 @@ module embedded_audio_ip #(
  input wire rx_sdata, output wire sample_ce,irq, output wire [3:0] errors
 );
  reg [7:0] control;
+ reg [5:0] out_cfg;
+ wire [31:0] out_status;
+ wire [1:0] out_fault;
+ wire out_valid,out_submit;
+ wire [9:0] out_cmd;
  reg [15:0] gain,ceiling;
  reg [15:0] limited;
  always @(posedge aclk)
@@ -47,12 +52,15 @@ module embedded_audio_ip #(
    m_axis_pcm_rx_tdata,m_axis_pcm_rx_tvalid,m_axis_pcm_rx_tready,
    m_axis_pcm_monitor_tdata,m_axis_pcm_monitor_tvalid,m_axis_pcm_monitor_tready,
    mclk_out,bclk,tx_lrclk,rx_lrclk,tx_sdata,codec_muten,rx_sdata,
-   sample_ce,up,played,captured,fault,tx_fill,rx_fill,protection,consumed);
+   sample_ce,up,played,captured,fault,tx_fill,rx_fill,protection,consumed,
+   out_cfg,out_cmd,out_submit,out_valid,out_status,out_fault);
  ea_meter meter(aclk,up,played,consumed,blocks,rails,ms_l,ms_r,meter_l,meter_r);
  reg [11:0] addr;
  reg [31:0] data;
  reg [3:0] strobes,pending,mask;
  reg got_addr,got_data,was_up;
+ assign out_cmd=data[9:0];
+ assign out_submit=got_addr && got_data && addr==`EA_OUT_CMD && strobes==15 && data[31:10]==0;
  reg [31:0] epoch,seq;
  reg [63:0] count[0:9],snapshot[0:9];
  reg [23:0] peak_l,peak_r,snap_l,snap_r;
@@ -73,7 +81,7 @@ module embedded_audio_ip #(
  integer i;
  always @(posedge aclk) begin
    if(!aresetn) begin
-     control<=0; gain<=32768; ceiling<=32768; pending<=0; mask<=0; epoch<=0; seq<=0; was_up<=0;
+     control<=0; out_cfg<=0; gain<=32768; ceiling<=32768; pending<=0; mask<=0; epoch<=0; seq<=0; was_up<=0;
      got_addr<=0; got_data<=0; s_axi_bvalid<=0; s_axi_bresp<=0;
      s_axi_rvalid<=0; s_axi_rresp<=0; s_axi_rdata<=0;
      peak_l<=0; peak_r<=0; snap_l<=0; snap_r<=0; gap<=0; check_peak<=0;
@@ -104,6 +112,9 @@ module embedded_audio_ip #(
        got_addr<=0; got_data<=0; s_axi_bvalid<=1; s_axi_bresp<=0;
        case(addr)
          `EA_CONTROL: if(strobes[0]) control<=data[7:0];
+         `EA_OUT_CFG: if(strobes==15 && !control[0] && data[31:6]==0) out_cfg<=data[5:0];
+                      else s_axi_bresp<=2;
+         `EA_OUT_CMD: if(!out_submit || !out_valid) s_axi_bresp<=2;
          `EA_CEILING: begin
            if(strobes[0]) ceiling[7:0]<=data[7:0];
            if(strobes[1]) ceiling[15:8]<=data[15:8];
@@ -127,8 +138,11 @@ module embedded_audio_ip #(
        case(s_axi_araddr)
          `EA_ID: s_axi_rdata<=32'h45414950;
          `EA_ABI: s_axi_rdata<=32'h10000;
-         `EA_BUILD: s_axi_rdata<=32'h00010000;
-         `EA_CAPS: s_axi_rdata<=(ENABLE_MONITOR<<2)|(ENABLE_RX<<1)|ENABLE_TX;
+         `EA_BUILD: s_axi_rdata<=32'h00010001;
+         `EA_CAPS: s_axi_rdata<=8|(ENABLE_MONITOR<<2)|(ENABLE_RX<<1)|ENABLE_TX;
+         `EA_OUT_CFG: s_axi_rdata<={26'b0,out_cfg};
+         `EA_OUT_STATUS: s_axi_rdata<=out_status;
+         `EA_OUT_FAULT: s_axi_rdata<={30'b0,out_fault};
          `EA_CONTROL: s_axi_rdata<={24'b0,control};
          `EA_STATUS: s_axi_rdata<={30'b0,codec_muten,up};
          `EA_FORMAT: s_axi_rdata<=(SLOT<<8)|BITS;

@@ -8,7 +8,7 @@ ROM loading clears game keys and short-press buffers. LVGL continues receiving r
 
 Run `python -m unittest discover -s tests/host -p test_input_handoff.py` for handoff, taps, disconnect and reload.
 
-## Controller setup in v1.1.5
+## Controller setup in v1.1.7
 
 Connect a USB gamepad or its receiver. Press Y or use SW2 to open settings and choose **Controller**. If no menu button works, use BTN2 and BTN1 to move, SW0 to confirm and SW1 to return. The interface defaults to English. The Language setting and controller profiles are stored separately.
 
@@ -51,9 +51,21 @@ Physical testing exposed stale attach events after synthetic sessions. The trans
 
 ## In-game shortcuts
 
-Y is the key used to open Settings. Hold Y first and use D-pad Up/Down or the left stick to adjust volume. Hold to repeat. The top-center bar stays for about 840 ms and fades over 160 ms. The library header shows the same meter continuously. In Audio output settings, hold Up or Down directly.
+Y is the key used to open Settings. Hold Y first and use D-pad Up/Down or the left stick to adjust volume. Hold to repeat. The top-center bar stays for about 840 ms and fades over 160 ms. The library header shows the same meter continuously.
 
 Hold Y, then START. An amber return arrow and four LEDs indicate progress. Release either key early to cancel. Completion uses the usual unload and save path. Holding LT alone no longer exits. A learned binding takes priority over the Y shortcut. Use the board controls if that key is occupied. The fallback START and SELECT combination remains visible to the game.
+
+## Audio settings (v1.1.7)
+
+In the library, press Y to open Settings, select the audio entry and press A. Volume is selected by default. Use Up/Down to select a row and B to go back.
+
+| Row | Controls |
+| --- | --- |
+| Output | A or Left/Right switches between HDMI and headphones on J5. Return to the library before changing outputs. |
+| Volume | Tap Left/Right for one percentage point or hold for five points per repeat. A toggles mute. |
+| Mute | A or Left/Right toggles mute without changing the level. |
+
+HDMI and headphones remember separate levels. Both start at the saved volume when loading a legacy configuration. At 0% the output remains silent even with mute off. Headphones retain the previous 1 dB steps, so some adjacent percentages have the same gain.
 
 ## Board volume controls
 

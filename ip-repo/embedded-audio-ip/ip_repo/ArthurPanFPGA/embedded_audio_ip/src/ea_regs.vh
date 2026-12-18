@@ -7,6 +7,10 @@
 `define EA_FORMAT 12'h018
 `define EA_RATE 12'h01c
 `define EA_GAIN 12'h030
+`define EA_OUT_CFG 12'h0e0
+`define EA_OUT_CMD 12'h0e4
+`define EA_OUT_STATUS 12'h0e8
+`define EA_OUT_FAULT 12'h0ec
 `define EA_CEILING 12'h034
 `define EA_GUARD 12'h038
 `define EA_DEPTH 12'h03c

@@ -15,6 +15,8 @@ XStatus PsAppRuntime_InitUart(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_InitPsGpio(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_InitSystem(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_LoadRomFromSd(PsAppRuntimeContext *ctx, const char *requested_path);
+/* One request only. Keep the checkpoint ring and cartridge save intact. */
+XStatus PsAppRuntime_LoadRomWithPolicy(PsAppRuntimeContext *ctx, const char *requested_path, u32 fresh);
 XStatus PsAppRuntime_UnloadRom(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_ProgramAudio(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_ApplyAudioOutputState(PsAppRuntimeContext *ctx);
@@ -35,7 +37,7 @@ void PsAppRuntime_ReadPsButtonRawLevels(PsAppRuntimeContext *ctx,
 u32 PsAppRuntime_ReadPsButtonMask(PsAppRuntimeContext *ctx);
 void PsAppRuntimeFeature_InitDefaults(PsAppRuntimeContext *ctx);
 void PsAppRuntimeFeature_PrepareRomId(PsAppRuntimeContext *ctx, u32 rom_bytes);
-void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx);
+void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 fresh);
 XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntimeFeature_RunStateCommand(PsAppRuntimeContext *ctx, u8 load, u8 slot);
 XStatus PsAppRuntimeFeature_SetStateSlotCommand(PsAppRuntimeContext *ctx, u8 slot);

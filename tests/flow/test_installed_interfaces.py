@@ -26,7 +26,7 @@ class InstalledInterfaces(unittest.TestCase):
         self.assertEqual(set(packages), set(deps))
         for prefix, name, instance, version in [
             ("embedded-video-ip", "EmbeddedVideoIP", "hdmi_video_pipeline", "2.1.0"),
-            ("embedded-audio-ip", "EmbeddedAudioIP", "audio", "1.0.0"),
+            ("embedded-audio-ip", "EmbeddedAudioIP", "audio", "1.0.1"),
             ("led-controller", None, "led_ctrl", "1.0.0"),
         ]:
             lock = load(f"ip-repo/{prefix}-DEPENDENCY-LOCK.json")

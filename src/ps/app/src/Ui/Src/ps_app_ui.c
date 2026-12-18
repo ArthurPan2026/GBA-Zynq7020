@@ -145,6 +145,12 @@ typedef struct {
     lv_obj_t *display_choice_labels[PS_APP_UI_DISPLAY_OPTION_COUNT];
     u8 system_page;
     u8 system_selection;
+    u8 audio_row;
+    lv_obj_t *audio_track;
+    lv_obj_t *audio_fill;
+    lv_obj_t *audio_thumb;
+    u8 audio_last_level;
+    u8 audio_last_mute;
     u8 chinese;
     u16 last_board_buttons;
     u8 exit_source;
@@ -846,9 +852,11 @@ static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
         PsHud_Paint(volume_pixels,HUD_WIDTH,volume,0,16);
         s_ps_app_ui_runtime.displayed_volume=volume;
         lv_obj_invalidate(s_ps_app_ui_runtime.volume_image);
-        if(s_ps_app_ui_runtime.about_visible && s_ps_app_ui_runtime.system_page==2U)
-            PsAppUi_UpdateSystemPanel(ctx);
     }
+    if (s_ps_app_ui_runtime.about_visible && s_ps_app_ui_runtime.system_page==2U &&
+        (s_ps_app_ui_runtime.audio_last_level!=ctx->runtime->audio->volume ||
+         s_ps_app_ui_runtime.audio_last_mute!=ctx->runtime->audio->mute))
+        PsAppUi_UpdateSystemPanel(ctx);
     if ((s_ps_app_ui_runtime.audio_route_label != NULL) &&
         (strcmp(lv_label_get_text(s_ps_app_ui_runtime.audio_route_label),
                 active_path_name) != 0)) {
@@ -1931,12 +1939,27 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
                         UI_TEXT("Up/Down Select   A Apply   B Back", "上下选择   A 应用   B 返回")));
     } else if (s_ps_app_ui_runtime.system_page == 2U) {
         PsAppRuntime_GetAudioRouteSnapshot(ctx->runtime, &route);
-        lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("Audio output", "音频输出"));
-        (void)snprintf(body, sizeof(body), UI_TEXT("Current output\n%s", "当前输出\n%s"),
-                       PsAppUi_AudioPath(route.active_path));
-        (void)snprintf(side, sizeof(side), UI_TEXT("48 kHz / 24 bit\nVolume %u%%", "48 kHz / 24 位\n音量 %u%%"),
-                       (unsigned)ctx->runtime->audio->volume);
-        (void)snprintf(hint, sizeof(hint), UI_TEXT("Up/Down Volume   A Switch output   B Back", "上下调节音量   A 切换输出   B 返回"));
+        unsigned row=s_ps_app_ui_runtime.audio_row;
+        unsigned level=ctx->runtime->audio->volume;
+        unsigned muted=ctx->runtime->audio->mute;
+        s_ps_app_ui_runtime.audio_last_level=level;
+        s_ps_app_ui_runtime.audio_last_mute=muted;
+        const char *device=route.active_path==PS_APP_AUDIO_PATH_HDMI ? "HDMI" :
+                            UI_TEXT("Headphones","耳机 J5");
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label,UI_TEXT("Audio settings","音频设置"));
+        (void)snprintf(body,sizeof(body),UI_TEXT("%c Output   %s\n%c Volume   < %u%% >\n%c Mute     %s",
+                    "%c 输出设备    %s\n%c 音量        < %u%% >\n%c 静音        %s"),
+                    row==0?'>':' ',device,row==1?'>':' ',level,row==2?'>':' ',
+                    muted?UI_TEXT("On","开启"):UI_TEXT("Off","关闭"));
+        (void)snprintf(side,sizeof(side),UI_TEXT("48 kHz\n24 bit\nStereo\n\n%s","48 kHz\n24 位\n立体声\n\n%s"),
+                PsAppAudioRouteLogic_IsTransitionInProgress(&route)?UI_TEXT("Switching","切换中"):
+                (muted||!level)?UI_TEXT("[X] Muted","[X] 已静音"):PsAppUi_AudioPath(route.active_path));
+        (void)snprintf(hint,sizeof(hint),UI_TEXT("Up/Down Select  Left/Right Adjust  A Set  B Back",
+                "上下选择   左右调节   A 切换   B 返回"));
+        unsigned width=294U*level/100U;
+        PsAppUi_Width(s_ps_app_ui_runtime.audio_fill,(lv_coord_t)(width?width:1));
+        PsAppUi_Pos(s_ps_app_ui_runtime.audio_thumb,(lv_coord_t)(20+width),149);
+        lv_obj_set_hidden(s_ps_app_ui_runtime.audio_fill,!level);
     } else if (s_ps_app_ui_runtime.system_page == PS_APP_UI_CONTROLLER_PAGE) {
         const PsUiControllerPage *page = PsUiController_Page();
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label, page->title);
@@ -1974,6 +1997,9 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
     {
         bool is_about = (s_ps_app_ui_runtime.system_page == 3U);
         bool is_disclaimer = (s_ps_app_ui_runtime.system_page == 4U);
+        bool audio = (s_ps_app_ui_runtime.system_page == 2U);
+        lv_obj_set_hidden(s_ps_app_ui_runtime.audio_track,!audio);
+        lv_obj_set_hidden(s_ps_app_ui_runtime.audio_thumb,!audio);
         PsAppUi_Pos(s_ps_app_ui_runtime.about_body_label, 18, is_about ? 136 : 50);
         if (s_ps_app_ui_runtime.about_avatar_frame != NULL) {
             lv_obj_set_hidden(s_ps_app_ui_runtime.about_avatar_frame, !is_about);
@@ -2269,6 +2295,7 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                 s_ps_app_ui_runtime.system_page =
                     s_ps_app_ui_runtime.system_selection == 3U ? 5U :
                     (u8)(s_ps_app_ui_runtime.system_selection + 1U);
+                s_ps_app_ui_runtime.audio_row=1U;
                 if ((s_ps_app_ui_runtime.system_page == 1U) &&
                     (runtime->hdmi_ctx != NULL) &&
                     (runtime->hdmi_ctx->state != NULL) &&
@@ -2285,14 +2312,31 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
             else if (up || down) PsLed_Adjust(up ? 1 : -1);
             if (back || accept || up || down) PsAppUi_UpdateSystemPanel(ctx);
         } else if (s_ps_app_ui_runtime.system_page == 2U) {
-            unsigned mask=cur_buttons & (PS_XINPUT_BUTTON_MASK_UP|PS_XINPUT_BUTTON_MASK_DOWN);
-            int delta=PsVolumeKeys_Poll(&s_ps_app_ui_runtime.volume_repeat,mask,PsAppTime_GetNowMs());
+            unsigned row=s_ps_app_ui_runtime.audio_row;
+            unsigned mask=((cur_buttons&PS_XINPUT_BUTTON_MASK_RIGHT)?1U:0U) |
+                          ((cur_buttons&PS_XINPUT_BUTTON_MASK_LEFT)?2U:0U);
+            unsigned side_edge=cur_buttons & ~prev_buttons &
+                    (PS_XINPUT_BUTTON_MASK_RIGHT|PS_XINPUT_BUTTON_MASK_LEFT);
+            PsVolumeKeys *keys=&s_ps_app_ui_runtime.volume_repeat;
+            int delta=0;
+            if (row==1U && !up && !down && !back && !accept) {
+                delta=PsVolumeKeys_Poll(keys,mask,PsAppTime_GetNowMs());
+            } else *keys=(PsVolumeKeys){0};
             if (back != 0U) {
                 s_ps_app_ui_runtime.system_page = 0U;
                 PsAppUi_UpdateSystemPanel(ctx);
+            } else if (up || down) {
+                s_ps_app_ui_runtime.audio_row=(u8)((row+(up?2U:1U))%3U);
+                PsAppUi_UpdateSystemPanel(ctx);
             } else if (delta) {
-                (void)PsAppRuntime_SetAudioVolume(runtime,PsVolumeKeys_Next(runtime->audio->volume,delta));
-            } else if (accept != 0U) {
+                int next=(int)runtime->audio->volume + delta*(keys->repeating?5:1);
+                if (PsAppRuntime_SetAudioVolume(runtime,(u32)(next<0?0:next>100?100:next))!=XST_SUCCESS)
+                    PsAppUi_SetStatus(ctx,UI_TEXT("Volume change failed","音量调节失败"));
+            } else if (row!=0U && (accept || (row==2U && side_edge && mask!=3U))) {
+                if (PsAppRuntime_SetAudioMute(runtime,!runtime->audio->mute)!=XST_SUCCESS)
+                    PsAppUi_SetStatus(ctx,UI_TEXT("Mute change failed","静音切换失败"));
+                PsAppUi_UpdateSystemPanel(ctx);
+            } else if (!row && (accept || (side_edge && mask!=3U))) {
                 PsAppAudioRouteState route;
                 u8 target_path;
                 PsAppRuntime_GetAudioRouteSnapshot(runtime, &route);
@@ -3669,6 +3713,12 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
         s_ps_app_ui_runtime.display_choice_labels[display_index] = choice_label;
     }
 
+    s_ps_app_ui_runtime.audio_track=PsAppUi_CreatePixelBlock(about_content,
+        20,154,302,12,PS_APP_UI_COLOR_GRID,PS_APP_UI_COLOR_GRID);
+    s_ps_app_ui_runtime.audio_fill=PsAppUi_CreatePixelBlock(s_ps_app_ui_runtime.audio_track,
+        2,1,1,8,PS_APP_UI_COLOR_GREEN_SOFT,PS_APP_UI_COLOR_GREEN_SOFT);
+    s_ps_app_ui_runtime.audio_thumb=PsAppUi_CreatePixelBlock(about_content,
+        20,149,8,22,PS_APP_UI_COLOR_AMBER,PS_APP_UI_COLOR_AMBER);
     s_ps_app_ui_runtime.about_divider = PsAppUi_CreatePixelBlock(about_content,
                                                                  338,
                                                                  50,
@@ -4101,6 +4151,9 @@ void PsAppUi_PrintDiagnostics(void) {
                  (unsigned)s_ps_app_ui_runtime.system_page,
                  (unsigned)s_ps_app_ui_runtime.system_selection,
                  PsAppUi_InChinese() ? "zh" : "en");
+    PsLog_Printf("[UI-AUDIO] row=%u level=%u mute=%u\r\n",
+        (unsigned)s_ps_app_ui_runtime.audio_row,(unsigned)s_ps_app_ui_runtime.audio_last_level,
+        (unsigned)s_ps_app_ui_runtime.audio_last_mute);
     PsLog_Printf("[UI-STREAM] source=%u load_result=%u loading=%u generation=%u "
                "present_pending=%u present_target=%u ui_target=%u fb_target=%u "
                "pending_frame=%u display_frame=%u game_scanned=%u blits=%u\r\n",

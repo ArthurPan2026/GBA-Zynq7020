@@ -2,6 +2,13 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.7 (2026-12-18)
+
+- Integrate EmbeddedAudioIP 1.0.1 and the matching driver. Ramp gain by frame and confirm two serialized zero-gain frames before closing. Keep pre-gain HDMI monitoring.
+- Include muted codec warm-up, fixed analog gain and controller volume from the local v1.1.6 build. Store HDMI and headphone levels separately. Update hardware and application together.
+- Add one-shot `rom fresh` for separate intro and checkpoint testing. Menu launches still resume by default.
+- Refresh [four-mode results and QSPI verification](docs/en/verification.md). Minimum-period violations remain at 1080p60.
+
 ## v1.1.5 (2026-12-18)
 
 - Check inventory, interfaces and host tests before invoking Vivado. Reuse 64 hardware outputs after validating matching inputs, reports, artifact hashes and the bitstream inside the XSA.

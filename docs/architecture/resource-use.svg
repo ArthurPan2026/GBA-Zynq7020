@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="376" viewBox="0 0 900 376" role="img" aria-labelledby="title desc">
-<title id="title">Zybo Z7-20 · v1.1.4 → v1.1.5</title>
-<desc id="desc">BRAM 132 → 121.5, LUT 36803 → 34904, FF 37621 → 38295, DSP 27 → 31, Slice 12810 → 12878.</desc>
+<title id="title">Zybo Z7-20 · v1.1.5 → v1.1.7</title>
+<desc id="desc">BRAM 121.5 → 121.5, LUT 34904 → 35330, FF 38295 → 38394, DSP 31 → 31, Slice 12878 → 12812.</desc>
 <rect width="900" height="376" fill="#f8fafc" rx="14"/>
 <g font-family="Arial,sans-serif" font-size="17" fill="#142b42">
 <text x="25" y="37" font-size="21" font-weight="bold">Zybo Z7-20 · XC7Z020</text>
-<rect x="581" y="24" width="29" height="11" fill="#7085a1"/><text x="619" y="37">v1.1.4</text>
-<rect x="733" y="24" width="29" height="11" fill="#00776f"/><text x="771" y="37">v1.1.5</text>
+<rect x="581" y="24" width="29" height="11" fill="#7085a1"/><text x="619" y="37">v1.1.5</text>
+<rect x="733" y="24" width="29" height="11" fill="#00776f"/><text x="771" y="37">v1.1.7</text>
 <path d="M120 79V352" stroke="#cbd5e1"/><text x="120" y="70" text-anchor="middle" font-size="14">0%</text>
 <path d="M245 79V352" stroke="#cbd5e1"/><text x="245" y="70" text-anchor="middle" font-size="14">25%</text>
 <path d="M370 79V352" stroke="#cbd5e1"/><text x="370" y="70" text-anchor="middle" font-size="14">50%</text>
@@ -13,48 +13,48 @@
 <path d="M620 79V352" stroke="#cbd5e1"/><text x="620" y="70" text-anchor="middle" font-size="14">100%</text>
 <g transform="translate(0,88)">
 <text x="25" y="24" font-weight="bold">BRAM</text>
-<rect x="120" width="471.43" height="13" fill="#7085a1"/>
+<rect x="120" width="433.93" height="13" fill="#7085a1"/>
 <rect x="120" y="20" width="433.93" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">94.29%</text>
+<text text-anchor="end" x="724" y="13">86.79%</text>
 <text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">86.79%</text>
-<text text-anchor="end" x="868" y="13">132</text>
+<text text-anchor="end" x="868" y="13">121.5</text>
 <text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">121.5</text>
 </g>
 <g transform="translate(0,143)">
 <text x="25" y="24" font-weight="bold">LUT</text>
-<rect x="120" width="345.89" height="13" fill="#7085a1"/>
-<rect x="120" y="20" width="328.05" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">69.18%</text>
-<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">65.61%</text>
-<text text-anchor="end" x="868" y="13">36,803</text>
-<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">34,904</text>
+<rect x="120" width="328.05" height="13" fill="#7085a1"/>
+<rect x="120" y="20" width="332.05" height="13" fill="#00776f"/>
+<text text-anchor="end" x="724" y="13">65.61%</text>
+<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">66.41%</text>
+<text text-anchor="end" x="868" y="13">34,904</text>
+<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">35,330</text>
 </g>
 <g transform="translate(0,198)">
 <text x="25" y="24" font-weight="bold">FF</text>
-<rect x="120" width="176.79" height="13" fill="#7085a1"/>
-<rect x="120" y="20" width="179.96" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">35.36%</text>
-<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">35.99%</text>
-<text text-anchor="end" x="868" y="13">37,621</text>
-<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">38,295</text>
+<rect x="120" width="179.96" height="13" fill="#7085a1"/>
+<rect x="120" y="20" width="180.42" height="13" fill="#00776f"/>
+<text text-anchor="end" x="724" y="13">35.99%</text>
+<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">36.08%</text>
+<text text-anchor="end" x="868" y="13">38,295</text>
+<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">38,394</text>
 </g>
 <g transform="translate(0,253)">
 <text x="25" y="24" font-weight="bold">DSP</text>
-<rect x="120" width="61.36" height="13" fill="#7085a1"/>
+<rect x="120" width="70.45" height="13" fill="#7085a1"/>
 <rect x="120" y="20" width="70.45" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">12.27%</text>
+<text text-anchor="end" x="724" y="13">14.09%</text>
 <text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">14.09%</text>
-<text text-anchor="end" x="868" y="13">27</text>
+<text text-anchor="end" x="868" y="13">31</text>
 <text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">31</text>
 </g>
 <g transform="translate(0,308)">
 <text x="25" y="24" font-weight="bold">Slice</text>
-<rect x="120" width="481.58" height="13" fill="#7085a1"/>
-<rect x="120" y="20" width="484.14" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">96.32%</text>
-<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">96.83%</text>
-<text text-anchor="end" x="868" y="13">12,810</text>
-<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">12,878</text>
+<rect x="120" width="484.14" height="13" fill="#7085a1"/>
+<rect x="120" y="20" width="481.65" height="13" fill="#00776f"/>
+<text text-anchor="end" x="724" y="13">96.83%</text>
+<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">96.33%</text>
+<text text-anchor="end" x="868" y="13">12,878</text>
+<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">12,812</text>
 </g>
 </g>
 </svg>

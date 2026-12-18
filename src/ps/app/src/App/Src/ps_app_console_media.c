@@ -24,7 +24,7 @@ void PsAppConsole_PrintMediaHelp(void) {
     PsLog_Printf("  audio fmt <sample_rate_hz> <bits>\r\n");
     PsLog_Printf("  rom status\r\n");
     PsLog_Printf("  rom probe\r\n");
-    PsLog_Printf("  rom list | rom load [path] | rom index <n>\r\n");
+    PsLog_Printf("  rom list | rom load [path] | rom fresh <path> | rom index <n>\r\n");
     PsLog_Printf("  video mode list|status|set auto|480p60|720p60|1080p30|1080p60\r\n");
     PsLog_Printf("  hdmi diag\r\n");
     PsLog_Printf("  hdmi park <0|1|2>\r\n");
@@ -130,8 +130,10 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                        (unsigned int)route.last_error,
                        (unsigned int)app->audio->pcm_source_overflow);
             PsAudioCodec_PrintStats();
-            if (app->codec) PsLog_Printf("[DAC] swap=%u hp_code=%u\r\n",
-                (unsigned)app->codec->swapped, (unsigned)app->codec->hp_volume);
+            if (app->codec) PsLog_Printf("[DAC] swap=%u hp_code=%u ready=%u hold=%u user_mute=%u\r\n",
+                (unsigned)app->codec->swapped, (unsigned)app->codec->hp_volume,
+                (unsigned)app->codec->prepared,(unsigned)app->audio->boot_hold,
+                (unsigned)app->audio->mute);
             return 1U;
         }
         if (arg1 && strcmp(arg1, "swap") == 0) {
@@ -284,8 +286,14 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
             return 1U;
         }
 
-        if ((arg1 != NULL) && (strcmp(arg1, "load") == 0)) {
-            if (PsAppRuntime_LoadRomFromSd(app, arg2) == XST_SUCCESS) {
+        if (arg1 && (!strcmp(arg1, "load") || !strcmp(arg1, "fresh"))) {
+            const u32 fresh = !strcmp(arg1, "fresh");
+            if (fresh && (!arg2 || strtok(NULL, " \t"))) {
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rom fresh <path>\r\n");
+                return 1U;
+            }
+            if (PsAppRuntime_LoadRomWithPolicy(app, arg2, fresh) == XST_SUCCESS) {
+                if (fresh) PsLog_Printf("[ROM] checkpoint_restore=skipped\r\n");
                 PsLog_Printf("[CMD] rom load ok\r\n[ROM] ready bytes=%u\r\n", (unsigned)app->rom->size_bytes);
             } else {
                 PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] rom load failed\r\n");
@@ -293,7 +301,7 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
             return 1U;
         }
 
-        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rom status | rom probe | rom load [path]\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rom status | rom probe | rom load [path] | rom fresh <path>\r\n");
         return 1U;
     }
 

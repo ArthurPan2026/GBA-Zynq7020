@@ -37,13 +37,13 @@ def run(port, cycles, game):
             line = send(command, re.escape(tag)) if command else read_next(tag)
             return dict(re.findall(r"(\w+)=(\w+)", line.split(tag, 1)[1]))
 
-        def read_next(tag):
+        def read_next(tag, alternate=None):
             deadline = time.monotonic() + 3
             while time.monotonic() < deadline:
                 line = read_line(deadline)
                 if line:
                     print(line, flush=True)
-                if tag in line:
+                if tag in line or (alternate and alternate in line):
                     return line
             raise TimeoutError(tag)
 
@@ -51,34 +51,52 @@ def run(port, cycles, game):
         count = 0
         active = 0
 
-        def verify(path, muted, swap=0):
+        def verify(path, muted, swap=0, retries=2):
             nonlocal previous, count, active
             time.sleep(0.25)
             route = readback("audio status", "[CMD] audio ")
             ip = readback("", "[AUDIO_IP] ")
             guard = readback("", "[AUDIO_GUARD] ")
-            meter = readback("", "[AUDIO_METER] ")
-            dac = readback("", "[DAC] ")
+            # ea_meter_read rejects a block that changed mid-read. DAC ends the
+            # reply even in that case. Validate all other fields before retrying.
+            line = read_next("[AUDIO_METER] ", "[DAC] ")
+            meter = None
+            if "[AUDIO_METER] " in line:
+                meter = dict(re.findall(r"(\w+)=(\w+)", line))
+                line = read_next("[DAC] ")
+            dac = dict(re.findall(r"(\w+)=(\w+)", line))
             check(route["path"] == route["requested"] == path and route["route"] == "idle"
                   and route["err"] == route["pcm_overflow"] == "0"
                   and route["rate"] == "48000" and route["bits"] == "24"
                   and int(route["mute"]) == muted and int(dac["swap"]) == swap, route)
-            quiet = muted or path == "HDMI"
-            check(ip["valid"] == "1" and int(ip["status"]) == (1 if quiet else 3)
+            quiet = muted or path == "HDMI" or int(route["vol"]) == 0
+            out = int(guard["out"])
+            phase = out & 7
+            check(int(guard["fault"]) == 0 and (phase == 0 if path=="HDMI"
+                  else phase in (0,6) if quiet else phase == 3), guard)
+            check(ip["valid"] == "1" and int(ip["status"]) == (1 if phase==0 else 3)
                   and all(int(ip[k]) == 0 for k in ("flags", "underrun_lo", "monitor_drop_lo",
                                                    "max_gap_lo")), ip)
             state = int(guard["guard"])
-            check(int(guard["build"]) == 65536 and int(guard["ceiling"]) == 20675
+            code = (73 * int(route["vol"]) + 50) // 100
+            gain = round(20675 * 10 ** ((code - 73) / 20))
+            if not quiet:
+                check(int(dac["hp_code"]) == 121, dac)
+            check(int(guard["build"]) == 65537 and int(guard["ceiling"]) == 20675
                   and int(guard["control"]) & 65 == 65 and (state >> 16) == (5 if quiet else 1)
-                  and state & 65535 == (0 if quiet else 20675), guard)
-            check(int(meter["rails"]) == 0, meter)
-            if int(meter["peak_l"]) and int(meter["peak_r"]):
-                active += 1
+                  and state & 65535 == (0 if quiet else gain), guard)
             if previous is not None:
                 delta = [(int(ip[k]) - int(previous[k])) % 2**32
                          for k in ("frames_lo", "played_lo")]
                 check(ip["epoch"] == previous["epoch"] and 0 < delta[0] == delta[1], delta)
             previous = ip
+            if meter is None:
+                check(retries > 0, "missing meter in three consecutive replies")
+                print("Retrying incomplete meter snapshot", flush=True)
+                return verify(path, muted, swap, retries - 1)
+            check(int(meter["rails"]) == 0, meter)
+            if int(meter["peak_l"]) and int(meter["peak_r"]):
+                active += 1
             count += 1
 
         uart.reset_input_buffer()

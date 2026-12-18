@@ -6,6 +6,8 @@ unsigned PsSettings_Language(void);
 void PsSettings_SetLanguage(unsigned zh);
 void PsSettings_SetDisplay(unsigned mode);
 unsigned PsSettings_Init(void);
+unsigned PsSettings_Volume(unsigned path);
+void PsSettings_SetVolume(unsigned path, unsigned percent);
 void PsSettings_AudioPath(unsigned path);
 unsigned PsSettings_AutoHdmi(void);
 const char *PsLed_ModeName(void);

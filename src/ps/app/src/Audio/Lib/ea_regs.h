@@ -8,6 +8,10 @@
 #define EA_FORMAT 0x018u
 #define EA_RATE 0x01cu
 #define EA_GAIN 0x030u
+#define EA_OUT_CFG 0x0e0u
+#define EA_OUT_CMD 0x0e4u
+#define EA_OUT_STATUS 0x0e8u
+#define EA_OUT_FAULT 0x0ecu
 #define EA_CEILING 0x034u
 #define EA_GUARD 0x038u
 #define EA_DEPTH 0x03cu

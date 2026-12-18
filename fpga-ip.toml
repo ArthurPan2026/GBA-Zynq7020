@@ -1,5 +1,5 @@
 [dependencies.EmbeddedAudioIP]
-version = "1.0.0"
+version = "1.0.1"
 parameters = { CLOCK_SOURCE = 1, RATE = 48000, BITS = 24, SLOT = 32, DEPTH = 32, RX_DEPTH = 16, MON_DEPTH = 32, ENABLE_TX = 1, ENABLE_RX = 1, ENABLE_MONITOR = 1 }
 
 [dependencies.EmbeddedVideoIP]

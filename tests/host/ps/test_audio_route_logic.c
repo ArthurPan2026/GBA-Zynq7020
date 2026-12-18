@@ -97,7 +97,7 @@ static void test_success_mutes_old_path_selects_target_then_unmutes(void) {
     assert(PsAppAudioRouteLogic_Request(&state, PS_APP_AUDIO_PATH_HDMI) ==
            PS_APP_AUDIO_ROUTE_RESULT_OK);
     ops = FakeAudioRoute_Ops(&fake);
-    assert(PsAppAudioRouteLogic_Transition(&state, 0U, 45U, &ops) ==
+    assert(PsAppAudioRouteLogic_Transition(&state, 0U, 75U, 45U, &ops) ==
            PS_APP_AUDIO_ROUTE_ERROR_NONE);
     assert(state.active_path == PS_APP_AUDIO_PATH_HDMI);
     assert(state.requested_path == PS_APP_AUDIO_PATH_HDMI);
@@ -122,13 +122,14 @@ static void test_route_failure_rolls_back_and_preserves_active_path(void) {
     assert(PsAppAudioRouteLogic_Request(&state, PS_APP_AUDIO_PATH_HDMI) ==
            PS_APP_AUDIO_ROUTE_RESULT_OK);
     ops = FakeAudioRoute_Ops(&fake);
-    assert(PsAppAudioRouteLogic_Transition(&state, 0U, 45U, &ops) ==
+    assert(PsAppAudioRouteLogic_Transition(&state, 0U, 32U, 45U, &ops) ==
            PS_APP_AUDIO_ROUTE_ERROR_SELECT_TARGET);
     assert(state.active_path == PS_APP_AUDIO_PATH_I2S_CODEC);
     assert(state.requested_path == PS_APP_AUDIO_PATH_HDMI);
     assert(state.status == PS_APP_AUDIO_ROUTE_FAILED);
     assert(state.last_error == PS_APP_AUDIO_ROUTE_ERROR_SELECT_TARGET);
     assert(fake.events[4] == EVENT_HDMI_ENABLE && fake.paths[4] == PS_APP_AUDIO_PATH_I2S_CODEC);
+    assert(fake.gains[fake.count-2U] == PsAppAudioRouteLogic_VolumeToGainQ15(32U));
     assert(fake.events[fake.count - 1U] == EVENT_MUTE);
     assert(fake.paths[fake.count - 1U] == PS_APP_AUDIO_PATH_I2S_CODEC);
 }
@@ -145,7 +146,7 @@ static void test_rollback_failure_is_reported(void) {
     assert(PsAppAudioRouteLogic_Request(&state, PS_APP_AUDIO_PATH_HDMI) ==
            PS_APP_AUDIO_ROUTE_RESULT_OK);
     ops = FakeAudioRoute_Ops(&fake);
-    assert(PsAppAudioRouteLogic_Transition(&state, 1U, 0U, &ops) ==
+    assert(PsAppAudioRouteLogic_Transition(&state, 1U, 75U, 0U, &ops) ==
            PS_APP_AUDIO_ROUTE_ERROR_ROLLBACK);
     assert(state.active_path == PS_APP_AUDIO_PATH_I2S_CODEC);
     assert(state.status == PS_APP_AUDIO_ROUTE_FAILED);
@@ -162,7 +163,7 @@ static void test_user_mute_and_zero_volume_stay_muted_after_switch(void) {
     assert(PsAppAudioRouteLogic_Request(&state, PS_APP_AUDIO_PATH_HDMI) ==
            PS_APP_AUDIO_ROUTE_RESULT_OK);
     ops = FakeAudioRoute_Ops(&fake);
-    assert(PsAppAudioRouteLogic_Transition(&state, 1U, 50U, &ops) ==
+    assert(PsAppAudioRouteLogic_Transition(&state, 1U, 75U, 50U, &ops) ==
            PS_APP_AUDIO_ROUTE_ERROR_NONE);
     assert(fake.events[fake.count - 1U] == (EVENT_MUTE + 8U));
     assert(fake.paths[fake.count - 1U] == PS_APP_AUDIO_PATH_HDMI);
@@ -172,7 +173,7 @@ static void test_user_mute_and_zero_volume_stay_muted_after_switch(void) {
     assert(PsAppAudioRouteLogic_Request(&state, PS_APP_AUDIO_PATH_HDMI) ==
            PS_APP_AUDIO_ROUTE_RESULT_OK);
     ops = FakeAudioRoute_Ops(&fake);
-    assert(PsAppAudioRouteLogic_Transition(&state, 0U, 0U, &ops) ==
+    assert(PsAppAudioRouteLogic_Transition(&state, 0U, 75U, 0U, &ops) ==
            PS_APP_AUDIO_ROUTE_ERROR_NONE);
     assert(fake.events[fake.count - 1U] == (EVENT_MUTE + 8U));
 }
@@ -181,12 +182,6 @@ static void test_volume_conversion_uses_linear_hdmi_gain(void) {
     uint16_t previous_gain = 0U;
     unsigned int volume;
 
-    /* The codec register mapping remains the I2S path's existing curve. */
-    assert(PsAppAudioRouteLogic_VolumeToCodecRegister(0U) == 0x30U);
-    assert(PsAppAudioRouteLogic_VolumeToCodecRegister(45U) == 0x51U);
-    assert(PsAppAudioRouteLogic_VolumeToCodecRegister(50U) == 0x55U);
-    assert(PsAppAudioRouteLogic_VolumeToCodecRegister(100U) == 0x79U);
-    assert(PsAppAudioRouteLogic_VolumeToCodecRegister(255U) == 0x79U);
 
     assert(PsAppAudioRouteLogic_VolumeToGainQ15(0U) == 0U);
     assert(PsAppAudioRouteLogic_VolumeToGainQ15(1U) == 328U);

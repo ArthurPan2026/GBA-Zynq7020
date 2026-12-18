@@ -40,6 +40,10 @@ fpga-flow --project fpga-project.toml build --stage app --with-deps
 
 Host and RTL workspace nodes depend on both imports. Each mode returns to the LVGL menu. Check ZIP and tree hashes, version and local changes before reimporting. Inspect the plan for optional QSPI nodes.
 
+### Check the audio dependency
+
+Standalone builds use the included IP and driver. To check the archives, download both ZIPs and SHA256SUMS from [EmbeddedAudioIP v1.0.1](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.0.1) and run `sha256sum -c SHA256SUMS` in a separate directory. Compare with `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json`. The hardware digest is `e54922471e442fb5891b41711781d8382312d8922885c46d87292516af76c402` and the driver digest is `670f6efe306170c3741c4610637001d48e70afc5fda9e5043fa7801a94759b1b`. Workspace imports require version 1.0.1, core revision 3. Vivado repackaging embeds a creation timestamp. Use the released archives for exact ZIP identity.
+
 ## Vivado and Vitis GUI
 
 Open `vivado/gba-zynq7020.xpr`, generate BD products, synthesize, implement and generate the bitstream. Include it in the exported XSA. In Vitis create platform under `src/ps/platform/` for ps7_cortexa9_0 with FreeRTOS, a 262144-byte heap and xilffs. Set FILE_SYSTEM_USE_LFN=2, FF_LFN_UNICODE=2, FF_CODE_PAGE=437, FF_MAX_LFN=255, FF_LFN_BUF=765 and FF_SFN_BUF=34. Import the directory containing `src/ps/app/src/app.yaml`. Package FSBL, bitstream and application ELF in that order from matching hardware.
@@ -60,7 +64,7 @@ If setup slack is nonnegative and up to eight endpoints fall short of the target
 
 ## QSPI
 
-**This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the v1.1.5 programming record and previous releases.
+**This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the v1.1.7 programming record and previous releases.
 
 ```sh
 fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi_release --allow-destructive --allow-side-effects
