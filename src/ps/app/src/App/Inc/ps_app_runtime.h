@@ -34,6 +34,7 @@ void PsAppRuntime_ReadPsButtonRawLevels(PsAppRuntimeContext *ctx,
                                         u32 *mio51_cfg);
 u32 PsAppRuntime_ReadPsButtonMask(PsAppRuntimeContext *ctx);
 void PsAppRuntimeFeature_InitDefaults(PsAppRuntimeContext *ctx);
+void PsAppRuntimeFeature_PrepareRomId(PsAppRuntimeContext *ctx, u32 rom_bytes);
 void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntimeFeature_RunStateCommand(PsAppRuntimeContext *ctx, u8 load, u8 slot);

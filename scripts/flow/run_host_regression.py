@@ -12,6 +12,7 @@ OUTPUT_DIR = Path(os.environ.get("FPGA_FLOW_OUTPUT_DIR", str(ROOT / "build/fpga-
 HOST_CFLAGS = ("-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic")
 LVGL_VENDOR_REL = Path("src/ps/app/src/third-party/lvgl")
 HOST_TESTS = [
+    ("cart-state", "tests/host/ps/test_cart_state.c", ()),
     ("led-policy", "tests/host/ps/test_led_policy.c", ("src/ps/app/src/Led/Src/ps_led_policy.c",)),
     ("console-line-utf8", "tests/host/ps/test_console_line_utf8.c", ("src/ps/app/src/App/Src/ps_app_console_line.c",)),
     ("runtime-command-logic", "tests/host/ps/test_runtime_command_logic.c", ("src/ps/app/src/App/Src/ps_app_runtime_command_logic.c",)),
@@ -72,12 +73,14 @@ def main() -> int:
             return run.returncode or 2
         print(f"[HOST-PASS] {name}")
     # Execute protocol replays and UI/USB integration alongside host C tests.
-    for pattern in ("test_pad*.py", "test_input_handoff.py"):
+    for pattern in ("test_pad*.py", "test_input_handoff.py", "test_save*.py",
+                    "ps/test_ddr_layout.py", "ps/test_state_commit.py"):
+        suite = Path("tests/host") / pattern
         check = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover",
-                                "-s", "tests/host", "-p", pattern, "-v"],
+                                "-s", str(suite.parent), "-p", suite.name, "-v"],
                                cwd=ROOT, capture_output=True, text=True)
         log = (check.stdout or "") + (check.stderr or "")
-        (OUT / (pattern.split(".")[0].rstrip("*") + ".log")).write_text(log, encoding="utf-8")
+        (OUT / (suite.stem.rstrip("*") + ".log")).write_text(log, encoding="utf-8")
         print(log)
         if check.returncode or "Ran 0 tests" in log:
             return check.returncode or 2

@@ -42,7 +42,7 @@ entity gba_top is
       CyclePrecalc          : in     std_logic_vector(15 downto 0); -- 100 seems to be ok to keep fullspeed for all games
       Underclock            : in     std_logic_vector(1 downto 0);
       MaxPakAddr            : in     std_logic_vector(24 downto 0); -- max byte address that will contain data, required for buggy games that read behind their own memory, e.g. zelda minish cap
-      PerfEvents            : out std_logic_vector(21 downto 0) := (others => '0');
+      PerfEvents            : out std_logic_vector(23 downto 0) := (others => '0');
       CyclesMissing         : buffer std_logic_vector(31 downto 0); -- debug only for speed measurement, keep open
       CyclesVsyncSpeed      : out    std_logic_vector(31 downto 0); -- debug only for speed measurement, keep open
       SramFlashEnable       : in     std_logic;
@@ -297,6 +297,7 @@ architecture arch of gba_top is
    
    signal GPIO_done            : std_logic;
    signal GPIO_readEna         : std_logic;
+   signal GPIO_readable        : std_logic;
    signal GPIO_Din             : std_logic_vector(3 downto 0);
    signal GPIO_Dout            : std_logic_vector(3 downto 0);
    signal GPIO_writeEna        : std_logic;
@@ -395,8 +396,8 @@ architecture arch of gba_top is
    signal IRP_Joypad  : std_logic;
    -- signal IRP_Gamepak : std_logic; -- not implemented
    
-   signal cycles_ahead    : integer range 0 to 131071 := 0;
-   signal cycles_16_100   : integer range 0 to (SPEEDDIV - 1) := 0;
+   signal cycles_ahead    : integer range 0 to 524287 := 0;
+   signal state_save_ready, step_paused : std_logic;
    signal new_missing     : std_logic := '0';
    signal new_exact_cycle : std_logic := '0';
    signal CyclesVsync     : unsigned(31 downto 0) := (others => '0');
@@ -673,7 +674,8 @@ begin
       request_savestate   => savestate_savestate,
       request_loadstate   => savestate_loadstate,
       request_address     => savestate_address,  
-      request_busy        => savestate_busy     
+      request_busy        => savestate_busy,
+      save_ready          => state_save_ready
    );
    
    igba_cheats : entity work.gba_cheats
@@ -705,6 +707,7 @@ begin
    igba_gpioRTCSolarGyro : entity work.gba_gpioRTCSolarGyro
    port map
    (
+      GPIO_readable        => GPIO_readable,
       clk100               => clk100, 
       reset                => reset,
       GBA_on               => GBA_on,
@@ -848,6 +851,7 @@ begin
       PALETTE_OAM_we       => PALETTE_OAM_we,
 
       specialmodule        => specialmodule,
+      GPIO_readable        => GPIO_readable,
       GPIO_readEna         => GPIO_readEna,
       GPIO_done            => GPIO_done,    
       GPIO_Din             => GPIO_Din,     
@@ -1357,65 +1361,29 @@ begin
    end process;
    
    -- Sample the registered events on the same edge as CyclesMissing.
-   PerfEvents <= std_logic_vector(to_unsigned(cycles_ahead,17)) &
+   PerfEvents <= std_logic_vector(to_unsigned(cycles_ahead,19)) &
                  core_cycle_started & reset & gbaon & new_missing & new_exact_cycle;
-   ------------- cycling
-   process (clk100)
-      -- 与 cycles_ahead 保持一致的范围，避免高预计算/突发周期下 10 位截断回绕
-      variable new_cycles_ahead : integer range 0 to 131071;
+   step_paused <= DEBUG_NOCPU or sleep_savestate or sleep_cheats or sleep_rewind;
+   ipacer : entity work.gba_snapshot_pacer
+   generic map (DIVISOR => SPEEDDIV)
+   port map (
+      clk100 => clk100, gb_on => gbaon, reset => reset, locked => GBA_lockspeed,
+      turbo => GBA_cputurbo, paused => step_paused, precalc => CyclePrecalc,
+      rewind_on => rewind_on, rewind_active => rewind_active,
+      retired => new_cycles, retired_valid => new_cycles_valid,
+      step => gba_step, started => core_cycle_started, ahead => cycles_ahead,
+      target => new_exact_cycle, missing => new_missing, save_ready => state_save_ready
+   );
+
+   process(clk100)
    begin
       if rising_edge(clk100) then
-         
-         new_missing     <= '0';
-         new_exact_cycle <= '0';
-
-         if (gbaon = '0' or reset = '1') then
-            -- 复位及显存清零期间同步复位分频器与首指令启动标志，避免首条指令取指填充被误计为欠拍。
-            core_cycle_started <= '0';
-            cycles_16_100      <= 0;
-            cycles_ahead       <= 0;
-            CyclesMissing      <= (others => '0');
-         else
-            new_cycles_ahead := cycles_ahead;
-            if (new_cycles_valid = '1') then
-               new_cycles_ahead   := new_cycles_ahead + to_integer(new_cycles);
-               core_cycle_started <= '1';
-            end if;
-
-            if (core_cycle_started = '1') then
-               if (cycles_16_100 < (SPEEDDIV - 1)) then
-                  cycles_16_100 <= cycles_16_100 + 1;
-               else
-                  cycles_16_100   <= 0;
-                  new_exact_cycle <= '1';
-                  if (new_cycles_ahead > 0) then
-                     new_cycles_ahead := new_cycles_ahead - 1;
-                  else
-                     new_missing <= '1';
-                  end if;
-               end if;
-            end if;
-
-            if (GBA_lockspeed = '1') then
-               cycles_ahead <= new_cycles_ahead;
-            else
-               cycles_ahead <= 0;
-            end if;
-
-            if (GBA_lockspeed = '0') then
-               CyclesMissing <= (others => '0');
-            elsif (new_missing = '1') then
-               CyclesMissing <= std_logic_vector(unsigned(CyclesMissing) + 1);
-            end if;
+         if gbaon = '0' or reset = '1' or GBA_lockspeed = '0' then
+            CyclesMissing <= (others => '0');
+         elsif new_missing = '1' then
+            CyclesMissing <= std_logic_vector(unsigned(CyclesMissing) + 1);
          end if;
-         
-         gba_step <= '0';
-         if (DEBUG_NOCPU = '0' and sleep_savestate = '0' and sleep_cheats = '0' and sleep_rewind = '0' and 
-            (GBA_lockspeed = '0' or GBA_cputurbo = '1' or cycles_ahead < unsigned(CyclePrecalc))) then
-            gba_step <= '1';
-         end if;
-         
-         
+
          if (bench_slow < 1685375) then -- vsync time
             bench_slow <= bench_slow + 1;
          end if;
@@ -1621,7 +1589,7 @@ entity gba_top_zynq is
       CyclePrecalc          : in     std_logic_vector(15 downto 0);
       Underclock            : in     std_logic_vector(1 downto 0);
       MaxPakAddr            : in     std_logic_vector(24 downto 0);
-      PerfEvents            : out std_logic_vector(21 downto 0) := (others => '0');
+      PerfEvents            : out std_logic_vector(23 downto 0) := (others => '0');
       CyclesMissing         : out    std_logic_vector(31 downto 0);
       CyclesVsyncSpeed      : out    std_logic_vector(31 downto 0);
       SramFlashEnable       : in     std_logic;

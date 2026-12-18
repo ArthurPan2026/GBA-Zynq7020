@@ -2,11 +2,11 @@
 
 [English](README.md) · **简体中文**
 
-在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.3 默认使用英文，可在系统设置中切换为简体中文。
+在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.4 默认使用英文，可在系统设置中切换为简体中文。
 
-[已发布版本 v1.1.3](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.3) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
+[下载 v1.1.4](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.4) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
 
-**v1.1.3**　支持通用 USB HID 手柄、按键学习、摇杆校准、游戏内音量条、双语菜单、三秒开机灯效和五种灯光模式。自动显示模式优先选择 1080p60，保留双键安全启动。[操作说明](docs/zh-CN/getting-started.md) · [手柄与兼容性](docs/zh-CN/input.md)
+**v1.1.4**　修复即时存档与游戏数据重叠的问题，改进卡带 GPIO、Flash 和实时时钟识别。自动模式仍优先选择 1080p60。20 份重点样本均在实板按键后进入后续画面，其中 4 份在 v1.1.3 上曾受阻。[存档迁移与兼容性](docs/zh-CN/architecture.md#即时存档与卡带兼容性) · [手柄设置](docs/zh-CN/input.md)
 
 ## 技术规格与功能
 
@@ -28,20 +28,20 @@
 
 ## 性能实测
 
-**表 1　Zybo Z7-20 上的 MechPlatoon 开场动画，v1.1.0 性能构建。** 每行对应独立的 10 秒窗口。输入帧率按 EmbeddedVideoIP 接收的帧起始事件统计。
+**表 1　v1.1.4 在 Zybo Z7-20 上的第一关开场实测。** 每档使用同一份日文版测试副本，独立测量 10 秒。输入列按 EmbeddedVideoIP 接收的帧起始事件统计。
 
 | 模式 | 捕获 (fps) | PS 提交 (fps) | 输入 (fps) | 欠拍 / 目标周期 | 比例 (ppm) |
 |---|---:|---:|---:|---:|---:|
-| 480p60 | 59.30 | 59.20 | 59.80 | 57467 / 166585516 | 344 |
-| 720p60 | 59.30 | 59.30 | 59.90 | 57519 / 166585751 | 345 |
-| 1080p30 | 59.30 | 59.10 | 30.00 | 57631 / 166670656 | 345 |
-| 1080p60 | 59.20 | 59.30 | 59.90 | 57583 / 166582354 | 345 |
+| 480p60 | 59.30 | 59.30 | 59.90 | 0 / 166533605 | 0 |
+| 720p60 | 59.30 | 59.30 | 59.90 | 0 / 166532906 | 0 |
+| 1080p30 | 59.30 | 59.30 | 30.00 | 0 / 166533345 | 0 |
+| 1080p60 | 59.40 | 59.40 | 60.00 | 0 / 166807031 | 0 |
 
-另一组同场景对照中，欠拍比例从 1130 降至 345 ppm。六款游戏加载后的前 3 秒均为零欠拍。[测量方法](docs/zh-CN/performance.md) · [运行编号及范围](docs/zh-CN/verification.md)
+另行检查了 20 个启动窗口和 24 个运行窗口，均未记录新增欠拍、DMA 错误或故障。[测量方法](docs/zh-CN/performance.md) · [运行编号及范围](docs/zh-CN/verification.md)
 
 ## 快速开始
 
-先备份存档。从[发布页](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.3)下载 `BOOT.BIN` 和 `SHA256SUMS`。将镜像放在 FAT32 SD 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。[配置与排错](docs/zh-CN/getting-started.md)
+备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) 或从 v1.1.4 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝旧快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
 
 ## 源码构建
 
@@ -50,12 +50,12 @@
 ```sh
 fpga-flow --project fpga-project.toml inventory
 fpga-flow --project fpga-project.toml plan --target zybo_z7_20
-fpga-flow --project fpga-project.toml build --stage app --with-deps
+fpga-flow --project fpga-project.toml build --stage boot --with-deps
 ```
 
 ## 验证范围与限制
 
-v1.1.3 布线后 WNS 为 +0.524 ns，WHS 为 +0.240 ns。**1080p60 仍有串行器最小周期违例，最差裕量为 −0.320 ns。** 已通过 JTAG 运行并写入 QSPI，未做 Flash 读回或断电启动验证。上表为历史性能数据。
+v1.1.4 布线后 WNS 为 +0.507 ns，WHS 为 +0.205 ns。**1080p60 模式下，8 个串行器仍有最小周期违例，最差裕量为 −0.320 ns。** 在 Zybo Z7-20 上经 JTAG 运行，四个用户槽位交叉存取通过，重启应用后从 SD 卡恢复了其中一份快照。发布镜像已写入 QSPI，未执行读回校验或断电冷启动。
 
 ## 工程与文档
 

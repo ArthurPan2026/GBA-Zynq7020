@@ -426,6 +426,7 @@ static XStatus PsAppSave_TryLoadKind(PsAppSaveContext *ctx,
     Xil_DCacheFlushRange((INTPTR)base_addr, window_bytes);
 
     ctx->state->loaded_from_sd = 1U;
+    ctx->state->flash_backing = (u8)(kind == PS_APP_SAVE_KIND_FLASH);
     ctx->state->last_bytes = read_result.bytes_loaded;
     ctx->state->last_checksum = PsAppSave_Checksum((UINTPTR)s_ps_app_save_snapshot, read_result.bytes_loaded);
     ctx->state->active_kind = (u8)kind;
@@ -466,7 +467,8 @@ static XStatus PsAppSave_ProtectFirstWrite(PsAppSaveContext *ctx,
                                               old.bytes_loaded, &out) != XST_SUCCESS ||
             out.bytes_written != old.bytes_loaded) return XST_FAILURE;
     }
-    ctx->state->protected_mask |= bit;
+    /* Record protection only after a full file commit. A discarded snapshot
+     * or failed write must recheck the destination before the next attempt. */
     return XST_SUCCESS;
 }
 
@@ -479,6 +481,24 @@ static u32 PsAppSave_KindIndex(PsAppSaveKind kind) {
 
 static PsAppSaveKind PsAppSave_KindFromIndex(u32 index) {
     return (index < 3U) ? (PsAppSaveKind)(index + 1U) : PS_APP_SAVE_KIND_NONE;
+}
+
+/* A loader may write the shared window on the SRAM channel before its first
+ * Flash command. A loaded Flash image or a Flash write owns this file until
+ * the next ROM. A companion .sav is left alone. Keep the original channel
+ * and generation for PL acknowledgements. A signature alone is insufficient. */
+static PsAppSaveKind PsAppSave_FileKind(const PsAppSaveContext *ctx, PsAppSaveKind source) {
+    if (source == PS_APP_SAVE_KIND_SRAM && ctx->state->flash_backing)
+        return PS_APP_SAVE_KIND_FLASH;
+    return source;
+}
+
+static void PsAppSave_DeferStorageRetry(PsAppSaveContext *ctx, u32 destination) {
+    const u8 step = ctx->state->retry_step[destination];
+    const u32 delay_ms = step >= 4U ? 30000U : (2000U << step);
+    ctx->state->retry_wait[destination] =
+        (delay_ms + PS_APP_MONITOR_INTERVAL_MS - 1U) / PS_APP_MONITOR_INTERVAL_MS;
+    if (step < 4U) ctx->state->retry_step[destination]++;
 }
 
 static u32 PsAppSave_HardwareKind(u32 index) {
@@ -533,6 +553,8 @@ static void PsAppSave_SyncStateFromSnapshot(PsAppSaveContext *ctx,
         return;
     }
     ctx->state->event_counters = snapshot->legacy_counters;
+    if (PsAppSave_IsKindDirty(snapshot, PsAppSave_KindIndex(PS_APP_SAVE_KIND_FLASH)))
+        ctx->state->flash_backing = 1U;
     dirty_mask = 0U;
     active_index = 0xFFFFFFFFU;
     for (idx = 0U; idx < 3U; ++idx) {
@@ -558,7 +580,7 @@ static void PsAppSave_SyncStateFromSnapshot(PsAppSaveContext *ctx,
     ctx->state->dirty_mask = dirty_mask;
     ctx->state->dirty = (dirty_mask != 0U) ? 1U : 0U;
     if (active_index != 0xFFFFFFFFU) {
-        ctx->state->active_kind = (u8)PsAppSave_KindFromIndex(active_index);
+        ctx->state->active_kind = (u8)PsAppSave_FileKind(ctx, PsAppSave_KindFromIndex(active_index));
         ctx->state->quiet_ticks = ctx->state->quiet_ticks_by_kind[active_index];
         ctx->state->dirty_age_ticks = ctx->state->dirty_age_ticks_by_kind[active_index];
     } else {
@@ -576,6 +598,15 @@ static u8 PsAppSave_IsKindDirty(const PsGbaSaveSnapshot *snapshot, u32 index) {
     return (u8)(((snapshot->status & PsAppSave_DirtyStatusBit(index)) != 0U) ? 1U : 0U);
 }
 
+/* The expanded ranges overlap. Guard copies against activity on every
+ * source even when the channel being acknowledged has not changed. */
+static int PsAppSave_WindowIdle(const PsGbaSaveSnapshot *snapshot) {
+    for (u32 i = 0U; i < 3U; ++i) {
+        if (PsAppSave_IsKindBusy(snapshot, i)) return 0;
+    }
+    return 1;
+}
+
 static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
                                           PsAppSaveKind kind,
                                           u32 generation) {
@@ -589,6 +620,7 @@ static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
     u32 logical_bytes;
     u32 window_bytes;
     u32 index;
+    u32 destination;
     XStatus status;
 
     if ((ctx == NULL) || (ctx->state == NULL) || (ctx->rom == NULL) ||
@@ -598,21 +630,22 @@ static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
     index = PsAppSave_KindIndex(kind);
     if (index >= 3U) return XST_INVALID_PARAM;
 
-    PsAppSave_BuildPath(ctx->rom->path, kind, path, sizeof(path));
-    if (path[0] == '\0') return XST_INVALID_PARAM;
-
     /* A generation is saved only from a stable, idle window. The second
      * snapshot brackets the DDR copy; writes during or immediately after the
      * copy leave the hardware dirty because ACK matches this exact generation. */
     status = PsAppSave_ReadSnapshot(ctx, &before);
     if (status != XST_SUCCESS) return status;
     PsAppSave_SyncStateFromSnapshot(ctx, &before);
-    if ((PsAppSave_IsKindBusy(&before, index) != 0U) ||
+    if (!PsAppSave_WindowIdle(&before) ||
         (PsAppSave_IsKindDirty(&before, index) == 0U) ||
         (before.generation[index] != generation)) {
         return XST_FAILURE;
     }
 
+    kind = PsAppSave_FileKind(ctx, kind);
+    destination = PsAppSave_KindIndex(kind);
+    PsAppSave_BuildPath(ctx->rom->path, kind, path, sizeof(path));
+    if (path[0] == '\0') return XST_INVALID_PARAM;
     base_addr = PsAppSave_BaseAddr(kind);
     logical_bytes = PsAppSave_ByteCount(kind);
     window_bytes = PsAppSave_WindowByteCount(kind);
@@ -623,7 +656,8 @@ static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
                (unsigned int)window_bytes,
                (unsigned int)generation);
 
-    if (PsAppSave_ProtectFirstWrite(ctx, path, index) != XST_SUCCESS) {
+    if (PsAppSave_ProtectFirstWrite(ctx, path, destination) != XST_SUCCESS) {
+        PsAppSave_DeferStorageRetry(ctx, destination);
         PsLog_Event("save", PS_LOG_ERROR, "[SAVE] first-write protection failed %s; keep dirty\r\n", path);
         return XST_FAILURE;
     }
@@ -640,9 +674,9 @@ static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
     status = PsAppSave_ReadSnapshot(ctx, &after);
     if (status != XST_SUCCESS) return status;
     PsAppSave_SyncStateFromSnapshot(ctx, &after);
-    if ((PsAppSave_IsKindBusy(&after, index) != 0U) ||
+    if (!PsAppSave_WindowIdle(&after) ||
         (PsAppSave_IsKindDirty(&after, index) == 0U) ||
-        (before.generation[index] != after.generation[index])) {
+        (memcmp(before.generation, after.generation, 3U * sizeof(before.generation[0])) != 0)) {
         PsLog_Event("save", PS_LOG_WARN, "[SAVE] copy discarded kind=%u gen_before=%u gen_after=%u busy_before=%u busy_after=%u\r\n",
                    (unsigned int)kind,
                    (unsigned int)before.generation[index],
@@ -666,13 +700,18 @@ static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
     if (PsFatFsStorage_WriteMemoryToFile(path,
                                          (UINTPTR)s_ps_app_save_snapshot,
                                          logical_bytes,
-                                         &write_result) != XST_SUCCESS) {
+                                         &write_result) != XST_SUCCESS ||
+        write_result.bytes_written != logical_bytes) {
+        PsAppSave_DeferStorageRetry(ctx, destination);
         PsLog_Event("save", PS_LOG_ERROR, "[SAVE] flush failed %s fs=%s\r\n",
                    path,
                    PsFatFsStorage_StrError(write_result.fs_result));
         return XST_FAILURE;
     }
 
+    ctx->state->protected_mask |= (u8)(1U << destination);
+    ctx->state->retry_step[destination] = 0U;
+    ctx->state->retry_wait[destination] = 0U;
     s_ps_app_save_ack_sequence++;
     if (s_ps_app_save_ack_sequence == 0U) s_ps_app_save_ack_sequence = 1U;
     status = PsGbaRegs_AckSaveGeneration(ctx->regs,
@@ -708,9 +747,9 @@ static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
 #endif
     PsAppSave_CopyText(ctx->state->path, sizeof(ctx->state->path), path);
 
-    if (PsAppSave_ReadSnapshot(ctx, &current) == XST_SUCCESS) {
-        PsAppSave_SyncStateFromSnapshot(ctx, &current);
-    }
+    status = PsAppSave_ReadSnapshot(ctx, &current);
+    if (status != XST_SUCCESS) return status;
+    PsAppSave_SyncStateFromSnapshot(ctx, &current);
     PsLog_Event("save", PS_LOG_INFO, "[SAVE] flush %s bytes=%u gen=%u checksum=0x%08x\r\n",
                path,
                (unsigned int)ctx->state->last_bytes,
@@ -806,6 +845,11 @@ static void PsAppSave_ServiceImpl(PsAppSaveContext *ctx) {
     }
     PsAppSave_SyncStateFromSnapshot(ctx, &snapshot);
 
+    /* Background retries back off per destination. An explicit flush before
+     * switching ROMs remains immediate and must report any error. */
+    for (index = 0U; index < 3U; ++index) {
+        if (ctx->state->retry_wait[index]) --ctx->state->retry_wait[index];
+    }
     for (index = 0U; index < 3U; ++index) {
         u8 dirty;
         u8 busy;
@@ -817,6 +861,9 @@ static void PsAppSave_ServiceImpl(PsAppSaveContext *ctx) {
         PsAppSaveLogicDecision decision;
 
         if ((dirty == 0U) && (busy == 0U)) continue;
+        kind = PsAppSave_KindFromIndex(index);
+        if (ctx->state->retry_wait[PsAppSave_KindIndex(PsAppSave_FileKind(ctx, kind))])
+            continue;
         runtime.generation = ctx->state->generation_by_kind[index];
         runtime.quiet_ticks = ctx->state->quiet_ticks_by_kind[index];
         runtime.dirty_age_ticks = ctx->state->dirty_age_ticks_by_kind[index];
@@ -829,7 +876,6 @@ static void PsAppSave_ServiceImpl(PsAppSaveContext *ctx) {
         ctx->state->dirty_age_ticks_by_kind[index] = runtime.dirty_age_ticks;
         if (decision != PS_APP_SAVE_LOGIC_FLUSH_DUE) continue;
 
-        kind = PsAppSave_KindFromIndex(index);
         if (PsAppSave_FlushKind(ctx, kind, snapshot.generation[index]) != XST_SUCCESS) {
             /* Keep the dirty generation and back off before another storage retry. */
             runtime.quiet_ticks = ctx->state->quiet_ticks_by_kind[index];
@@ -843,7 +889,7 @@ static void PsAppSave_ServiceImpl(PsAppSaveContext *ctx) {
     if (ctx->state->dirty_mask != 0U) {
         for (index = 0U; index < 3U; ++index) {
             if ((ctx->state->dirty_mask & (u8)(1U << index)) != 0U) {
-                ctx->state->active_kind = (u8)PsAppSave_KindFromIndex(index);
+                ctx->state->active_kind = (u8)PsAppSave_FileKind(ctx, PsAppSave_KindFromIndex(index));
                 ctx->state->quiet_ticks = ctx->state->quiet_ticks_by_kind[index];
                 ctx->state->dirty_age_ticks = ctx->state->dirty_age_ticks_by_kind[index];
             }
@@ -889,7 +935,11 @@ static XStatus PsAppSave_FlushIfDirtyImpl(PsAppSaveContext *ctx) {
             overall_status = XST_FAILURE;
         }
     }
-    return overall_status;
+    if (overall_status != XST_SUCCESS) return overall_status;
+    status = PsAppSave_ReadSnapshot(ctx, &snapshot);
+    if (status != XST_SUCCESS) return status;
+    PsAppSave_SyncStateFromSnapshot(ctx, &snapshot);
+    return ctx->state->dirty_mask == 0U ? XST_SUCCESS : XST_FAILURE;
 }
 
 

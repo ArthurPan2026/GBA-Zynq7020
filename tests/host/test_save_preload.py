@@ -33,7 +33,7 @@ typedef enum {PS_APP_SAVE_KIND_NONE,PS_APP_SAVE_KIND_SRAM,PS_APP_SAVE_KIND_FLASH
               PS_APP_SAVE_KIND_EEPROM} PsAppSaveKind;
 typedef struct {u32 bytes_loaded,fs_result;} PsFatFsStorageReadResult;
 typedef struct {u32 bytes_written;} PsFatFsStorageWriteResult;
-typedef struct {u8 loaded_from_sd,active_kind,protected_mask;u32 last_bytes,last_checksum;char path[896];} State;
+typedef struct {u8 loaded_from_sd,active_kind,protected_mask,flash_backing;u32 last_bytes,last_checksum;char path[896];} State;
 typedef struct {u8 sig_flash1m,sig_sram,sig_eeprom,sig_flash;char path[896];} Rom;
 typedef struct {State *state;Rom *rom;} PsAppSaveContext;
 #define PsLog_Printf printf
@@ -77,6 +77,8 @@ int main(void){
     mode=5;assert(PsAppSave_ProtectFirstWrite(&ctx,p,1));
     mode=0;fail_write=1;assert(PsAppSave_ProtectFirstWrite(&ctx,p,1));
     fail_write=0;assert(!PsAppSave_ProtectFirstWrite(&ctx,p,1));
+    assert(state.flash_backing && !state.protected_mask);
+    state.protected_mask |= 2; /* Simulate a full file commit. */
     assert(!PsAppSave_ProtectFirstWrite(&ctx,p,1) && backups==1);
     mode=1;assert(PsAppSave_PrepareForRomImpl(&ctx,rom.path));
     mode=2;assert(PsAppSave_PrepareForRomImpl(&ctx,rom.path));

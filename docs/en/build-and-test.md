@@ -31,6 +31,8 @@ Hardware produces bitstream and XSA, platform generates the FreeRTOS BSP and FSB
 
 Use FPGAFlow with custom archive path support and sibling checkouts `../EmbeddedVideoIP` and `../EmbeddedAudioIP`. The workspace builds and checks both archives before separate imports. Standalone builds use locked snapshots. Update audio hardware and drivers together. For JTAG stop at app and select deploy_jtag separately.
 
+For a remote hardware server, point `FPGA_FLOW_LOCAL_CONFIG` to a local TOML file containing only `[targets.zybo_z7_20]` and `hw_server_url`. Keep independent serial capture settings in the capture tool. Compare the selected bitstream and ELF hashes with their build records and confirm the device and JTAG chain before deployment.
+
 ```sh
 fpga-flow --workspace fpga-workspace.toml plan --json
 fpga-flow --project fpga-project.toml build --stage app --with-deps
@@ -50,11 +52,13 @@ Reuse requires matching input and output hashes from a successful run. Matching 
 
 ## Implementation criteria
 
-Placement and routing add setup and hold margins respectively. Restore original constraints for post-route optimization and final checks. Require WNS ≥ +0.500 ns, WHS ≥ +0.200 ns, TNS and THS zero, passing bus skew and zero DRC errors. Check timing and CDC per mode. Track the 1080p60 OSERDESE2 pulse-width exception separately. Generate the bitstream from the accepted DCP and compare it with the XSA copy.
+Placement and routing add setup and hold margins respectively. Restore original constraints for post-route optimization and final checks. Require WNS ≥ +0.500 ns, WHS ≥ +0.200 ns, TNS and THS zero, passing bus skew and zero DRC errors. Check timing and CDC per mode. Track the 1080p60 OSERDESE2 minimum-period violation separately. Generate the bitstream from the accepted DCP and compare it with the XSA copy.
+
+If setup slack is nonnegative and up to eight endpoints fall short of the target, the script may remap unlocked LUT6 inputs on the 7-series device. It reroutes only the affected data branches and checks connectivity and global margins. Incomplete routing, insufficient setup slack or loss of the required hold margin triggers a rollback to the original checkpoint. Only timing commands are reloaded when restoring constraints. The checkpoint retains physical pin assignments. Review `hold_audit.tsv` and `final_route_status.rpt` for changes and connectivity.
 
 ## QSPI
 
-**This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the separate v1.1.0 and v1.1.1 records.
+**This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the v1.1.4 programming record and previous releases.
 
 ```sh
 fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi --allow-destructive --allow-side-effects
@@ -63,6 +67,10 @@ fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_
 Both stages write matching BOOT.BIN at offset 0 on w25q128jv-qspi-x4-single (16 MiB). Erase the image range and blank-check. Ordinary deploy_qspi omits readback. Select deploy_qspi_release for verification.
 
 ## Validation
+
+For rewind changes, include the [XSim schedule tests and DDR checks](../../tests/compat/README.md). `tb_snapshot_pacing` covers ring wrap, restore, timeouts and a forced overrun. `tb_rewind_schedule` tests a checkpoint requested during capture at the application settings. Follow both with system simulation and board observation.
+
+First run `python3.15 -B -m unittest tests.flow.test_rtl_manifest tests.flow.test_qor_gate tests.host.ps.test_ddr_layout tests.host.ps.test_state_commit tests.compat.test_history tests.compat.test_state_probe`. Check that firmware sources, test benches and the shared address contract enter the appropriate stage fingerprints. Update the manifest and stage inputs together when adding CPU benches. The cartridge probe covers GPIO mode switching, Flash detection and erase completion order. See [replay profiles and live snapshot checks](../../tests/compat/README.md). `tb_state_commit` inserts idle cycles between transfers and checks the final length write. Host tests cover stale cache data, previous completion flags, late writes and error handling.
 
 ```sh
 fpga-flow --project fpga-project.toml validate --suite host-regression

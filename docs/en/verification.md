@@ -2,6 +2,25 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.4 compatibility and save checks, 2026-12-18
+
+Two temporary JTAG configurations used the Zybo Z7-20 and the built-in BIOS. Hardware run `20261217T194531Z-cb71986ed6` and application run `20261217T214904Z-df93bfc2b0` produced the tested pair. Post-route WNS was +0.507 ns and WHS was +0.205 ns with zero TNS and THS. Eight OSERDESE2 minimum-period violations remain at 1080p60, with worst slack of −0.320 ns. Power-cycle boot was outside this test.
+
+- All 20 targeted images advanced beyond the title after input. Four additional runs exercised alternate input, saving and continuing on one Flash cartridge. The 24 ten-second runtime windows and 20 three-second startup windows recorded no additional missed cycles, DMA errors or faults. All four video modes ran the same level. Full playthroughs and physical sensors remain untested.
+- Nine full-record CRC32 checks covered mixed-order access to four slots and a reload after restart. All 64 rewind payloads changed and 74 boundary words stayed intact. With automatic rewind enabled, 12 s and 30 s windows added no missed cycles. Maximum submission gaps were 80 ms and 70 ms respectively. Repeated manual saves still pause execution briefly.
+- Of 505 distinct images, one was truncated and 504 ran in the board approximation. Four special cartridges showed different out-of-range reads and await hardware testing. See the [replay tools](../../tests/compat/README.md).
+
+### Release image and four-mode checks
+
+[BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) is 9,554,352 bytes with SHA-256 `905573a6e3df2c80a7ccd6f6ccd10f097c382c526d80e6415282d0cb34b6de7d`. Boot run `20261217T215100Z-c0dfbc2852` supplied QSPI job `20261218T000619Z-4f73a08ec8`. Programming at offset zero succeeded without readback or a power cycle. Each row covers 10 seconds of the first level in Q420 within one JTAG session. The capture card confirmed visible progress. Rates come from board counters.
+
+| Mode | Capture fps | PS submit fps | Input Hz | Missed / target cycles | ppm | JTAG session |
+|---|---:|---:|---:|---:|---:|---|
+| 480p60 | 59.30 | 59.30 | 59.90 | 0 / 166533605 | 0 | 20261217T215617Z-fcfaefd6ca |
+| 720p60 | 59.30 | 59.30 | 59.90 | 0 / 166532906 | 0 | 20261217T215617Z-fcfaefd6ca |
+| 1080p30 | 59.30 | 59.30 | 30.00 | 0 / 166533345 | 0 | 20261217T215617Z-fcfaefd6ca |
+| 1080p60 | 59.40 | 59.40 | 60.00 | 0 / 166807031 | 0 | 20261217T215617Z-fcfaefd6ca |
+
 ## v1.1.3 release image, 2026-12-17
 
 This build uses the hardware and platform identified below. The final application ran over JTAG. Menu and runtime checks completed 12 UART transactions with zero device errors. Physical controller testing used an 8BitDo 2DC8:310B. See [controller coverage](input.md) for the scope of other protocols.
@@ -14,7 +33,6 @@ The image was programmed to QSPI at offset zero without readback or a power-cycl
 7edaaa91960afd0fb93b9139c91ed9285f6977d15271058250728829def827b8  app.elf
 3fa3554393f0d5e1e790fb3d7b7c1e45ae7cb2cae6e3bfba4db04e8e856c5a66  BOOT.BIN
 ```
-
 ## v1.1.3 integration, 2026-12-17
 
 ### Returning to the menu

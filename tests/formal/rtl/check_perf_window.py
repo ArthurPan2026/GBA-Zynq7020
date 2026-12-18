@@ -9,7 +9,7 @@ monitor = rtl[rtl.index("  wire perf_active ="):rtl.index("\n  end\n",rtl.index(
 out = root / "build/perf1212-window"
 out.mkdir(parents=True, exist_ok=True)
 prefix = """
-module window(input clk_100, rst_n, input [21:0] perf_events,
+module window(input clk_100, rst_n, input [23:0] perf_events,
     input [31:0] w_core_cfg_ctrl, cycles_missing, fbcap_frame_seq, rom_epoch_core,
     input perf_snap_dst_valid, input [31:0] perf_snap_dst_payload);
 wire [1:0] perf_start_sync = {perf_snap_dst_payload[31],1\x27b0};
@@ -23,7 +23,7 @@ always @(posedge clk_100) begin
       assert(perf_target==0 && perf_peak==0 && perf_run==0 && perf_epoch==0);
     end else begin
       if ($past(perf_snap_dst_valid))
-        assert(perf_snapshot_core == $past({15'd0,perf_events[21:5],rom_epoch_core,fbcap_frame_seq,
+        assert(perf_snapshot_core == $past({13'd0,perf_events[23:5],rom_epoch_core,fbcap_frame_seq,
                 perf_peak,perf_target,cycles_missing,perf_epoch,perf_status}));
       else assert($stable(perf_snapshot_core));
       assert(perf_epoch == $past(perf_epoch)+$past(perf_prev_active && !perf_active));
@@ -44,7 +44,7 @@ endmodule
 module tb;
 reg clk=0, rst=0, snap=0;
 reg [31:0] missing=0;
-reg [21:0] ev=0;
+reg [23:0] ev=0;
 window dut(clk,rst,ev,32'd2,missing,32'd0,32'd7,snap,32'd0);
 task tick;
 begin #1; clk=1; #1; clk=0; end
@@ -52,7 +52,8 @@ endtask
 initial begin
   tick; rst=1; ev=23;
   repeat(50000) begin tick; missing=missing+1; end
-  snap=1; tick;
+  ev[23:5]=19'd327680; snap=1; tick;
+  if(dut.perf_snapshot_core[255:224] !== 32'd327680) $fatal;
   if(dut.perf_snapshot_core[159:64] !== {32'd50000,32'd50000,32'd50000}) $fatal;
   snap=0; ev=21; tick;
   if(dut.perf_run!==0 || dut.perf_peak!==50001) $fatal;

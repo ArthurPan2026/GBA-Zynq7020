@@ -33,6 +33,8 @@ hardware 生成 bitstream 与 XSA，platform 生成 FreeRTOS BSP 与 FSBL，app 
 
 使用含自定义归档路径支持的 FPGAFlow 源码和两个相邻目录 `../EmbeddedVideoIP`、`../EmbeddedAudioIP`。工作区分别构建两个本地依赖包，校验后装入独立目录。单独构建 GBA 时使用已有依赖和锁。音频硬件与驱动要配套更新。只做 JTAG 验证时，构建到 `app` 并单独选择 `deploy_jtag`，不需要生成启动镜像。
 
+远程调试时，用 `FPGA_FLOW_LOCAL_CONFIG` 指向仅含 `[targets.zybo_z7_20]` 和 `hw_server_url` 的本地 TOML 文件。若串口采用独立采集工具，请将串口设置留在该工具中。部署前比对所选硬件和应用的 SHA-256 与构建记录，确认设备和 JTAG 链正确。
+
 ```sh
 fpga-flow --workspace fpga-workspace.toml plan --json
 fpga-flow --project fpga-project.toml build --stage app --with-deps
@@ -64,13 +66,15 @@ DCP 已清理但签核 bitstream 与 XSA 仍在历史 run 中时，GBA adapter �
 
 Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用额外的 hold 目标裕量。布线完成后恢复原始约束，执行 post-route 优化和最终门禁。
 
-全局 setup WNS 至少为 +0.500 ns，hold WHS 至少为 +0.200 ns。TNS 和 THS 为 0，bus skew 检查通过，DRC Error 为 0。四个 HDMI 时钟模式分别检查时序和 CDC。1080p60 的 OSERDESE2 脉宽超频项单列记录。
+全局建立裕量 WNS 至少为 +0.500 ns，保持裕量 WHS 至少为 +0.200 ns。TNS 和 THS 为 0，总线偏斜检查通过，DRC 错误为 0。四个 HDMI 时钟模式分别检查时序和 CDC。1080p60 的 OSERDESE2 最小周期违例单列记录。
+
+若全局建立裕量非负且最多有 8 个端点低于目标，脚本会尝试调整 7 系列器件上未锁定的 LUT6 输入，只重布对应的数据分支。检查所有网络是否接通，并复核全局建立与保持裕量。布线不完整、建立裕量仍不足或保持裕量低于允许值时，重新打开原检查点。恢复时序约束时只载入时序命令，已布线的引脚映射由检查点保留。查看 `hold_audit.tsv` 和 `final_route_status.rpt` 可核对变更与连通性。
 
 门禁通过后，Vivado 从同一份 DCP 直接生成 bitstream。FPGAFlow 核对 XSA 内的 bitstream 与单独发布的文件一致。
 
 ## QSPI
 
-v1.1.1 的 QSPI 写入记录见[验证矩阵](verification.md#v111-音频与启动镜像)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。两者均从偏移 0 写入同一套构建的 BOOT.BIN。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
+v1.1.4 的 QSPI 写入记录见[验证矩阵](verification.md)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
 
 v1.1.0 的镜像校验值和启动记录见[验证矩阵](verification.md#v110-qspi-烧录记录)。日常验证使用 JTAG。
 
@@ -81,6 +85,10 @@ fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_
 Flash 型号为 `w25q128jv-qspi-x4-single`，容量 16 MiB，offset 为 0，blank-check 开启，读回 Verify 默认关闭，按镜像范围擦除。`deploy_qspi_release` 提供开启读回 Verify 的阶段。
 
 ## 验证
+
+调整回溯逻辑时，同时核对 [XSim 调度测试与 DDR 检查](../../tests/compat/README.md)。`tb_snapshot_pacing` 检查环形缓冲区绕回、读档、超时和强制欠拍。`tb_rewind_schedule` 使用应用默认参数，检查采集过程中到达的检查点请求。两者都需配合整机仿真和实板观察。
+
+先运行 `python3.15 -B -m unittest tests.flow.test_rtl_manifest tests.flow.test_qor_gate tests.host.ps.test_ddr_layout tests.host.ps.test_state_commit tests.compat.test_history tests.compat.test_state_probe`。核对软件、测试台和共享地址契约是否进入相应阶段的指纹。修改 CPU 套件时同步更新清单与输入范围。卡带探针覆盖 GPIO 模式切换、Flash 识别和擦除完成顺序。[重放配置及即时存档回读](../../tests/compat/README.md) `tb_state_commit` 在每次传输间插入空闲周期，检查最终长度字的写入顺序。主机用例另测缓存未更新、旧完成位、迟到写入和错误恢复。
 
 ```sh
 fpga-flow --project fpga-project.toml validate --suite host-regression

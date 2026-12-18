@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+from fnmatch import fnmatchcase
 from pathlib import Path
 import tomllib
 import unittest
@@ -31,6 +32,9 @@ class RTLManifestTests(unittest.TestCase):
         self.assertEqual(
             {bench.name for bench in benches_for_suite("cpu", ROOT)},
             {
+                "tb_cart_probe",
+                "tb_state_commit",
+                "tb_snapshot_pacing",
                 "tb_gba_core_irq_bios_gpio",
                 "tb_gba_core_thumb_dma_timer_sound",
                 "tb_gba_core_save_gpu_golden",
@@ -58,6 +62,37 @@ class RTLManifestTests(unittest.TestCase):
             self.assertTrue(bench.success_markers)
             if not bench.parallel:
                 self.assertIn("vivado", bench.resources)
+
+    def test_active_build_inputs_cover_cpu_benches_and_application_sources(self) -> None:
+        project = tomllib.loads((ROOT / "fpga-project.toml").read_text(encoding="utf-8"))
+        stages = project["workflow"]["stages"]
+        for stage in ("rtl_cpu", "app", "host_regression"):
+            self.assertEqual(stages[stage]["inputs"], project["adapters"][stage]["inputs"], stage)
+        cpu = set(stages["rtl_cpu"]["inputs"])
+        for bench in benches_for_suite("cpu", ROOT):
+            for src in bench.sources:
+                if src.startswith("tests/rtl/"):
+                    self.assertIn(src, cpu)
+
+        def included(stage: str, path: str) -> bool:
+            return any(fnmatchcase(path, pattern) for pattern in stages[stage]["inputs"])
+
+        root = ROOT / "src/ps/app/src"
+        for source in root.rglob("*"):
+            if not source.is_file() or source.suffix not in {".c", ".h", ".ld", ".cmake", ".def", ".S", ".inc"}:
+                continue
+            rel = source.relative_to(ROOT).as_posix()
+            if any(part.startswith(".fpga-flow-import-") for part in source.parts):
+                self.assertFalse(included("app", rel))
+                continue
+            self.assertTrue(included("app", rel), rel)
+            self.assertTrue(included("host_regression", rel), rel)
+        for rel in ("tests/host/ps/test_ddr_layout.py", "tests/host/test_input_handoff.py",
+                    "scripts/flow/generate_hw_contract.py", "config/ps-pl-contract.json",
+                    "src/generated/ps/ps_pl_contract_generated.h", "src/generated/rtl/ps_pl_contract_generated.vh",
+                    "src/rtl/top/zynq_gba_top.v", "src/rtl/gba-core/rtl/gba_statemanager.vhd",
+                    "src/rtl/gba-core/rtl/gba_savestates.vhd"):
+            self.assertTrue(included("host_regression", rel), rel)
 
     def test_suite_selection_is_disjoint_and_declared(self) -> None:
         selected = [

@@ -84,8 +84,9 @@ def check():
     for path in pairs[1]:
         require(read(path).split('## ')[1].startswith(version), f'{path}: stale changelog')
     records = [(DOCS / lang / 'verification.md') for lang in ('en', 'zh-CN')]
-    run_ids = [dict(re.findall(r'^\| (\d+p\d+) \| .*?\| (\d+T\d+Z-\w+) \|$', read(doc), re.M))
+    run_ids = [dict(re.findall(r'^\| (\d+p\d+) \| .*?\| (\d+T\d+Z-\w+) \|$', read(doc).split('## ' + version, 1)[1].split('\n## ', 1)[0], re.M))
                for doc in records]
+    require(set(run_ids[0].values()) == {evidence['release']['mode_series']}, 'Incorrect release session')
     require(run_ids[0] == run_ids[1] and len(run_ids[0]) == 4, 'Check mode run IDs')
     for path in pairs[0]:
         require('/releases/tag/' + version + ')' in read(path), f'{path}: stale release')
@@ -98,7 +99,7 @@ def check():
             rates = [format(w[k], '.2f') for k in (
                 'capture_seq_fps', 'ps_frame_submit_fps', 'evip_input_sof_fps')]
             for doc in records:
-                require(f'| {mode} | {cells} ' in read(doc), f'{doc}: table mismatch')
+                require(f"| {mode} | {cells} {run_ids[0][mode]} |" in read(doc), f'{doc}: table mismatch')
             require(cells == ' | '.join(rates + [f'{m} / {t}', str(m * 1000000 // t)]) + ' |',
                     f'{path}: incorrect measurement for {mode}')
     for name in ('gba-overview', 'frame-handoff'):

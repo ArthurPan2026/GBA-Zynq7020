@@ -54,4 +54,24 @@ The [PS–PL contract](../../config/ps-pl-contract.json) generates C and RTL def
 
 ## LedController 1.0.0
 
-The AXI4-Lite LED controller at `0x43030000` uses 100 MHz FCLK1 and its synchronized reset. A passive PCM tap samples accepted transfers. Every 20 ms the existing request/acknowledge mailbox carries the peak in the upper 16 bits of the audio debug word. A single PS service writes all ten brightness levels. The PS–PL ABI is `0x00020002`.
+The AXI4-Lite LED controller at `0x43030000` uses 100 MHz FCLK1 and its synchronized reset. A passive PCM tap samples accepted transfers. Every 20 ms the existing request/acknowledge mailbox carries the peak in the upper 16 bits of the audio debug word. A single PS service writes all ten brightness levels. The PS–PL ABI is `0x00020003`.
+
+## Save states and cartridge compatibility
+
+v1.1.4 uses PS–PL ABI `0x00020003` and build ID `0x8776FDAE`. PS addresses are in bytes. PL addresses count 32-bit words from DDR base `0x10000000`. Save states at `0x14000000` and rewind at `0x15000000` therefore use word offsets `0x01000000` and `0x01400000`. The user can select slots 0 through 3, each with a 512 KiB stride.
+
+On save, the PS clears the slot length, flushes the cache and confirms zero in DDR. Hardware writes the length last, after the entire payload. The PS waits for 0x18346 words, checks memory errors, refreshes the payload and appends a GSS1 marker, build ID, original ROM CRC32 and byte length, and record CRC32. A debug sample of bus activity cannot acknowledge a transaction. An ambiguous completion blocks further state operations until restart.
+
+SD writes are transactional. Loading checks all fields, requires exactly 396,588 bytes, clears the old completion flag and waits for a fresh hardware acknowledgement. CRC32 detects accidental corruption. Back up the card and resume from in-game saves. v1.1.3 snapshots may contain unrelated data.
+
+**Rewind and persistent checkpoints**　The core keeps 64 volatile snapshots in DDR. It normally schedules a write during vertical blank and holds its address through completion. A pending manual request survives a simultaneous register write. When display timing stalls, manual recovery can proceed after about 42 ms without vertical blank. See [cycle accounting](performance.md).
+
+While rewind is enabled and idle, the application also saves a checkpoint about every ten seconds through hardware slot 7. The SD card holds up to 120 such records per game. A 32-byte `GCK1` index binds the build, original game CRC32, game size, record size, next position and valid count to a CRC32. The application advances the index after the record and index writes succeed. The next launch checks the index and tries the newest valid record first. Unsupported or mismatched indices are skipped. A storage failure delays the next attempt. A hardware completion timeout requires a restart.
+
+With GPIO reads disabled, cartridge instructions remain visible at the port addresses. With reads enabled, only the corresponding registers are mapped. Wide stores preserve data while media detection waits for a byte store or Flash unlock. A FLASH1M image with an unrecognized code must have the RTC library signature, three aligned port references and a blank port region to trigger RTC fallback.
+
+**Cartridge save files**　SRAM and Flash events share one DDR range. After loading a Flash image or observing a Flash write, the session persists that range to `.fla` and leaves any companion `.sav` in place. The PS checks the destination before its first overwrite and compares generations and busy flags across overlapping windows around the copy. It acknowledges the original source and generation only after a full write. A backup or storage failure leaves the data pending. Background retries back off from about 2 seconds to about 30 seconds. An explicit exit retries immediately and stays in the game if data is still pending.
+
+**Exact-match memory corrections**　One translated A7KJ image leaves an invalid callback on entry. Restoring a single setup instruction skips its translation intro. Two translated U3IJ images place a routine at the GPIO addresses. While the sensor owns the ports, the CPU can fetch sensor data there. The loader relocates the three entry instructions to verified aligned padding and preserves the target and return addresses, leaving the light sensor and RTC enabled.
+
+Both rules check length, game code, entry signature and full SHA-256. They edit only the DDR copy. Save and RTC identities refer to the original bytes. Define `PS_CART_STARTUP_FIXES=0` to disable both. [Replay procedure and model limits](../../tests/compat/README.md)

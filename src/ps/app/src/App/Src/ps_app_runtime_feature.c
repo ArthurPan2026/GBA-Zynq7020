@@ -15,6 +15,7 @@
 #include "xiltimer.h"
 
 #include "Gba/Inc/ps_gba_regs.h"
+#include "App/Inc/ps_state_image.h"
 #include "Input/Inc/ps_xinput_xbox360.h"
 #include "Input/Inc/ps_app_input.h"
 #include "Save/Inc/ps_app_save.h"
@@ -38,7 +39,7 @@
 #define PS_APP_FEATURE_RTC2_VERSION      2U
 #define PS_APP_FEATURE_RTC2_FLAG_HAS_HISTORY  (1U << 0U)
 #define PS_APP_FEATURE_RTC2_FLAG_HAS_CAL      (1U << 1U)
-#define PS_APP_FEATURE_CKPT_MAGIC        0x434B5054U
+#define PS_APP_FEATURE_CKPT_MAGIC        0x314B4347U /* GCK1 */
 #define PS_APP_FEATURE_RUMBLE_LARGE_ON   0xC0U
 #define PS_APP_FEATURE_RUMBLE_SMALL_ON   0x60U
 
@@ -87,8 +88,15 @@ static u8 PsAppRuntimeFeature_FormatPath(char *out_path, u32 out_size, const cha
 
 typedef struct {
     u32 magic;
+    u32 build;
+    u32 rom_crc;
+    u32 rom_bytes;
+    u32 record_bytes;
     u32 head;
+    u32 count;
+    u32 crc;
 } PsAppCheckpointMeta;
+_Static_assert(sizeof(PsAppCheckpointMeta) == 32U, "checkpoint index layout");
 
 typedef struct {
     u32 magic;
@@ -506,7 +514,7 @@ static u32 PsAppRuntimeFeature_Crc32(const u8 *data, u32 bytes) {
     return ~crc;
 }
 
-static void PsAppRuntimeFeature_BuildRomId(PsAppRuntimeContext *ctx) {
+void PsAppRuntimeFeature_PrepareRomId(PsAppRuntimeContext *ctx, u32 rom_bytes) {
     const u8 *rom_ptr;
     u32 crc32;
 
@@ -515,7 +523,7 @@ static void PsAppRuntimeFeature_BuildRomId(PsAppRuntimeContext *ctx) {
     }
 
     rom_ptr = (const u8 *)PS_APP_GBA_ROM_REGION_BASE_ADDR;
-    crc32 = PsAppRuntimeFeature_Crc32(rom_ptr, ctx->rom->size_bytes);
+    crc32 = PsAppRuntimeFeature_Crc32(rom_ptr, rom_bytes);
     ctx->feature->rom_crc32 = crc32;
 
     (void)PsAppRuntimeFeature_FormatPath(ctx->feature->rom_id,
@@ -718,42 +726,83 @@ static XStatus PsAppRuntimeFeature_WaitLoadDone(PsAppRuntimeContext *ctx, u32 ti
     return XST_FAILURE;
 }
 
+/* The AXI feature snapshot samples individual bus transfers at unrelated
+ * events. Completion must survive arbitrary PS preemption. In gba_savestates
+ * the last write (SAVESIZEAMOUNT) publishes the length after all payload
+ * data. Wait for that write to become visible in the selected DDR slot. */
+static u32 PsAppRuntimeFeature_StateLength(u32 *image) {
+    /* Both Cortex-A9 cache levels have 32-byte lines. Slots are aligned. */
+    Xil_DCacheInvalidateRange((INTPTR)image, 32U);
+    return ((volatile const u32 *)image)[1];
+}
+
+static int PsAppRuntimeFeature_StateMemoryOk(PsAppRuntimeContext *ctx) {
+    const u32 error_bits = GBA_MEM_STATUS_FAULTED | GBA_MEM_STATUS_FATAL_FAULT;
+    return (PsGbaRegs_Read(ctx->regs, GBA_REG_MEM_STATUS) & error_bits) == 0U &&
+           PsGbaRegs_Read(ctx->regs, GBA_REG_MEM_ERROR) == 0U;
+}
+
 static XStatus PsAppRuntimeFeature_SaveSlotToPath(PsAppRuntimeContext *ctx,
                                                   u32 slot,
                                                   const char *path) {
     PsFatFsStorageWriteResult write_result;
     u32 start_ms;
-    u32 status;
-    u8 seen_busy;
+    u32 length;
+    u32 *image;
+    XStatus result;
 
-    if ((ctx == NULL) || (path == NULL) || (*path == '\0')) {
+    if (!ctx || !ctx->regs || !ctx->feature || !ctx->rom || !ctx->rom->loaded ||
+        slot >= 8U || !path || !*path) {
         return XST_INVALID_PARAM;
     }
 
+    if (ctx->feature->state_io_fault || ctx->feature->rewind_active ||
+        !PsAppRuntimeFeature_StateMemoryOk(ctx))
+        return XST_FAILURE;
+    image = (u32 *)PsAppRuntimeFeature_SlotAddr(slot);
+    /* Poison the completion word before DMA. Write back dirty cache lines now,
+     * never after PL has populated the snapshot. */
+    image[1] = 0U;
+    Xil_DCacheFlushRange((INTPTR)image, PS_APP_GBA_SAVESTATE_SLOT_BYTES);
+    if (PsAppRuntimeFeature_StateLength(image) != 0U) {
+        PsLog_Event("feature", PS_LOG_ERROR, "[SS] cannot invalidate old length\r\n");
+        return XST_FAILURE;
+    }
     PsGbaRegs_SetSavestateSlot(ctx->regs, slot);
     PsGbaRegs_TriggerFeatureAction(ctx->regs, GBA_FEATURE_ACTION_SAVE_TRIG);
 
-    /* 等 core 完成“busy 拉高再拉低”完整握手后再读 DDR。
-     * 仅等待 busy=0 不够安全，可能误命中“还没开始”的空窗。 */
     start_ms = PsAppRuntimeFeature_NowMs();
-    seen_busy = 0U;
-    while ((PsAppRuntimeFeature_NowMs() - start_ms) < 4000U) {
-        status = PsGbaRegs_ReadFeatureStatus(ctx->regs);
-        if ((status & GBA_FEATURE_STATUS_SAVESTATE_BUSY) != 0U) {
-            seen_busy = 1U;
-        } else if (seen_busy != 0U) {
-            break;
+    for (;;) {
+        length = PsAppRuntimeFeature_StateLength(image);
+        if (!PsAppRuntimeFeature_StateMemoryOk(ctx) ||
+            (length != 0U && length != PS_STATE_WORDS) ||
+            (PsAppRuntimeFeature_NowMs() - start_ms) >= 4000U) {
+            ctx->feature->state_io_fault = 1U;
+            PsLog_Event("feature", PS_LOG_ERROR, "[SS] save commit failed words=%u, restart required\r\n",
+                        (unsigned)length);
+            return XST_FAILURE;
         }
+        if (length == PS_STATE_WORDS) break;
         PsAppRuntimeFeature_DelayMs(1U);
     }
 
-    Xil_DCacheFlushRange((INTPTR)PsAppRuntimeFeature_SlotAddr(slot),
-                         PS_APP_GBA_SAVESTATE_SLOT_BYTES);
+    Xil_DCacheInvalidateRange((INTPTR)image, PS_APP_GBA_SAVESTATE_SLOT_BYTES);
+    if (!PsAppRuntimeFeature_StateMemoryOk(ctx) ||
+        !PsState_Seal(image, ctx->feature->rom_crc32, ctx->rom->size_bytes)) {
+        ctx->feature->state_io_fault = 1U;
+        PsLog_Event("feature", PS_LOG_ERROR, "[SS] invalid hardware header\r\n");
+        return XST_FAILURE;
+    }
+    /* The PS now owns the image. Publish the normalized counter and footer
+     * before a storage DMA or independent memory reader can inspect them. */
+    Xil_DCacheFlushRange((INTPTR)image, PS_STATE_FILE_BYTES);
+    PsLog_Event("feature", PS_LOG_INFO, "[SS] commit slot=%u words=%u crc32=%08x\r\n",
+                (unsigned)slot, (unsigned)length, (unsigned)image[PS_STATE_WORDS + 4U]);
     memset(&write_result, 0, sizeof(write_result));
-    return PsFatFsStorage_WriteMemoryToFile(path,
-                                            PsAppRuntimeFeature_SlotAddr(slot),
-                                            PS_APP_GBA_SAVESTATE_SLOT_BYTES,
-                                            &write_result);
+    result = PsFatFsStorage_WriteMemoryToFile(path, (UINTPTR)image,
+                                               PS_STATE_FILE_BYTES, &write_result);
+    return (result == XST_SUCCESS && write_result.bytes_written == PS_STATE_FILE_BYTES)
+        ? XST_SUCCESS : XST_FAILURE;
 }
 
 static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
@@ -762,10 +811,14 @@ static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
     PsFatFsStorageReadResult read_result;
     XStatus status;
 
-    if ((ctx == NULL) || (path == NULL) || (*path == '\0')) {
+    if (!ctx || !ctx->regs || !ctx->feature || !ctx->rom || !ctx->rom->loaded ||
+        slot >= 8U || !path || !*path) {
         return XST_INVALID_PARAM;
     }
 
+    if (ctx->feature->state_io_fault || ctx->feature->rewind_active ||
+        !PsAppRuntimeFeature_StateMemoryOk(ctx))
+        return XST_FAILURE;
     memset(&read_result, 0, sizeof(read_result));
     status = PsFatFsStorage_ReadFileToMemory(path,
                                              PsAppRuntimeFeature_SlotAddr(slot),
@@ -775,13 +828,26 @@ static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
         return status;
     }
 
+    if (!PsState_Valid((const u32 *)PsAppRuntimeFeature_SlotAddr(slot),
+                       read_result.bytes_loaded, ctx->feature->rom_crc32, ctx->rom->size_bytes)) {
+        PsLog_Event("feature", PS_LOG_ERROR, "[SS] invalid length, identity or checksum\r\n");
+        return XST_FAILURE;
+    }
     Xil_DCacheFlushRange((INTPTR)PsAppRuntimeFeature_SlotAddr(slot),
                          PS_APP_GBA_SAVESTATE_SLOT_BYTES);
     PsGbaRegs_SetSavestateSlot(ctx->regs, slot);
     /* 先清旧 load_done，再触发新 load，避免读到上一次残留锁存位。 */
     PsGbaRegs_ClearFeatureStatus(ctx->regs, 1U);
+    if ((PsGbaRegs_ReadFeatureStatus(ctx->regs) & GBA_FEATURE_STATUS_LOAD_DONE_LATCHED) != 0U)
+        return XST_FAILURE;
     PsGbaRegs_TriggerFeatureAction(ctx->regs, GBA_FEATURE_ACTION_LOAD_TRIG);
-    return PsAppRuntimeFeature_WaitLoadDone(ctx, 5000U);
+    status = PsAppRuntimeFeature_WaitLoadDone(ctx, 5000U);
+    if (status != XST_SUCCESS || !PsAppRuntimeFeature_StateMemoryOk(ctx)) {
+        ctx->feature->state_io_fault = 1U;
+        PsLog_Event("feature", PS_LOG_ERROR, "[SS] load commit failed, restart required\r\n");
+        return XST_FAILURE;
+    }
+    return XST_SUCCESS;
 }
 
 XStatus PsAppRuntimeFeature_RunStateCommand(PsAppRuntimeContext *ctx, u8 load, u8 slot) {
@@ -819,26 +885,36 @@ XStatus PsAppRuntimeFeature_SetStateSlotCommand(PsAppRuntimeContext *ctx, u8 slo
     return XST_SUCCESS;
 }
 
-static XStatus PsAppRuntimeFeature_SaveCheckpointMeta(const PsAppRuntimeContext *ctx) {
+static XStatus PsAppRuntimeFeature_SaveCheckpointMeta(const PsAppRuntimeContext *ctx,
+                                                      u32 head, u32 count) {
     PsAppCheckpointMeta meta;
     PsFatFsStorageWriteResult write_result;
     char meta_path[PS_APP_ROM_PATH_MAX_CHARS];
 
-    if ((ctx == NULL) || (ctx->feature == NULL)) {
+    if (!ctx || !ctx->feature || !ctx->rom || !ctx->rom->size_bytes ||
+        head >= PS_APP_REWIND_CKPT_COUNT || count == 0U || count > PS_APP_REWIND_CKPT_COUNT) {
         return XST_FAILURE;
     }
 
     meta.magic = PS_APP_FEATURE_CKPT_MAGIC;
-    meta.head = ctx->feature->checkpoint_head;
+    meta.build = PS_PL_ABI_BUILD_ID;
+    meta.rom_crc = ctx->feature->rom_crc32;
+    meta.rom_bytes = ctx->rom->size_bytes;
+    meta.record_bytes = PS_STATE_FILE_BYTES;
+    meta.head = head;
+    meta.count = count;
+    meta.crc = PsState_Crc32(&meta, sizeof(meta) - sizeof(meta.crc));
     PsAppRuntimeFeature_BuildCheckpointMetaPath(ctx, meta_path, sizeof(meta_path));
     if (meta_path[0] == '\0') {
         return XST_FAILURE;
     }
     memset(&write_result, 0, sizeof(write_result));
-    return PsFatFsStorage_WriteMemoryToFile(meta_path,
-                                            (UINTPTR)&meta,
-                                            (u32)sizeof(meta),
-                                            &write_result);
+    if (PsFatFsStorage_WriteMemoryToFile(meta_path, (UINTPTR)&meta, (u32)sizeof(meta),
+                                        &write_result) != XST_SUCCESS ||
+        write_result.bytes_written != sizeof(meta)) {
+        return XST_FAILURE;
+    }
+    return XST_SUCCESS;
 }
 
 static XStatus PsAppRuntimeFeature_LoadCheckpointMeta(PsAppRuntimeContext *ctx) {
@@ -846,10 +922,13 @@ static XStatus PsAppRuntimeFeature_LoadCheckpointMeta(PsAppRuntimeContext *ctx) 
     PsFatFsStorageReadResult read_result;
     char meta_path[PS_APP_ROM_PATH_MAX_CHARS];
 
-    if ((ctx == NULL) || (ctx->feature == NULL)) {
+    if (!ctx || !ctx->feature || !ctx->rom || !ctx->rom->size_bytes) {
         return XST_FAILURE;
     }
 
+    /* Never inherit an index from a previous game or scan uncommitted files. */
+    ctx->feature->checkpoint_head = 0U;
+    ctx->feature->checkpoint_count = 0U;
     PsAppRuntimeFeature_BuildCheckpointMetaPath(ctx, meta_path, sizeof(meta_path));
     if (meta_path[0] == '\0') {
         return XST_FAILURE;
@@ -861,12 +940,25 @@ static XStatus PsAppRuntimeFeature_LoadCheckpointMeta(PsAppRuntimeContext *ctx) 
                                         &read_result) != XST_SUCCESS) {
         return XST_FAILURE;
     }
-    if ((meta.magic != PS_APP_FEATURE_CKPT_MAGIC) ||
-        (meta.head >= PS_APP_REWIND_CKPT_COUNT)) {
+    if (read_result.bytes_loaded != sizeof(meta) || meta.magic != PS_APP_FEATURE_CKPT_MAGIC) {
+        PsLog_Event("feature", PS_LOG_WARN, "[REWIND] unsupported checkpoint index, skipped\r\n");
+        return XST_FAILURE;
+    }
+    if (meta.crc != PsState_Crc32(&meta, sizeof(meta) - sizeof(meta.crc)) ||
+        meta.head >= PS_APP_REWIND_CKPT_COUNT || meta.count == 0U ||
+        meta.count > PS_APP_REWIND_CKPT_COUNT ||
+        (meta.count < PS_APP_REWIND_CKPT_COUNT && meta.head != meta.count)) {
+        PsLog_Event("feature", PS_LOG_ERROR, "[REWIND] invalid checkpoint index\r\n");
+        return XST_FAILURE;
+    }
+    if (meta.build != PS_PL_ABI_BUILD_ID || meta.rom_crc != ctx->feature->rom_crc32 ||
+        meta.rom_bytes != ctx->rom->size_bytes || meta.record_bytes != PS_STATE_FILE_BYTES) {
+        PsLog_Event("feature", PS_LOG_WARN, "[REWIND] checkpoint identity mismatch, skipped\r\n");
         return XST_FAILURE;
     }
 
     ctx->feature->checkpoint_head = meta.head;
+    ctx->feature->checkpoint_count = meta.count;
     return XST_SUCCESS;
 }
 
@@ -883,11 +975,18 @@ static XStatus PsAppRuntimeFeature_SaveOneCheckpoint(PsAppRuntimeContext *ctx) {
                                             ckpt_path,
                                             sizeof(ckpt_path));
     status = PsAppRuntimeFeature_SaveSlotToPath(ctx, PS_APP_FEATURE_REWIND_SLOT, ckpt_path);
-    if (status == XST_SUCCESS) {
-        ctx->feature->checkpoint_head = (ctx->feature->checkpoint_head + 1U) % PS_APP_REWIND_CKPT_COUNT;
-        (void)PsAppRuntimeFeature_SaveCheckpointMeta(ctx);
-    }
-    return status;
+    if (status != XST_SUCCESS) return status;
+    const u32 index = ctx->feature->checkpoint_head;
+    const u32 next = (index + 1U) % PS_APP_REWIND_CKPT_COUNT;
+    u32 count = ctx->feature->checkpoint_count;
+    if (count < PS_APP_REWIND_CKPT_COUNT) ++count;
+    status = PsAppRuntimeFeature_SaveCheckpointMeta(ctx, next, count);
+    if (status != XST_SUCCESS) return status;
+    ctx->feature->checkpoint_head = next;
+    ctx->feature->checkpoint_count = count;
+    PsLog_Event("feature", PS_LOG_INFO, "[REWIND] committed checkpoint idx=%u count=%u\r\n",
+                (unsigned)index, (unsigned)count);
+    return XST_SUCCESS;
 }
 
 static XStatus PsAppRuntimeFeature_RestoreLatestCheckpoint(PsAppRuntimeContext *ctx) {
@@ -906,7 +1005,7 @@ static XStatus PsAppRuntimeFeature_RestoreLatestCheckpoint(PsAppRuntimeContext *
     latest_index = (ctx->feature->checkpoint_head + PS_APP_REWIND_CKPT_COUNT - 1U) %
                    PS_APP_REWIND_CKPT_COUNT;
 
-    for (probe_count = 0U; probe_count < PS_APP_REWIND_CKPT_COUNT; ++probe_count) {
+    for (probe_count = 0U; probe_count < ctx->feature->checkpoint_count; ++probe_count) {
         PsAppRuntimeFeature_BuildCheckpointPath(ctx, latest_index, ckpt_path, sizeof(ckpt_path));
         if (PsAppRuntimeFeature_LoadSlotFromPath(ctx, PS_APP_FEATURE_REWIND_SLOT, ckpt_path) == XST_SUCCESS) {
             PsLog_Event("feature", PS_LOG_INFO, "[REWIND] auto-restore checkpoint idx=%u\r\n", (unsigned int)latest_index);
@@ -1623,6 +1722,7 @@ void PsAppRuntimeFeature_InitDefaults(PsAppRuntimeContext *ctx) {
     ctx->feature->rumble_state = 0U;
     ctx->feature->cheats_enabled = 0U;
     ctx->feature->checkpoint_head = 0U;
+    ctx->feature->checkpoint_count = 0U;
     ctx->feature->checkpoint_last_ts = now_ms;
     ctx->feature->rtc_last_tick_ts = now_ms;
     ctx->feature->rtc_last_persist_ts = now_ms;
@@ -1666,7 +1766,6 @@ void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx) {
         return;
     }
 
-    PsAppRuntimeFeature_BuildRomId(ctx);
     if (PsAppRuntimeFeature_EnsureDirectories(ctx) != XST_SUCCESS) {
         PsLog_Event("feature", PS_LOG_WARN, "[FEATURE] warning: directory ensure failed\r\n");
     }
@@ -1830,10 +1929,13 @@ void PsAppRuntimeFeature_ServiceSlow(PsAppRuntimeContext *ctx) {
         ctx->feature->pending_load = 0U;
     }
 
-    if ((ctx->rom->loaded != 0U) && (ctx->feature->rewind_enabled != 0U) &&
+    if (ctx->rom->loaded && ctx->feature->rewind_enabled &&
+        !ctx->feature->rewind_active && !ctx->feature->state_io_fault &&
         ((now_ms - ctx->feature->checkpoint_last_ts) >= PS_APP_REWIND_CKPT_INTERVAL_MS)) {
-        if (PsAppRuntimeFeature_SaveOneCheckpoint(ctx) == XST_SUCCESS) {
-            ctx->feature->checkpoint_last_ts = now_ms;
+        /* Never hammer the SD card with a retry on every service tick. */
+        ctx->feature->checkpoint_last_ts = now_ms;
+        if (PsAppRuntimeFeature_SaveOneCheckpoint(ctx) != XST_SUCCESS) {
+            PsLog_Event("feature", PS_LOG_ERROR, "[REWIND] checkpoint not committed\r\n");
         }
     }
 

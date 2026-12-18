@@ -605,8 +605,9 @@ static void PsAppRuntime_InitDefaults(PsAppRuntimeContext *ctx) {
         ~GBA_CTRL_CORE_ON;
     ctx->config->keys = 0U;
     ctx->config->max_pak_addr = 0U;
-    /* 关闭 CPU turbo 后的精确 1x 速度锁下，使用 4096 周期预计算缓冲吸收冷启动 DDR3 突发访问延迟。 */
-    ctx->config->cycle_precalc = 4096U;
+    /* One blocking Flash sector erase exceeds the old 4096-cycle lead.
+     * Allow just under 1 ms at 100 MHz / 6, keeping the normal speed lock. */
+    ctx->config->cycle_precalc = 16384U;
     ctx->config->rtc_timestamp = 0U;
     ctx->config->rtc_timestamp_saved = 0U;
     ctx->config->irq_enable = PS_APP_IRQ_MASK_DEFAULT;

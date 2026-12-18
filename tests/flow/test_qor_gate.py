@@ -303,6 +303,63 @@ class QorGateTests(unittest.TestCase):
         self.assertLess(build_tcl.index("set synth_resume_ok [resume_checkpoint_matches"), build_tcl.index("update_ip_catalog"))
         self.assertIn("build/fpga-flow/state/hardware_design_resume.json", (root / "fpga-project.toml").read_text(encoding="utf-8"))
 
+    def test_timing_restore_avoids_reapplying_routed_physical_properties(self) -> None:
+        for name in ("hold_margin.tcl", "profile_timing_scenarios.tcl"):
+            script = (HELPER_DIR.parent / "vivado" / name).read_text(encoding="utf-8")
+            self.assertIn("write_xdc -force -type timing -file $original", script)
+            self.assertIn("reset_timing", script)
+            self.assertIn("read_xdc -no_add", script)
+        hook = (HELPER_DIR.parent / "vivado" / "hold_margin.tcl").read_text(encoding="utf-8")
+        self.assertLess(hook.index("final_route_status.rpt"), hook.index("write_checkpoint -force"))
+
+    @unittest.skipUnless(shutil.which("tclsh"), "tclsh is unavailable")
+    def test_lut6_refinement_is_bounded_and_rolls_back_unsafe_routes(self) -> None:
+        hook = HELPER_DIR.parent / "vivado" / "hold_margin.tcl"
+        tcl = r"""
+source [lindex $argv 0]
+proc log_step {msg} {}
+proc get_timing_paths {args} {return [lrepeat $::endpoints endpoint]}
+proc qor_global_slack {type} {
+    if {$type eq "-setup"} {return [expr {$::changed ? $::after : $::before}]}
+    return [expr {$::changed ? $::hold : 0.206}]
+}
+proc qor_route_lut6_inputs {paths} {
+    set ::changed 1
+    if {$::fault eq "error"} {error "route failure"}
+    return 3
+}
+proc close_design {} {incr ::rollback}
+proc open_checkpoint {checkpoint} {set ::changed 0}
+proc report_route_status {opt path} {
+    set f [open $path w]
+    puts $f "# of routable nets..... :  69 :"
+    puts $f "# of fully routed nets. :  [expr {$::fault eq {partial} ? 68 : 69}] :"
+    puts $f "# of nets with routing errors. :  [expr {$::fault eq {bad}}] :"
+    close $f
+}
+foreach {before endpoints after hold fault} {
+    0.500 0 0.550 0.206 ok
+    0.488 9 0.550 0.206 ok
+    0.488 4 0.502 0.206 ok
+    0.488 4 0.499 0.206 ok
+    0.488 4 0.510 0.199 ok
+    0.488 4 0.510 0.206 partial
+    0.488 4 0.510 0.206 bad
+    0.488 4 0.510 0.206 error
+} {
+    set changed 0
+    set rollback 0
+    set audit [qor_refine_setup initial.dcp . {setup_wns_min_ns 0.500 hold_whs_min_ns 0.200}]
+    puts [list $changed $rollback [dict get $audit setup_lut6_count]]
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            script = Path(directory) / "check.tcl"
+            script.write_text(tcl, encoding="utf-8")
+            result = subprocess.run(["tclsh", str(script), str(hook)], cwd=directory,
+                                    text=True, capture_output=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ["0 0 0", "0 0 0", "1 0 3"] + ["0 1 0"] * 5)
+
     @unittest.skipUnless(shutil.which("tclsh"), "tclsh is unavailable")
     def test_hold_audit_reuse_requires_matching_checkpoint_and_inputs(self) -> None:
         hook = Path(__file__).resolve().parents[2] / "scripts" / "vivado" / "hold_margin.tcl"

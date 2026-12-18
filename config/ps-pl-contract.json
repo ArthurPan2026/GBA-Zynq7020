@@ -1,7 +1,15 @@
 {
   "schema_version": 1,
   "abi_magic": "0x5A474241",
-  "abi_version": "0x00020002",
+  "abi_version": "0x00020003",
+  "ddr_bytes": {
+    "BASE": "0x10000000",
+    "ROM": "0x100C0000",
+    "STATE": "0x14000000",
+    "REWIND": "0x15000000",
+    "VIDEO": "0x18000000",
+    "SLOT_SIZE": "0x00080000"
+  },
   "led_controller": {"base": "0x43030000", "control": 0, "status": 4, "peak_shift": 16},
   "capabilities": {
     "MEMORY_LIFECYCLE": 0,
@@ -202,7 +210,8 @@
     },
     {
       "name": "SNAP_PERF_CYCLES_AHEAD",
-      "offset": "0x2C0"
+      "offset": "0x2C0",
+      "valid_bits": 19
     }
   ],
   "commands": {

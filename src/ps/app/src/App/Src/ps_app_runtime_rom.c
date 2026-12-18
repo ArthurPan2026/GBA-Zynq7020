@@ -13,6 +13,9 @@
 #include "Gba/Inc/ps_gba_regs.h"
 #include "Input/Inc/ps_app_input.h"
 #include "ps_pl_contract_generated.h"
+#include "Rom/Inc/ps_cart_detect.h"
+#include "Rom/Inc/ps_cart_compat.h"
+#include "xil_cache.h"
 #include "Save/Inc/ps_app_save.h"
 #include "Video/Inc/ps_app_video.h"
 #include "Rom/Inc/ps_rom_loader.h"
@@ -437,6 +440,11 @@ static void PsAppRuntime_ApplyRomDetection(PsAppRuntimeContext *ctx,
         PsAppRuntime_Code3Eq(game_code, "V49") || PsAppRuntime_Code3Eq(game_code, "2GB") ||
         PsAppRuntime_Code3Eq(game_code, "U3I") || PsAppRuntime_Code3Eq(game_code, "U32") ||
         PsAppRuntime_Code3Eq(game_code, "U33");
+    if (!quirk_gpio && ctx->rom->sig_flash1m &&
+        PsCart_HasRtc((const u8 *)load_result->ddr_base_addr, load_result->bytes_loaded)) {
+        quirk_gpio = 1U;
+        PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] rtc=SIIRTC_V001 ports=7 source=scan\r\n");
+    }
     quirk_tilt =
         PsAppRuntime_Code3Eq(game_code, "KHP") || PsAppRuntime_Code3Eq(game_code, "KYG");
     quirk_solar =
@@ -658,6 +666,23 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     }
 
     PsAppRuntime_ApplyRomDetection(ctx, &load_result);
+    /* Bind saves, RTC and cheats to the unmodified file. Keep the core in
+     * reset and its memory interface quiescent until the DDR edit is visible. */
+    PsAppRuntimeFeature_PrepareRomId(ctx, load_result.bytes_loaded);
+    if (ctx->feature != NULL) {
+        PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] original_crc32=%08x bytes=%u\r\n",
+                    (unsigned)ctx->feature->rom_crc32, (unsigned)load_result.bytes_loaded);
+    }
+    const int entry_fix = PsCart_ApplyStartupFix((u8 *)load_result.ddr_base_addr,
+                                                  load_result.bytes_loaded);
+    if (entry_fix == PS_CART_CGP_ENTRY) {
+        Xil_DCacheFlushRange((INTPTR)(load_result.ddr_base_addr + 0xC0U), 4U);
+        PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] startup=A7KJ-CGP match=sha256 ram_only=1\r\n");
+    } else if (entry_fix == PS_CART_TGB_ENTRY) {
+        Xil_DCacheFlushRange((INTPTR)(load_result.ddr_base_addr + PS_CART_TGB_STUB), 12U);
+        Xil_DCacheFlushRange((INTPTR)(load_result.ddr_base_addr + PS_CART_TGB_TARGET), 4U);
+        PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] startup=U3IJ-TGB match=sha256 ram_only=1\r\n");
+    }
     status = PsAppSave_PrepareForRom(ctx->save_ctx, ctx->rom->path);
     if (status != XST_SUCCESS) {
         /* Never run from an erased window after a failed preload. */

@@ -25,6 +25,7 @@ entity gba_gpioRTCSolarGyro is
       
       savestate_bus        : inout  proc_bus_gb_type;
       
+      GPIO_readable        : out    std_logic;
       GPIO_readEna         : in     std_logic;                     -- request pulse coming together with address
       GPIO_done            : out    std_logic := '0';              -- pulse for 1 clock cycle when read value in Din is valid
       GPIO_Din             : out    std_logic_vector(3 downto 0);  -- 
@@ -128,6 +129,8 @@ begin
    SAVESTATE_GPIO_BACK( 7 downto  0) <= std_logic_vector(clockslow);
    SAVESTATE_GPIO_BACK(15 downto  8) <= command;
    SAVESTATE_GPIO_BACK(18 downto 16) <= std_logic_vector(dataLen);
+   -- This is the same registered bit restored by a snapshot, not a second latch.
+   GPIO_readable <= enable;
    SAVESTATE_GPIO_BACK(19)           <= enable;
    SAVESTATE_GPIO_BACK(23 downto 20) <= retval;
    SAVESTATE_GPIO_BACK(27 downto 24) <= selected;

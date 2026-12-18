@@ -251,17 +251,22 @@ begin
                if (gb_off_pending = '1' or (gb_on = '0' and gb_on_1 = '1')) then
                   gb_off_pending       <= '0';
                   state                <= RESET_CLEAR;
-               elsif (gb_bus.ena = '1' and gb_bus.rnw = '0') then
-                  registerram_DataIn   <= gb_bus.Din;
-                  registerram_addr_w   <= to_integer(unsigned(gb_bus.adr(9 downto 2)));
-                  registerram_we       <= gb_bus.bEna;
-               elsif (save = '1') then
-                  state                <= SAVE_WAITJUMP;
-                  header_amount        <= header_amount + 1;
-               elsif (load = '1') then
-                  state                <= LOAD_WAITSETTLE;
-                  settle               <= 0;
-                  sleep_savestate      <= '1';
+               else
+                  -- A CPU MMIO write updates the mirror independently of
+                  -- the one-cycle scheduler request on the same edge.
+                  if gb_bus.ena = '1' and gb_bus.rnw = '0' then
+                     registerram_DataIn <= gb_bus.Din;
+                     registerram_addr_w <= to_integer(unsigned(gb_bus.adr(9 downto 2)));
+                     registerram_we <= gb_bus.bEna;
+                  end if;
+                  if save = '1' then
+                     state <= SAVE_WAITJUMP;
+                     header_amount <= header_amount + 1;
+                  elsif load = '1' then
+                     state <= LOAD_WAITSETTLE;
+                     settle <= 0;
+                     sleep_savestate <= '1';
+                  end if;
                end if;
                
             -- #################

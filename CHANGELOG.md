@@ -2,6 +2,16 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.4 (2026-12-18)
+
+- Correct the DDR address units for snapshots and rewind. Check length, hardware identity, game identity and CRC32 before loading. Keep in-game saves and retire old snapshots.
+- Schedule snapshots at vertical blank, retain simultaneous save requests and keep measuring missed cycles during writes. Validate the SD checkpoint index before resuming.
+- Expose ROM instructions when GPIO reads are disabled, defer SRAM detection on wide writes and detect RTC hardware when game codes are missing.
+- Fix blocked exits when `.sav` and `.fla` coexist and an early store arrives on the SRAM channel. Keep the first-write protection and back off on storage failures.
+- Offer switchable in-memory corrections for one A7KJ and two U3IJ translations, gated by the original SHA-256.
+- Add a cartridge bus regression, three software replay profiles and SHA-256 indexed test records.
+- Exercise 20 images and four display modes on hardware and verify nine full snapshot checksums. QSPI programming succeeded without readback or a power cycle.
+
 ## v1.1.3 (2026-12-17)
 
 - Integrate EmbeddedVideoIP 2.1.0, EmbeddedAudioIP 0.3.0 and LedController 1.0.0. Auto prefers 1080p60 with a known serializer minimum-period exception.

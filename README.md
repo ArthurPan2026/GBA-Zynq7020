@@ -2,11 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.3 interface defaults to English and offers Simplified Chinese.
+An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.4 interface defaults to English and offers Simplified Chinese.
 
-[Published build v1.1.3](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.3) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
+[Download v1.1.4](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.4) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
 
-**v1.1.3** adds USB HID gamepads, button mapping, stick calibration, an in-game volume meter, bilingual menus, a three-second startup sequence and five LED modes. Auto prefers 1080p60 and supports two-button display recovery. [Getting started](docs/en/getting-started.md) · [Controller support](docs/en/input.md)
+**v1.1.4** isolates save states from game memory and improves cartridge GPIO, Flash and RTC detection. Auto still prefers 1080p60. All 20 targeted images advanced beyond the title on hardware after button input, including four that stalled on v1.1.3. [Save migration and compatibility](docs/en/architecture.md#save-states-and-cartridge-compatibility) · [Gamepad setup](docs/en/input.md)
 
 ## Hardware and features
 
@@ -28,20 +28,20 @@ An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. 
 
 ## Measured performance
 
-**Table I. MechPlatoon opening, Zybo Z7-20, v1.1.0 performance build.** Each row is a separate 10 s window. Input counts start-of-frame events accepted by EmbeddedVideoIP.
+**Table I. Level 1 introduction on the Zybo Z7-20, v1.1.4.** Each mode uses a separate 10 s window with the same Japanese game image. Input counts start-of-frame events accepted by EmbeddedVideoIP.
 
 | Mode | Capture (fps) | PS submit (fps) | Input (fps) | Missed / target cycles | Ratio (ppm) |
 |---|---:|---:|---:|---:|---:|
-| 480p60 | 59.30 | 59.20 | 59.80 | 57467 / 166585516 | 344 |
-| 720p60 | 59.30 | 59.30 | 59.90 | 57519 / 166585751 | 345 |
-| 1080p30 | 59.30 | 59.10 | 30.00 | 57631 / 166670656 | 345 |
-| 1080p60 | 59.20 | 59.30 | 59.90 | 57583 / 166582354 | 345 |
+| 480p60 | 59.30 | 59.30 | 59.90 | 0 / 166533605 | 0 |
+| 720p60 | 59.30 | 59.30 | 59.90 | 0 / 166532906 | 0 |
+| 1080p30 | 59.30 | 59.30 | 30.00 | 0 / 166533345 | 0 |
+| 1080p60 | 59.40 | 59.40 | 60.00 | 0 / 166807031 | 0 |
 
-In a separate comparison, the missed-cycle ratio dropped from 1130 to 345 ppm. All six games tested had zero missed cycles during the first 3 s. [Methods](docs/en/performance.md) · [Run IDs and scope](docs/en/verification.md)
+Across 20 additional startup windows and 24 gameplay windows, counters recorded no missed cycles, DMA errors or faults. [Methods](docs/en/performance.md) · [Run IDs and scope](docs/en/verification.md)
 
 ## Quick start
 
-Back up your saves. Download `BOOT.BIN` and `SHA256SUMS` from the [release](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.3). Put the image at the root of a FAT32 SD card and your legally obtained games in `games/`. With power off, select SD boot. Connect HDMI and power on. [Setup and troubleshooting](docs/en/getting-started.md)
+Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) or build it from v1.1.4 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The new loader rejects old snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
 
 ## Build from source
 
@@ -50,12 +50,12 @@ After [installing the tools](docs/en/getting-started.md), run from the repositor
 ```sh
 fpga-flow --project fpga-project.toml inventory
 fpga-flow --project fpga-project.toml plan --target zybo_z7_20
-fpga-flow --project fpga-project.toml build --stage app --with-deps
+fpga-flow --project fpga-project.toml build --stage boot --with-deps
 ```
 
 ## Verification and limitations
 
-Post-route WNS is +0.524 ns and WHS is +0.240 ns for v1.1.3. **The 1080p60 serializer minimum-period violation remains at −0.320 ns.** JTAG execution and QSPI programming succeeded. Flash readback and power-cycle boot remain untested. The table above contains earlier measurements.
+For v1.1.4, post-route WNS is +0.507 ns and WHS is +0.205 ns. **Eight serializers still have minimum-period violations at 1080p60, with worst slack of −0.320 ns.** JTAG tests on the Zybo Z7-20 covered all four user slots in mixed order and restored one snapshot from SD after restart. The release image was programmed to QSPI without readback or a power-cycle test.
 
 ## Repository and guides
 

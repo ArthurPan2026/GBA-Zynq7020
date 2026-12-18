@@ -118,6 +118,7 @@ entity gba_memorymux is
       PALETTE_OAM_we       : out    std_logic_vector(3 downto 0);
       
       specialmodule        : in     std_logic;
+      GPIO_readable        : in     std_logic := '0';
       GPIO_readEna         : out    std_logic;
       GPIO_done            : in     std_logic;
       GPIO_Din             : in     std_logic_vector(3 downto 0);
@@ -741,8 +742,10 @@ begin
                                  end if;
                                  state             <= WAIT_SDRAM;
                               end if;
-                              if (specialmodule = '1') then
-                                 if (unsigned(mem_bus_Adr(27 downto 0)) >= 16#80000C4# and unsigned(mem_bus_Adr(27 downto 0)) <= 16#80000C8#) then
+                              -- Write-only GPIO must leave the cartridge read path intact.
+                              -- Keep the decode out of the cache hit comparator.
+                              if (specialmodule = '1' and GPIO_readable = '1') then
+                                 if (unsigned(mem_bus_Adr(27 downto 1)) >= 16#4000062# and unsigned(mem_bus_Adr(27 downto 1)) <= 16#4000064#) then
                                     state             <= READ_GPIO;
                                     mem_bus_done      <= '0';
                                     cache_read_enable <= '0';
@@ -1069,6 +1072,9 @@ begin
                if (GPIO_done = '1') then
                   mem_bus_done   <= '1'; 
                   mem_bus_din    <= x"0000000" & GPIO_Din;
+                  if acc_save = ACCESS_8BIT and return_rotate(0) = '1' then
+                     mem_bus_din <= (others => '0');
+                  end if;
                   state <= IDLE;
                end if;
                
@@ -1480,9 +1486,16 @@ begin
             
             when FLASHSRAMWRITEDECIDE1 =>
                state           <= FLASHSRAMWRITEDECIDE2;
-               flashSRamdecide <= '1';
-               if (flashSRamdecide = '0' and adr_save = x"e005555") then
-                   flashNotSRam <= '1';
+               -- A loader can store word-sized options before the game probes
+               -- the byte-wide save bus. Keep these writes, but leave detection
+               -- open until a byte write or a flash unlock command arrives.
+               if (flashSRamdecide = '0') then
+                  if (adr_save = x"e005555" and Dout_save(7 downto 0) = x"AA") then
+                     flashNotSRam    <= '1';
+                     flashSRamdecide <= '1';
+                  elsif (acc_save = ACCESS_8BIT) then
+                     flashSRamdecide <= '1';
+                  end if;
                end if;
                
             when FLASHSRAMWRITEDECIDE2 =>

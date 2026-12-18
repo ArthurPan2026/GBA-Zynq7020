@@ -226,7 +226,7 @@ class UsbTransport(unittest.TestCase):
             model = tmp / "pad_usb.c"
             model.write_text(BUS + parser + generation + TEST, encoding="utf-8")
             exe = tmp / "pad_usb.exe"
-            paths = [tmp, PS / "handoff", PS / "stubs", SRC, USB, USB / "core",
+            paths = [tmp, PS / "handoff", PS / "stubs", SRC, ROOT / "src/generated/ps", USB, USB / "core",
                      USB / "class/vendor/xbox", USB / "class/hub", USB / "common"]
             subprocess.run(["gcc", "-std=gnu11", "-O2", "-ffunction-sections", "-Wl,--gc-sections",
                             *[f"-I{p}" for p in paths], model,

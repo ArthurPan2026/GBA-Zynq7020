@@ -23,6 +23,7 @@ entity gba_joypad_statemgr_formal is
       save_btn         : in  std_logic;
       load_btn         : in  std_logic;
       request_busy     : in  std_logic;
+      vblank           : in  std_logic;
       IRP_Joypad_o     : out std_logic;
       req_save_o       : out std_logic;
       req_load_o       : out std_logic
@@ -32,7 +33,7 @@ end entity;
 architecture rtl of gba_joypad_statemgr_formal is
 
    constant C_SAVE_BASE   : integer := 16#01000000#;
-   constant C_REWIND_BASE : integer := 16#02000000#;
+   constant C_REWIND_BASE : integer := 16#01400000#;
    constant C_SAVE_SIZE   : integer := 16#00020000#;
 
    signal gb_bus          : proc_bus_gb_type;
@@ -102,7 +103,7 @@ begin
       save              => save_btn,
       load              => load_btn,
       sleep_rewind      => open,
-      vsync             => '0',
+      vsync             => vblank,
       request_savestate => req_save,
       request_loadstate => req_load,
       request_address   => req_addr,

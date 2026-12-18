@@ -1,4 +1,4 @@
-# Post-route hold-margin optimization and original-constraint restoration.
+# Post-route data path and hold-margin optimization with constraint restoration.
 
 proc qor_file_sha256 {path} {
     if {![file isfile $path]} {
@@ -121,6 +121,97 @@ proc qor_hold_audit_matches_current {audit_file checkpoint policy_file hook_file
     return 1
 }
 
+# For the last few positive-slack misses, move the critical LUT6 input to
+# A6 on the 7-series fabric. Only its six data branches are reopened. Keep
+# the original clocks, timing exceptions, cells and placement throughout.
+proc qor_route_lut6_inputs {paths} {
+    set selected [dict create]
+    foreach path $paths {
+        foreach pin [get_pins -quiet -of_objects $path -filter {DIRECTION == IN}] {
+            set cell [get_cells -quiet -of_objects $pin]
+            if {[llength $cell] != 1 || [get_property REF_NAME $cell] ne "LUT6"} {continue}
+            if {![dict exists $selected $cell]} {dict set selected $cell $pin}
+        }
+    }
+    set changed 0
+    dict for {cell pin} $selected {
+        set belpin [get_bel_pins -quiet -of_objects $pin]
+        if {[llength $belpin] != 1 || [string match */A6 $belpin] ||
+            [get_property LOCK_PINS $cell] ne {}} {continue}
+        set inputs [get_pins -quiet -of_objects $cell -filter {DIRECTION == IN}]
+        if {[llength $inputs] != 6} {continue}
+        set fixed 0
+        foreach net [get_nets -quiet -of_objects $inputs] {
+            if {[get_property -quiet IS_ROUTE_FIXED $net] in {1 true TRUE}} {set fixed 1}
+        }
+        if {$fixed} {continue}
+        set ref [get_property REF_PIN_NAME $pin]
+        log_step "Route LUT6 input $pin from $belpin to A6"
+        route_design -unroute -pins $inputs
+        set_property LOCK_PINS [list "$ref:A6"] $cell
+        route_design -delay -pins $inputs
+        update_timing
+        if {![string match */A6 [get_bel_pins -of_objects $pin]]} {
+            error "Physical pin assignment failed for $pin"
+        }
+        incr changed
+    }
+    return $changed
+}
+
+proc qor_global_slack {type} {
+    set path [get_timing_paths -quiet $type -no_report_unconstrained -max_paths 1]
+    if {[llength $path] != 1} {error "Missing $type timing path"}
+    set slack [get_property SLACK $path]
+    if {![string is double -strict $slack]} {error "Missing $type slack"}
+    return $slack
+}
+
+proc qor_require_full_route {status} {
+    report_route_status -file $status
+    set stream [open $status r]
+    set route [read $stream]
+    close $stream
+    if {![regexp {# of routable nets[. ]+: +([0-9]+)} $route _ total] ||
+        ![regexp {# of fully routed nets[. ]+: +([0-9]+)} $route _ done] ||
+        ![regexp {# of nets with routing errors[. ]+: +([0-9]+)} $route _ errors] ||
+        $total < 1 || $total != $done || $errors != 0} {
+        error "Post-route net connectivity is incomplete"
+    }
+}
+
+proc qor_refine_setup {checkpoint report_dir policy} {
+    set target [dict get $policy setup_wns_min_ns]
+    set before [qor_global_slack -setup]
+    set audit [dict create setup_lut6_count 0 setup_before_ns $before setup_after_ns $before]
+    if {$before >= $target || $before < 0} {return $audit}
+    set paths [get_timing_paths -quiet -setup -no_report_unconstrained \
+        -max_paths 9 -nworst 1 -slack_lesser_than $target]
+    if {[llength $paths] == 0 || [llength $paths] > 8} {return $audit}
+    set hold_floor [expr {min([qor_global_slack -hold], [dict get $policy hold_whs_min_ns])}]
+    set failed [catch {
+        set count [qor_route_lut6_inputs $paths]
+        if {$count > 0} {
+            set after [qor_global_slack -setup]
+            set hold [qor_global_slack -hold]
+            qor_require_full_route [file join $report_dir setup_route_status.rpt]
+            if {$after < $target || $hold < $hold_floor} {
+                error "Insufficient routed margin: WNS=$after WHS=$hold"
+            }
+            log_step "Refined $count LUT6 inputs: WNS $before -> $after ns, WHS $hold ns"
+            dict set audit setup_lut6_count $count
+            dict set audit setup_after_ns $after
+        }
+    } reason]
+    if {$failed} {
+        log_step "Discard LUT6 changes and reopen the original checkpoint: $reason"
+        close_design
+        open_checkpoint $checkpoint
+        if {[qor_global_slack -setup] != $before} {error "Setup rollback mismatch"}
+    }
+    return $audit
+}
+
 proc qor_run_postroute_hold_fix {checkpoint report_dir policy policy_file hook_file build_script_file} {
     set before_util [file join $report_dir hold_util_before.rpt]
     set after_util [file join $report_dir hold_util_after.rpt]
@@ -137,7 +228,9 @@ proc qor_run_postroute_hold_fix {checkpoint report_dir policy policy_file hook_f
         open_checkpoint $checkpoint
         set opened 1
         report_utilization -file $before_util
-        write_xdc -force -file $original_constraints_snapshot
+        # reset_timing preserves physical properties and CDC waivers. Replaying
+        # LOCK_PINS on an already placed cell would raise Vivado 12-3346.
+        write_xdc -force -type timing -file $original_constraints_snapshot
         if {![file isfile $original_constraints_snapshot] || [file size $original_constraints_snapshot] == 0} {
             error "The routed checkpoint did not export its original timing constraints"
         }
@@ -150,6 +243,7 @@ proc qor_run_postroute_hold_fix {checkpoint report_dir policy policy_file hook_f
             error "The original routed timing snapshot already contains set_min_delay constraints"
         }
 
+        set setup_audit [qor_refine_setup $checkpoint $report_dir $policy]
         set limit [dict get $policy collection_limit]
         set slack_limit [dict get $policy candidate_slack_limit_ns]
         set paths [get_timing_paths -quiet -hold -no_report_unconstrained \
@@ -274,6 +368,8 @@ proc qor_run_postroute_hold_fix {checkpoint report_dir policy policy_file hook_f
             incr cleanup_timed
         }
 
+        # Validate the final result even on a reused or untouched checkpoint.
+        qor_require_full_route [file join $report_dir final_route_status.rpt]
         write_checkpoint -force $optimized_checkpoint
         set audit [dict create \
             policy_version [dict get $policy policy_version] \
@@ -290,6 +386,7 @@ proc qor_run_postroute_hold_fix {checkpoint report_dir policy policy_file hook_f
             path_segmentation_count $segmented \
             temporary_constraints_remaining $remaining \
             cleanup_timed_path_count $cleanup_timed]
+        set audit [dict merge $audit $setup_audit]
     } result options]
     if {$opened} {
         catch {close_design}

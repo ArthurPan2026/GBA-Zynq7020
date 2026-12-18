@@ -2,6 +2,12 @@
 
 **English** · [简体中文](../zh-CN/performance.md) · [Home](../../README.md)
 
+## Interpreting v1.1.4 measurements
+
+The [four-mode checks](verification.md) used 10-second windows in the same level. With automatic rewind off, short startup windows on 20 images also recorded no new missed cycles. The main sessions logged three skipped frames while a writer was active. Assess frame counters, CPU progress and visible responses separately.
+
+Rewind builds up CPU headroom and schedules snapshots at vertical blank. The maximum submission gaps over three 12-second windows with rewind off, on and off were 20, 80 and 20 ms. A separate 30-second window with rewind on reached 70 ms. None of these windows added missed cycles, although submission intervals varied. Repeated manual saves can pause execution briefly. Record both counter endpoints to exclude earlier load activity.
+
 ## Counters
 
 Capture counts published PL frame sequences. Submission counts successful PS submissions. EmbeddedVideoIP FRAME_COUNT measures accepted start-of-frame events. At 1080p30 the first two remain near 59 fps and the third near 30 fps.
@@ -17,7 +23,7 @@ Widen operands to 64 bits first. Require a positive denominator. 599 ppm passes 
 
 ## PS–PL contract
 
-ABI 2.1 uses bit 5 for PERF_SNAPSHOT. The application checks build ID and capabilities before using the full 32-bit counters.
+ABI `0x00020003` uses capability bit 5 for PERF_SNAPSHOT. The application checks the build ID and capabilities before using the full 32-bit counters.
 
 | Address | Meaning |
 |---|---|
@@ -28,9 +34,17 @@ ABI 2.1 uses bit 5 for PERF_SNAPSHOT. The application checks build ID and capabi
 | 0x2AC, 0x2B0 | Cumulative missed and target cycles |
 | 0x2B4 | Longest consecutive miss run in the interval |
 | 0x2B8, 0x2BC | Frame sequence and ROM epoch |
-| 0x2C0 | Cycle lead at sampling |
+| 0x2C0 | Actual cycle lead at sampling, bits 18–0 |
 
 PsGbaRegs_Perf owns the mailbox. The high request bit starts a new observation interval, resetting peak and run length after sampling. Cumulative counters continue. Match both acknowledgements before reading. Frame copies use another mailbox. See the [contract](../../config/ps-pl-contract.json).
+
+## Cycle accounting during rewind
+
+At normal speed the core owes one game cycle every six ticks of the 100 MHz clock. Only completed work adds to the cycle lead. Each target tick consumes one cycle or counts a miss if the balance is empty. Target ticks continue during snapshot writes. The default lead setting is 16,384 cycles, about 0.98 ms. It absorbs brief stalls such as cartridge initialization.
+
+With rewind enabled, the scheduler raises the allowed lead in steps of 32 cycles per 8,192 clocks, up to 327,680 cycles. A periodic save normally waits for at least 311,296 cycles of actual lead and a vertical blank. The balance can run out. A wait limit of about 1.34 seconds permits a save even when the core cannot build enough lead. Disabling rewind gradually returns the limit to the ordinary setting.
+
+Compare equal windows with rewind off, on and off again. Report the starting count, window delta, peak consecutive misses and frame gaps. Keep intentional rewind playback, manual loads and game switches outside steady-state windows. Review those transitions separately with a display capture.
 
 ## Window validity and timing
 

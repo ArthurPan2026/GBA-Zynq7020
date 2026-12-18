@@ -321,8 +321,8 @@ begin
          Softmap_GBA_WRam_ADDR    => WRAM_BASE_DW,
          Softmap_GBA_FLASH_ADDR   => 16#00000#,
          Softmap_GBA_EEPROM_ADDR  => EEPROM_BASE_DW,
-         Softmap_SaveState_ADDR   => 16#4000000#,
-         Softmap_Rewind_ADDR      => 16#2000000#,
+         Softmap_SaveState_ADDR   => 16#1000000#,
+         Softmap_Rewind_ADDR      => 16#1400000#,
          is_simu                  => '0',
          turbosound               => '0'
       )

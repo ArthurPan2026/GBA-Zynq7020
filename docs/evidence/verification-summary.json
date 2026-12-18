@@ -1,5 +1,32 @@
 {
   "release": {
+    "version": "1.1.4",
+    "date": "2026-12-18",
+    "hardware_run": "20261217T194531Z-cb71986ed6",
+    "platform_run": "20261217T214528Z-930baf1fb4",
+    "app_run": "20261217T214904Z-df93bfc2b0",
+    "boot_run": "20261217T215100Z-c0dfbc2852",
+    "app_sha256": "727d4aa5895ad3a31d4b3888a4ab90c9c2b48618743b2b91c71b5fc4766e5b60",
+    "boot_sha256": "905573a6e3df2c80a7ccd6f6ccd10f097c382c526d80e6415282d0cb34b6de7d",
+    "qspi_run": "20261218T000619Z-4f73a08ec8",
+    "qspi_programmed": true,
+    "qspi_verify": false,
+    "power_cycle": "unverified",
+    "wns_ns": 0.507,
+    "whs_ns": 0.205,
+    "serializer_min_period_slack_ns_1080p60": -0.32,
+    "mode_series": "20261217T215617Z-fcfaefd6ca",
+    "release_notes": {
+      "python_tests": 94,
+      "host_c_groups": 14,
+      "xsim_benches": 13,
+      "board_images": 20,
+      "board_sessions": 24,
+      "snapshot_crc_checks": 9,
+      "rewind_slots_updated": 64
+    }
+  },
+  "controller_release": {
     "version": "1.1.3",
     "date": "2026-12-17",
     "hardware_run": "20261217T075207Z-da83d36553",
@@ -115,6 +142,10 @@
     }
   ],
   "windows": [
+    {"series":"20261217T215617Z-fcfaefd6ca","mode":"480p60","game":1,"window":1,"valid":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166533605,"cycles_missing_ppm":0,"budget_ok":1,"peak_miss":0,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"ahead":16385,"dma_errors":0,"consecutive":0,"passed":true},
+    {"series":"20261217T215617Z-fcfaefd6ca","mode":"720p60","game":1,"window":1,"valid":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":59.9,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166532906,"cycles_missing_ppm":0,"budget_ok":1,"peak_miss":0,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"ahead":16390,"dma_errors":0,"consecutive":0,"passed":true},
+    {"series":"20261217T215617Z-fcfaefd6ca","mode":"1080p30","game":1,"window":1,"valid":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":30,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166533345,"cycles_missing_ppm":0,"budget_ok":1,"peak_miss":0,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"ahead":16384,"dma_errors":0,"consecutive":0,"passed":true},
+    {"series":"20261217T215617Z-fcfaefd6ca","mode":"1080p60","game":1,"window":1,"valid":1,"elapsed_ms":10000,"capture_seq_fps":59.4,"ps_frame_submit_fps":59.4,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":166807031,"cycles_missing_ppm":0,"budget_ok":1,"peak_miss":0,"cap_gap_ms":30,"submit_gap_ms":20,"faults":0,"ahead":16385,"dma_errors":0,"consecutive":0,"passed":true},
     {"series":"games","mode":"1080p60","game":"MechPlatoon","window":0,"elapsed_ms":3000,"capture_seq_fps":59.33,"ps_frame_submit_fps":59.33,"evip_input_sof_fps":60,"miss_start":0,"miss_end":0,"cycles_missing_delta":0,"target_cycles_delta":50000961,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},
     {"series":"games","mode":"1080p60","game":"MechPlatoon","window":1,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":0,"miss_end":57392,"cycles_missing_delta":57392,"target_cycles_delta":166670256,"cycles_missing_ppm":344,"peak_miss":8,"cap_gap_ms":20,"submit_gap_ms":30,"faults":0,"dma_errors":0,"passed":true},
     {"series":"games","mode":"1080p60","game":"MechPlatoon","window":2,"elapsed_ms":10000,"capture_seq_fps":59.3,"ps_frame_submit_fps":59.3,"evip_input_sof_fps":60,"miss_start":57392,"miss_end":57392,"cycles_missing_delta":0,"target_cycles_delta":166670281,"cycles_missing_ppm":0,"peak_miss":0,"cap_gap_ms":20,"submit_gap_ms":20,"faults":0,"dma_errors":0,"passed":true},

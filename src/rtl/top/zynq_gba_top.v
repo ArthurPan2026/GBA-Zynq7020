@@ -400,7 +400,7 @@ module zynq_gba_top #(
 
   // 6. 状态与统计
   wire [31:0] cycles_missing, cycles_vsync_speed;
-  wire [21:0] perf_events;
+  wire [23:0] perf_events;
   // Only bit 31 of the held request crosses as a control. It settles
   // before the three-stage toggle and remains held until acknowledgement.
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *) reg [1:0] perf_start_sync;
@@ -426,7 +426,7 @@ module zynq_gba_top #(
       perf_prev_active <= perf_active;
       if (perf_prev_active && !perf_active) perf_epoch <= perf_epoch + 1'b1;
       if (perf_snap_dst_valid)
-        perf_snapshot_core <= {15'd0, perf_events[21:5], rom_epoch_core, fbcap_frame_seq,
+        perf_snapshot_core <= {13'd0, perf_events[23:5], rom_epoch_core, fbcap_frame_seq,
                                perf_peak, perf_target, cycles_missing, perf_epoch, perf_status};
       if (!perf_active) begin
         perf_target <= 0;
@@ -1587,13 +1587,17 @@ module zynq_gba_top #(
   // ==========================================================================
   // 责任：运行 GBA 核心逻辑并管理其复杂的 DDR 访问路径
   
+  // Byte offsets from G_DDR_BASE. Core softmap ports count 32-bit words.
+  // Reserve 8 x 512 KiB for snapshots and 64 x 512 KiB for rewind.
+  localparam integer STATE_OFFSET_BYTES  = `PS_PL_DDR_STATE - `PS_PL_DDR_BASE;
+  localparam integer REWIND_OFFSET_BYTES = `PS_PL_DDR_REWIND - `PS_PL_DDR_BASE;
   gba_top_zynq #(
     .Softmap_GBA_FLASH_ADDR   (0),
     .Softmap_GBA_EEPROM_ADDR  (32768),
     .Softmap_GBA_WRam_ADDR    (131072),
     .Softmap_GBA_Gamerom_ADDR (196608),
-    .Softmap_SaveState_ADDR   (67108864),
-    .Softmap_Rewind_ADDR      (33554432),
+    .Softmap_SaveState_ADDR   (STATE_OFFSET_BYTES / 4),
+    .Softmap_Rewind_ADDR      (REWIND_OFFSET_BYTES / 4),
     .turbosound               (0)
   ) u_core (
     .clk100                (clk_100),

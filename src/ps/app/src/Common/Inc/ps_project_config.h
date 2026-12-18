@@ -3,15 +3,16 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
+#include "ps_pl_contract_generated.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Firmware version shown in the system menu. */
-#define PS_APP_VERSION                  "1.1.3"
+#define PS_APP_VERSION                  "1.1.4"
 
-#define PS_APP_FB_REGION_BASE_ADDR      0x18000000U
+#define PS_APP_FB_REGION_BASE_ADDR      PS_PL_DDR_VIDEO
 #define PS_APP_FB_FRAME_COUNT           3U
 #define PS_APP_HDMI_BPP                 4U
 #define PS_APP_HDMI_WIDTH               1920U
@@ -28,7 +29,7 @@ extern "C" {
 /* GBA save 窗口位于 DDR 起始段：
  * 0x1000_0000 ~ 0x100B_FFFF (共 768KiB) 由 save/WRAM/映射窗口共用。
  * 其中 save 逻辑数据并非“线性字节阵列”，而是 core 侧按 32-bit 槽位展开。 */
-#define PS_APP_GBA_SAVE_REGION_BASE_ADDR 0x10000000U
+#define PS_APP_GBA_SAVE_REGION_BASE_ADDR PS_PL_DDR_BASE
 /* gba_mister 的外部保存窗口按 32-bit 粒度映射，SRAM/FLASH/EEPROM 逻辑字节在
  * DDR 中按 stride=4 展开存储。为覆盖 FLASH1M（128KiB 逻辑 -> 512KiB 窗口），
  * 这里必须保留 512KiB。 */
@@ -45,10 +46,10 @@ extern "C" {
 #define PS_APP_GBA_SAVE_FLASH_WINDOW_BYTES  (PS_APP_GBA_SAVE_FLASH_BYTES * PS_APP_GBA_SAVE_EXPAND_STRIDE)
 #define PS_APP_GBA_SAVE_EEPROM_WINDOW_BYTES (PS_APP_GBA_SAVE_EEPROM_BYTES * PS_APP_GBA_SAVE_EXPAND_STRIDE)
 /* ROM 起始地址后移到 0x100C0000，显式避开前面的 save/softmap 窗口。 */
-#define PS_APP_GBA_ROM_REGION_BASE_ADDR 0x100C0000U
+#define PS_APP_GBA_ROM_REGION_BASE_ADDR PS_PL_DDR_ROM
 #define PS_APP_GBA_ROM_REGION_MAX_BYTES (32U * 1024U * 1024U)
-#define PS_APP_GBA_SAVESTATE_REGION_BASE_ADDR 0x14000000U
-#define PS_APP_GBA_SAVESTATE_SLOT_BYTES (512U * 1024U)
+#define PS_APP_GBA_SAVESTATE_REGION_BASE_ADDR PS_PL_DDR_STATE
+#define PS_APP_GBA_SAVESTATE_SLOT_BYTES PS_PL_DDR_SLOT_SIZE
 /* FatFs is configured for UTF-8 long file names. A 255-character Chinese LFN
  * can occupy up to 765 bytes before the directory prefix and terminator. */
 #define PS_APP_ROM_PATH_MAX_CHARS       896U

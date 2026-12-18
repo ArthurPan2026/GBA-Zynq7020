@@ -52,6 +52,7 @@ typedef struct {
     u8 cheats_enabled;
     u32 cheat_entry_count;
     u32 checkpoint_head;
+    u32 checkpoint_count;
     u32 checkpoint_last_ts;
     u32 rtc_last_tick_ts;
     u32 rtc_last_persist_ts;
@@ -61,7 +62,7 @@ typedef struct {
     u8 input_prev_rt;
     u8 pending_save;
     u8 pending_load;
-    u16 reserved0;
+    u16 state_io_fault; /* No retry after an ambiguous PL completion. */
     char rom_id[24];
 } PsAppFeatureState;
 
@@ -328,7 +329,10 @@ typedef struct {
     u8 dirty;
     u8 dirty_mask;
     u8 loaded_from_sd;
-    u8 protected_mask; /* Per-kind first-write check completed for this session. */
+    u8 protected_mask; /* File destinations already committed in this session. */
+    u8 flash_backing;  /* SRAM and Flash events share this persistent image. */
+    u8 retry_step[3];
+    u32 retry_wait[3]; /* Service intervals remaining, by file destination. */
     char path[PS_APP_ROM_PATH_MAX_CHARS];
 } PsAppSaveState;
 

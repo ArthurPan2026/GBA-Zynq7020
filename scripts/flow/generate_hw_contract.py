@@ -16,20 +16,40 @@ def load_spec() -> tuple[dict, int]:
     data = json.loads(SPEC.read_text(encoding="utf-8"))
     if data.get("schema_version") != 1:
         raise ValueError("unsupported contract schema_version")
+    validate_ddr(data["ddr_bytes"])
     offsets = set()
     for reg in data["registers"]:
         offset = int(reg["offset"], 0)
+        if reg["name"] == "SNAP_PERF_CYCLES_AHEAD" and reg.get("valid_bits") != 19:
+            raise ValueError("cycle lead must cover the full rewind reserve")
         if offset < 0x200 or offset >= 0x300 or offset & 3 or offset in offsets:
             raise ValueError(f"invalid/duplicate register offset: {reg}")
         offsets.add(offset)
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return data, int(hashlib.sha256(canonical).hexdigest()[:8], 16)
 
+def validate_ddr(values: dict) -> None:
+    m = {key: int(value, 0) for key, value in values.items()}
+    base, slot = m["BASE"], m["SLOT_SIZE"]
+    if (base != 0x10000000 or m["ROM"] != base + 196608 * 4
+            or m["VIDEO"] != 0x18000000 or slot != 0x20000 * 4):
+        raise ValueError("DDR layout disagrees with board, ROM or state manager")
+    end = m["ROM"] + (32 << 20)
+    for key, count in (("STATE", 8), ("REWIND", 64)):
+        start = m[key]
+        if start % slot or start < end:
+            raise ValueError(f"{key} overlaps another allocation or is misaligned")
+        end = start + count * slot
+        if end > m["VIDEO"] or end - base > (1 << 26) * 4:
+            raise ValueError(f"{key} overlaps video or exceeds the 26-bit word bus")
+
 def render(data: dict, build_id: int) -> tuple[str, str]:
     lines = ["#ifndef PS_PL_CONTRACT_GENERATED_H", "#define PS_PL_CONTRACT_GENERATED_H", "", "/* Generated from config/ps-pl-contract.json. Do not edit. */",
              f"#define PS_PL_ABI_MAGIC {int(data['abi_magic'], 0)}U",
              f"#define PS_PL_ABI_VERSION {int(data['abi_version'], 0)}U",
              f"#define PS_PL_ABI_BUILD_ID 0x{build_id:08X}U", ""]
+    for key, value in data["ddr_bytes"].items():
+        lines.append(f"#define PS_PL_DDR_{key} 0x{int(value, 0):08X}U")
     for reg in data["registers"]:
         lines.append(f"#define GBA_REG_{reg['name']} {int(reg['offset'], 0)}U")
     lines.append("")
@@ -52,6 +72,8 @@ def render(data: dict, build_id: int) -> tuple[str, str]:
           f"`define PS_PL_ABI_MAGIC 32'h{int(data['abi_magic'], 0):08X}",
           f"`define PS_PL_ABI_VERSION 32'h{int(data['abi_version'], 0):08X}",
           f"`define PS_PL_ABI_BUILD_ID 32'h{build_id:08X}"]
+    for key, value in data["ddr_bytes"].items():
+        sv.append(f"`define PS_PL_DDR_{key} 32'h{int(value, 0):08X}")
     for reg in data["registers"]:
         sv.append(f"`define PS_PL_REG_{reg['name']} 12'h{int(reg['offset'], 0):03X}")
     for name, bit in data["capabilities"].items():

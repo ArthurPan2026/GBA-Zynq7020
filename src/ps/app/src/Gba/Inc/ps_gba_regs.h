@@ -165,7 +165,8 @@ enum {
 };
 
 enum {
-    GBA_FEATURE_STATUS_SAVESTATE_BUSY   = (1U << 0),
+    /* Debug sample of one transfer. Never use as a transaction handshake. */
+    GBA_FEATURE_STATUS_STATE_TRANSFER_SAMPLE = (1U << 0),
     GBA_FEATURE_STATUS_LOAD_DONE_LATCHED = (1U << 1),
     GBA_FEATURE_STATUS_REWIND_ACTIVE    = (1U << 2),
     GBA_FEATURE_STATUS_RUMBLE_OUT       = (1U << 3),

@@ -1,5 +1,5 @@
 # Static per-profile timing scenarios, evaluated from one routed checkpoint.
-# Each snapshot retains all original constraints, removes the runtime multi-mode
+# Each snapshot retains original timing constraints, removes the runtime multi-mode
 # clock aliases, and lets Vivado derive the selected mode from the static CMB.
 
 proc qor_generate_static_profile_xdc {snapshot output_xdc case_value} {
@@ -259,7 +259,8 @@ proc qor_report_static_profile_scenarios {checkpoint report_root policy_file pyt
 
         set original_snapshot [file join $scenario_dir original_timing_constraints.xdc]
         set static_profile_xdc [file join $scenario_dir static_profile.xdc]
-        write_xdc -force -file $original_snapshot
+        # The DCP owns pin mapping, placement and waivers across reset_timing.
+        write_xdc -force -type timing -file $original_snapshot
         # The RTL selects CLKIN1 with !applied_mode[0]. Vivado can absorb
         # the inversion into the primitive. Case analysis drives the pin.
         set inv [get_property IS_CLKINSEL_INVERTED $mmcm]
