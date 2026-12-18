@@ -1,27 +1,29 @@
 {
   "packages": {
     "EmbeddedAudioIP": {
-      "canonical_source_sha256": "2d43cb4117054dd7e9427cf67bdd3cfb817d69a530c4ab5b023d1c80e5d16c43",
+      "canonical_source_sha256": "24b76c959d324ca65b97cbcaaaf3e7dce534f633312b434751f3c6ef600ef31d",
       "settings": {
         "BITS": 24,
         "CLOCK_SOURCE": 1,
-        "DEPTH": 16,
+        "DEPTH": 32,
         "ENABLE_MONITOR": 1,
         "ENABLE_RX": 1,
         "ENABLE_TX": 1,
+        "MON_DEPTH": 32,
         "RATE": 48000,
+        "RX_DEPTH": 16,
         "SLOT": 32
       },
-      "source": "tree-sha256:2d43cb4117054dd7e9427cf67bdd3cfb817d69a530c4ab5b023d1c80e5d16c43",
+      "source": "tree-sha256:24b76c959d324ca65b97cbcaaaf3e7dce534f633312b434751f3c6ef600ef31d",
       "spec": {
         "component_xml_path": "embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml",
-        "expected_core_revision": 1,
+        "expected_core_revision": 2,
         "expected_vlnv": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
         "includes": [
           "."
         ],
-        "ip_asset": "EmbeddedAudioIP-0.3.0-vivado-2025.2.1.zip",
-        "ip_hash": "1a245b4bddce572af2536702432ee1eaa2ce7874ee43a0355fc4516ec7653e6c",
+        "ip_asset": "EmbeddedAudioIP-1.0.0-vivado-2025.2.1.zip",
+        "ip_hash": "6a9758c01f47d5401966598e633c9ecb1b3b9fc06f7b57e235d0f769ec058a98",
         "ip_prefix": "embedded-audio-ip",
         "name": "EmbeddedAudioIP",
         "parameters": {
@@ -30,8 +32,8 @@
             16
           ],
           "CLOCK_SOURCE": [
-            0,
             1,
+            0,
             2
           ],
           "DEPTH": [
@@ -55,6 +57,16 @@
             1,
             0
           ],
+          "MON_DEPTH": [
+            0,
+            16,
+            32,
+            64,
+            128,
+            256,
+            512,
+            1024
+          ],
           "RATE": [
             48000,
             8000,
@@ -64,6 +76,16 @@
             32000,
             96000
           ],
+          "RX_DEPTH": [
+            0,
+            16,
+            32,
+            64,
+            128,
+            256,
+            512,
+            1024
+          ],
           "SLOT": [
             32,
             16
@@ -71,16 +93,16 @@
         },
         "pcm_clock": "aclk",
         "pcm_port": "m_axis_pcm_monitor",
-        "ps_asset": "EmbeddedAudioIP-PS-Zynq7000-0.3.0.zip",
-        "ps_hash": "13531e617151ad3adde797795d742cd788ced8eac8f1df15cef2e278f8c9dca9",
+        "ps_asset": "EmbeddedAudioIP-PS-Zynq7000-1.0.0.zip",
+        "ps_hash": "7e66b13573d509bd3eb41f68983b76db93a007161e17be3f54aab59aa5a1ae42",
         "ps_prefix": "embedded-audio-ip-ps-zynq7000/Audio/Lib",
         "rate_key": "RATE",
         "repository": "ArthurPan2026/EmbeddedAudioIP",
         "role": "pcm_monitor",
-        "version": "0.3.0",
+        "version": "1.0.0",
         "vivado": "2025.2.1"
       },
-      "tree": "29c9276bf8ad2f1ac6a37710cde116737c7feb2bb592f0e382ceca1c841a289e"
+      "tree": "7ebe7c1fe2689fb59b049adc39fa50cd9cf87c31f13fb7a0121ddffe3be0ac75"
     },
     "EmbeddedVideoIP": {
       "canonical_source_sha256": "8bdab47cc70f8ae5a6e97bdf14475b9f578b5c98411d6c86dd2e0ad7f8bee62b",

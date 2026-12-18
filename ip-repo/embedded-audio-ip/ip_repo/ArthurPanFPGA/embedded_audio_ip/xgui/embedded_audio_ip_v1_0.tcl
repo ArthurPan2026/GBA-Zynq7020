@@ -9,7 +9,9 @@ proc init_gui { IPINST } {
   ipgui::add_param $IPINST -name "ENABLE_MONITOR" -parent ${Page_0}
   ipgui::add_param $IPINST -name "ENABLE_RX" -parent ${Page_0}
   ipgui::add_param $IPINST -name "ENABLE_TX" -parent ${Page_0}
+  ipgui::add_param $IPINST -name "MON_DEPTH" -parent ${Page_0}
   ipgui::add_param $IPINST -name "RATE" -parent ${Page_0}
+  ipgui::add_param $IPINST -name "RX_DEPTH" -parent ${Page_0}
   ipgui::add_param $IPINST -name "SLOT" -parent ${Page_0}
 
 
@@ -69,12 +71,30 @@ proc validate_PARAM_VALUE.ENABLE_TX { PARAM_VALUE.ENABLE_TX } {
 	return true
 }
 
+proc update_PARAM_VALUE.MON_DEPTH { PARAM_VALUE.MON_DEPTH } {
+	# Procedure called to update MON_DEPTH when any of the dependent parameters in the arguments change
+}
+
+proc validate_PARAM_VALUE.MON_DEPTH { PARAM_VALUE.MON_DEPTH } {
+	# Procedure called to validate MON_DEPTH
+	return true
+}
+
 proc update_PARAM_VALUE.RATE { PARAM_VALUE.RATE } {
 	# Procedure called to update RATE when any of the dependent parameters in the arguments change
 }
 
 proc validate_PARAM_VALUE.RATE { PARAM_VALUE.RATE } {
 	# Procedure called to validate RATE
+	return true
+}
+
+proc update_PARAM_VALUE.RX_DEPTH { PARAM_VALUE.RX_DEPTH } {
+	# Procedure called to update RX_DEPTH when any of the dependent parameters in the arguments change
+}
+
+proc validate_PARAM_VALUE.RX_DEPTH { PARAM_VALUE.RX_DEPTH } {
+	# Procedure called to validate RX_DEPTH
 	return true
 }
 
@@ -126,5 +146,15 @@ proc update_MODELPARAM_VALUE.ENABLE_RX { MODELPARAM_VALUE.ENABLE_RX PARAM_VALUE.
 proc update_MODELPARAM_VALUE.ENABLE_MONITOR { MODELPARAM_VALUE.ENABLE_MONITOR PARAM_VALUE.ENABLE_MONITOR } {
 	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
 	set_property value [get_property value ${PARAM_VALUE.ENABLE_MONITOR}] ${MODELPARAM_VALUE.ENABLE_MONITOR}
+}
+
+proc update_MODELPARAM_VALUE.RX_DEPTH { MODELPARAM_VALUE.RX_DEPTH PARAM_VALUE.RX_DEPTH } {
+	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
+	set_property value [get_property value ${PARAM_VALUE.RX_DEPTH}] ${MODELPARAM_VALUE.RX_DEPTH}
+}
+
+proc update_MODELPARAM_VALUE.MON_DEPTH { MODELPARAM_VALUE.MON_DEPTH PARAM_VALUE.MON_DEPTH } {
+	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
+	set_property value [get_property value ${PARAM_VALUE.MON_DEPTH}] ${MODELPARAM_VALUE.MON_DEPTH}
 }
 

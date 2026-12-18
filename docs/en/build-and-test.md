@@ -48,7 +48,9 @@ Open `vivado/gba-zynq7020.xpr`, generate BD products, synthesize, implement and 
 
 `config/hardware_resume.json` covers RTL, BD, XCI, XDC, IP, part, top and recipe. The fingerprint includes Vivado version. `build/fpga-flow/state/hardware_design_resume.json` records it with synthesis and route DCP hashes. Only declared mutable project metadata (.bd, .xci, .xpr) can use post-stage hashes. Run-local Tcl hooks derive from tracked templates.
 
-Reuse requires matching input and output hashes from a successful run. Matching checkpoints can resume Vivado. Without DCPs, the adapter compares signed-off bitstream and XSA inputs including IP version, core revision, RTL/XDC hashes, metadata, contract and tool version. Creation time and packaging path affect package metadata only. Recheck timing, CDC, DRC, bus skew, four static modes and XSA bitstream identity against current policy. Design, constraint, interface or recipe changes rebuild affected stages. A policy-only change allows reuse after reports pass again.
+FPGAFlow first checks for a matching stage and outputs. On a hardware cache miss the backend serializes the project inventory, checks the PS–PL contract, tests installed IP and driver pairs and runs a codec fault test on Linux before invoking Vivado. For a quick independent check in the FPGAFlow environment run `python3.15 -c "from scripts.flow.fpga_flow_artifacts import hardware_preflight; hardware_preflight()"`.
+
+Standalone checkouts can reuse an accepted bitstream and XSA when hardware inputs, target, command, policy, tool versions and output hashes match. The backend rechecks saved timing, CDC, DRC, bus skew and four static profiles in Python and compares the embedded bitstream byte for byte. A later inventory failure can be recovered only with an output digest in the verified backend log and successful execution. An input change during the build invalidates that run. Without matching reports the flow checks DCPs before launching synthesis or implementation.
 
 ## Implementation criteria
 

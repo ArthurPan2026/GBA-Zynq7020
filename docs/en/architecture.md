@@ -18,7 +18,11 @@ The AXI4-Lite base is `0x43020000`. Run `audio status` for rate, route, source o
 
 `gba_pcm_audio_axis.CLEAN=1` enables `ea_held_pcm` with about 2.35 dB of headroom and 128 frames of onset buffering. Isolated sounds shorter than 100 valid samples after silence may be suppressed. Resynthesize with 0 for the original left-aligned pass-through path. The 24-bit format retains filter precision. Source resolution depends on the game and core.
 
-J5 mute transitions ramp over 512 frames. Use `audio swap on` to exchange the SSM2603 DAC channels. Use `audio swap off` or reinitialize the codec to restore them. HDMI is unaffected. If a problem moves with the swap, check the source and digital path. Otherwise try another headset and check J5, the analog path and load. HDMI capture cannot establish headphone distortion.
+EmbeddedAudioIP 1.0.0 (core revision 2) uses TX, RX and monitor depths of 32, 16 and 32 frames. Playback enables TX only, starts at 24 frames and protects the DAC at 16. J5 gain is capped at −4 dB. Steps of 64/32768 per frame reach this ceiling in 324 frames (6.75 ms). The PS waits for quiet for up to 200 polls spaced 100 µs apart. A timeout inhibits the output and requires reconfiguration. HDMI receives the pre-attenuation monitor. The new `audio status` lines show guard state and, after a complete measurement block, stereo peaks, mean squares and rail count. A digital rail count cannot establish analog clipping.
+
+On core stop, cartridge change, soft reset, state load or rewind the shared path holds the last stereo input and fades to zero in at most 256 frames (5.33 ms). Even a one-clock request completes the fade before the new source rises. Unity gain preserves the 100 MHz held waveform.
+
+Use `audio swap on` to exchange the SSM2603 DAC channels. Use `audio swap off` or reinitialize the codec to restore them. HDMI is unaffected. If a problem moves with the swap, check the source and digital path. Otherwise try another headset and check J5, the analog path and load. HDMI capture cannot establish headphone distortion.
 
 ## First-frame handoff
 
@@ -58,7 +62,7 @@ The AXI4-Lite LED controller at `0x43030000` uses 100 MHz FCLK1 and its synchron
 
 ## Save states and cartridge compatibility
 
-v1.1.4 uses PS–PL ABI `0x00020003` and build ID `0x8776FDAE`. PS addresses are in bytes. PL addresses count 32-bit words from DDR base `0x10000000`. Save states at `0x14000000` and rewind at `0x15000000` therefore use word offsets `0x01000000` and `0x01400000`. The user can select slots 0 through 3, each with a 512 KiB stride.
+v1.1.5 uses PS–PL ABI `0x00020003` and build ID `0x8776FDAE`. PS addresses are in bytes. PL addresses count 32-bit words from DDR base `0x10000000`. Save states at `0x14000000` and rewind at `0x15000000` therefore use word offsets `0x01000000` and `0x01400000`. The user can select slots 0 through 3, each with a 512 KiB stride.
 
 On save, the PS clears the slot length, flushes the cache and confirms zero in DDR. Hardware writes the length last, after the entire payload. The PS waits for 0x18346 words, checks memory errors, refreshes the payload and appends a GSS1 marker, build ID, original ROM CRC32 and byte length, and record CRC32. A debug sample of bus activity cannot acknowledge a transaction. An ambiguous completion blocks further state operations until restart.
 

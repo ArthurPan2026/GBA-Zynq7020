@@ -1,0 +1,2 @@
+#pragma once
+#define XPAR_EMBEDDED_AUDIO_IP_0_BASEADDR 0x43020000U

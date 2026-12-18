@@ -2,6 +2,41 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.5 audio and storage
+
+Both columns use the post-route `hold_util_after.rpt` for Zybo Z7-20 in Vivado 2025.2.1. Run IDs are `20261217T194531Z-cb71986ed6` and `20261218T045106Z-c88c375723` respectively. The two LUT subcategories sum to the total. The memory percentage uses the 17,400 memory-capable LUTs as denominator.
+
+| | v1.1.4 | v1.1.5 | Δ | v1.1.5 % |
+|---|---:|---:|---:|---:|
+| BRAM (36 Kb) | 132 | 121.5 | −10.5 | 86.79 |
+| LUT | 36,803 | 34,904 | −1,899 | 65.61 |
+| LUT as Logic | 33,811 | 33,953 | +142 | 63.82 |
+| LUT as Memory | 2,992 | 951 | −2,041 | 5.47 |
+| FF | 37,621 | 38,295 | +674 | 35.99 |
+| DSP | 27 | 31 | +4 | 14.09 |
+| Slice | 12,810 | 12,878 | +68 | 96.83 |
+
+Frame history retains 38,400 × 15 useful bits in a 32,768-word bank plus three 2,048-word banks, leaving 512 words unused. This reduces the history from 30 to 18 BRAM tiles. The cheat table and FIFO free four more. Netlist comparison shows 2, 2 and 1.5 additional tiles for cartridge cache, save registers and video FIFOs respectively. The final design uses 111 RAMB36 and 21 RAMB18 primitives. With 96.83% of slices occupied, the design retains block RAM for video line buffers. Spare LUTs and registers can be distributed across occupied slices.
+
+All four static clock scenarios have WNS +0.519 ns and WHS +0.206 ns, with zero TNS, THS and DRC errors. Eight OSERDESE2 minimum-period violations remain at 1080p60, with worst slack −0.320 ns. Select 720p60 or 1080p30 to avoid this exception.
+
+### Board and iteration checks
+
+- Temporary Zybo Z7-20 JTAG run `20261218T050750Z-4bf03f4718` passed MechPlatoon launch, input, return to menu, four display modes and runtime checks. The table uses separate ten-second windows after loading.
+- Across eight snapshots from smoke, four modes and final runtime checks, frame and playback counters each advanced by 24,000,057 in epoch 2. Underruns, maximum gap, monitor drops and PCM overflow stayed at zero.
+- `tests/board/audio_guard_stress.py` checked 82 snapshots in 16 menu cycles. With I²S selected before gameplay, `--game` checked 98 snapshots in 24 cycles, including 93 with nonzero data in both channels. Tests covered mute, DAC swap, rejection of 44.1 kHz, restoring 48 kHz, menu routing and rejecting route changes during play. Digital rail count stayed at zero. The launch suite requires HDMI audio. It initially failed with I²S muted and passed after restoring HDMI in the menu.
+- No J7 analog capture, QSPI write or power-cycle test was performed for this build. The board results cannot rule out analog transients or resolve the serializer timing exception.
+- 94 Python tests, 14 host C groups and 14 regular XSim benches passed in addition to the five targeted tests below. Run `20261218T050708Z-58ea4e6e38` reused 64 verified hardware outputs. The backend took 4.35 seconds including preflight, without Vivado implementation. BOOT.BIN, bitstream and ELF hashes matched the first successful build.
+
+| Mode | Capture fps | PS submit fps | Video input fps | Missing cycles ppm |
+|---|---:|---:|---:|---:|
+| 480p60 | 59.40 | 59.30 | 59.90 | 196 |
+| 720p60 | 59.30 | 59.30 | 60.00 | 197 |
+| 1080p30 | 59.30 | 59.40 | 30.00 | 198 |
+| 1080p60 | 59.30 | 59.30 | 60.00 | 197 |
+
+With Vivado 2025.2.1 on PATH, run `python3 tests/rtl/run_gba_balance.py`. Five XSim tests passed, covering one million history and FIFO cycles, single-clock transitions, opposite full-scale inputs, backpressure and overflow, 15 forced monitor drops and 1,700 frames with reconstruction and TX protection active. The external reference clock model does not verify the board PLL or analog distortion.
+
 ## v1.1.4 compatibility and save checks, 2026-12-18
 
 Two temporary JTAG configurations used the Zybo Z7-20 and the built-in BIOS. Hardware run `20261217T194531Z-cb71986ed6` and application run `20261217T214904Z-df93bfc2b0` produced the tested pair. Post-route WNS was +0.507 ns and WHS was +0.205 ns with zero TNS and THS. Eight OSERDESE2 minimum-period violations remain at 1080p60, with worst slack of −0.320 ns. Power-cycle boot was outside this test.

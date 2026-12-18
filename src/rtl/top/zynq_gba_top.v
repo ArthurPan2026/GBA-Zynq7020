@@ -876,8 +876,14 @@ module zynq_gba_top #(
   assign display_frame_idx_core = w_core_display_frame_idx;
   assign irq_vsync_pulse_axi = fb_frame_pulse_toggle_axi_sync[2] ^ fb_frame_pulse_toggle_axi_sync[1];
   assign irq_error_pulse_axi = sys_err_pulse_toggle_axi_sync[2] ^ sys_err_pulse_toggle_axi_sync[1];
-  assign audio_out_l = core_audio_l;
-  assign audio_out_r = core_audio_r;
+  // debug_internal[7] is loading_savestate in gba_top, synchronous to clk_100.
+  gba_pcm_transition u_pcm_transition (
+    .clk(clk_100), .rst_n(rst_n), .frame_ce(audio_sample_ce),
+    .stop(!w_core_cfg_ctrl[0] || w_core_cfg_sw_reset || w_core_cfg_ctrl[8] ||
+          w_core_pulse_load_state || core_debug_internal[7] || w_core_rewind_active),
+    .left(core_audio_l), .right(core_audio_r),
+    .left_out(audio_out_l), .right_out(audio_out_r)
+  );
   // Keep the PS-side frame IRQ aligned with the core's original largeimg frame
   // boundary. Using pixel_addr==0 fires at the first pixel of a new frame and
   // can arrive before FB_CAP_SEQ has advanced, so the PS blit path misses the

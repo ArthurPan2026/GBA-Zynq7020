@@ -2,7 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.4 interface defaults to English and offers Simplified Chinese.
+An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.5 interface defaults to English and offers Simplified Chinese.
+
+**v1.1.5 source build** integrates EmbeddedAudioIP 1.0.0 and repacks the frame history and cheat buffers. Build the matching hardware and application together. The download below is the previous release.
 
 [Download v1.1.4](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.4) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
 
@@ -41,7 +43,7 @@ Across 20 additional startup windows and 24 gameplay windows, counters recorded 
 
 ## Quick start
 
-Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) or build it from v1.1.4 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The new loader rejects old snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
+Back up your card. Download the previous [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) or build it from v1.1.5 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The new loader rejects old snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
 
 ## Build from source
 
@@ -55,7 +57,7 @@ fpga-flow --project fpga-project.toml build --stage boot --with-deps
 
 ## Verification and limitations
 
-For v1.1.4, post-route WNS is +0.507 ns and WHS is +0.205 ns. **Eight serializers still have minimum-period violations at 1080p60, with worst slack of −0.320 ns.** JTAG tests on the Zybo Z7-20 covered all four user slots in mixed order and restored one snapshot from SD after restart. The release image was programmed to QSPI without readback or a power-cycle test.
+The v1.1.5 routed design uses 121.5/140 BRAM tiles, 65.61% of LUTs and 35.99% of FFs. Occupied slices account for 96.83%. WNS is +0.519 ns and WHS is +0.206 ns. **Eight serializers still have minimum-period violations at 1080p60, with worst slack −0.320 ns.** [Resource comparison and tests](docs/en/verification.md)
 
 ## Repository and guides
 
@@ -69,6 +71,6 @@ For v1.1.4, post-route WNS is +0.507 ns and WHS is +0.205 ns. **Eight serializer
 
 ## Credits and licensing
 
-The project uses the [Cult-of-GBA BIOS](https://github.com/Cult-of-GBA/BIOS), [EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP) 2.1.0, [EmbeddedAudioIP](https://github.com/ArthurPan2026/EmbeddedAudioIP) 0.3.0 and [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow). See [license coverage](LICENSES/README.md) for the GBA core, project RTL, PS code, documentation and third-party components.
+The project uses the [Cult-of-GBA BIOS](https://github.com/Cult-of-GBA/BIOS), [EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP) 2.1.0, [EmbeddedAudioIP](https://github.com/ArthurPan2026/EmbeddedAudioIP) 1.0.0 and [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow). See [license coverage](LICENSES/README.md) for the GBA core, project RTL, PS code, documentation and third-party components.
 
 This independent educational project is unaffiliated with Nintendo. Game Boy Advance and GBA are Nintendo trademarks. No commercial game ROM or proprietary Nintendo BIOS is included. Use only lawful copies. Hardware and software are provided as is, without warranty.

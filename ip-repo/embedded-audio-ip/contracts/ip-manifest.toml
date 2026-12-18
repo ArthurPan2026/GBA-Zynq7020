@@ -1,11 +1,11 @@
 name = "EmbeddedAudioIP"
 repository = "ArthurPan2026/EmbeddedAudioIP"
-version = "0.3.0"
+version = "1.0.0"
 vivado = "2025.2.1"
 expected_vlnv = "ArthurPanFPGA:audio:embedded_audio_ip:1.0"
-expected_core_revision = 1
-ip_asset = "EmbeddedAudioIP-0.3.0-vivado-2025.2.1.zip"
-ps_asset = "EmbeddedAudioIP-PS-Zynq7000-0.3.0.zip"
+expected_core_revision = 2
+ip_asset = "EmbeddedAudioIP-1.0.0-vivado-2025.2.1.zip"
+ps_asset = "EmbeddedAudioIP-PS-Zynq7000-1.0.0.zip"
 ip_prefix = "embedded-audio-ip"
 ps_prefix = "embedded-audio-ip-ps-zynq7000/Audio/Lib"
 component_xml_path = "embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml"
@@ -16,7 +16,9 @@ pcm_port = "m_axis_pcm_monitor"
 pcm_clock = "aclk"
 
 [parameters]
-CLOCK_SOURCE = [0, 1, 2]
+CLOCK_SOURCE = [1, 0, 2]
+RX_DEPTH = [0, 16, 32, 64, 128, 256, 512, 1024]
+MON_DEPTH = [0, 16, 32, 64, 128, 256, 512, 1024]
 RATE = [48000, 8000, 12000, 16000, 24000, 32000, 96000]
 BITS = [24, 16]
 SLOT = [32, 16]

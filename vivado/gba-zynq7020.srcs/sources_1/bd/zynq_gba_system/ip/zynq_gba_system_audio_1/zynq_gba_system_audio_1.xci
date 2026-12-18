@@ -4,7 +4,7 @@
     "xci_name": "zynq_gba_system_audio_1",
     "cell_name": "audio",
     "component_reference": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
-    "ip_revision": "1",
+    "ip_revision": "2",
     "gen_directory": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_audio_1",
     "parameters": {
       "component_parameters": {
@@ -12,10 +12,12 @@
         "RATE": [ { "value": "48000", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "BITS": [ { "value": "24", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "SLOT": [ { "value": "32", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
-        "DEPTH": [ { "value": "16", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "DEPTH": [ { "value": "32", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "ENABLE_TX": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "ENABLE_RX": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "ENABLE_MONITOR": [ { "value": "1", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "RX_DEPTH": [ { "value": "16", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
+        "MON_DEPTH": [ { "value": "32", "value_src": "user", "resolve_type": "user", "format": "long", "usage": "all" } ],
         "Component_Name": [ { "value": "zynq_gba_system_audio_1", "resolve_type": "user", "usage": "all" } ]
       },
       "model_parameters": {
@@ -23,10 +25,12 @@
         "RATE": [ { "value": "48000", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "BITS": [ { "value": "24", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "SLOT": [ { "value": "32", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "DEPTH": [ { "value": "16", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "DEPTH": [ { "value": "32", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "ENABLE_TX": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
         "ENABLE_RX": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
-        "ENABLE_MONITOR": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ]
+        "ENABLE_MONITOR": [ { "value": "1", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "RX_DEPTH": [ { "value": "16", "resolve_type": "generated", "format": "long", "usage": "all" } ],
+        "MON_DEPTH": [ { "value": "32", "resolve_type": "generated", "format": "long", "usage": "all" } ]
       },
       "project_parameters": {
         "ARCHITECTURE": [ { "value": "zynq", "resolve_type": "generated", "usage": "all" } ],
@@ -43,7 +47,7 @@
       },
       "runtime_parameters": {
         "IPCONTEXT": [ { "value": "IP_Integrator" } ],
-        "IPREVISION": [ { "value": "1" } ],
+        "IPREVISION": [ { "value": "2" } ],
         "MANAGED": [ { "value": "TRUE" } ],
         "OUTPUTDIR": [ { "value": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_audio_1" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
@@ -308,5 +312,5 @@
       }
     }
   },
-  "checksum": "f640b19e"
+  "checksum": "f4f69ec4"
 }

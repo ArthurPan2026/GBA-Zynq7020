@@ -4,7 +4,7 @@
 <!-- Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.                   -->
 <!-- Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.   -->
 
-<Project Product="Vivado" Version="7" Minor="71" Path="/home/pzy/Projects/GBA-Zynq7020/vivado/gba-zynq7020.xpr">
+<Project Product="Vivado" Version="7" Minor="71" Path="/home/pzy/Projects/GBA-v115/vivado/gba-zynq7020.xpr">
   <DefaultLaunch Dir="$PRUNDIR"/>
   <Configuration>
     <Option Name="Id" Val="2511b2f78d1c41a48e1619e30ac23255"/>
@@ -465,6 +465,13 @@
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
       </File>
+      <File Path="$PPRDIR/../src/rtl/video/gba_axis_nn_canvas.sv">
+        <FileInfo SFType="Verilog">
+          <Attr Name="UsedIn" Val="synthesis"/>
+          <Attr Name="UsedIn" Val="implementation"/>
+          <Attr Name="UsedIn" Val="simulation"/>
+        </FileInfo>
+      </File>
       <File Path="$PPRDIR/../src/rtl/video/gba_axis_video_mode_route.sv">
         <FileInfo SFType="Verilog">
           <Attr Name="UsedIn" Val="synthesis"/>
@@ -479,28 +486,13 @@
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
       </File>
-      <File Path="$PPRDIR/../src/rtl/video/gba_axis_nn_canvas.sv">
-        <FileInfo SFType="Verilog">
-          <Attr Name="UsedIn" Val="synthesis"/>
-          <Attr Name="UsedIn" Val="implementation"/>
-          <Attr Name="UsedIn" Val="simulation"/>
-        </FileInfo>
-      </File>
       <File Path="$PSRCDIR/sources_1/bd/zynq_gba_system/zynq_gba_system.bd">
         <FileInfo>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="implementation"/>
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
-        <CompFileExtendedInfo CompFileName="zynq_gba_system_hdmi_video_pipeline_0.xci" FileRelPathName="/home/pzy/Projects/GBA-Zynq7020/vivado/gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_0/src/embedded_video_ip_clocks.xdc">
-          <Attr Name="UsedInImplementation" Val="1"/>
-          <Attr Name="UsedInSynthesis" Val="1"/>
-        </CompFileExtendedInfo>
-        <CompFileExtendedInfo CompFileName="zynq_gba_system_hdmi_video_pipeline_2.xci" FileRelPathName="/home/pzy/Projects/GBA-Zynq7020/vivado/gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_2/src/embedded_video_ip_clocks.xdc">
-          <Attr Name="UsedInImplementation" Val="1"/>
-          <Attr Name="UsedInSynthesis" Val="1"/>
-        </CompFileExtendedInfo>
-        <CompFileExtendedInfo CompFileName="zynq_gba_system_hdmi_video_pipeline_3.xci" FileRelPathName="/home/pzy/Projects/GBA-Zynq7020/vivado/gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_3/src/embedded_video_ip_clocks.xdc">
+        <CompFileExtendedInfo CompFileName="zynq_gba_system_hdmi_video_pipeline_3.xci" FileRelPathName="/home/pzy/Projects/GBA-v115/vivado/gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_3/src/embedded_video_ip_clocks.xdc">
           <Attr Name="UsedInImplementation" Val="1"/>
           <Attr Name="UsedInSynthesis" Val="1"/>
         </CompFileExtendedInfo>
@@ -508,7 +500,7 @@
       <File Path="$PSRCDIR/sources_1/imports/hdl/zynq_gba_system_wrapper.v">
         <FileInfo>
           <Attr Name="ImportPath" Val="$PGENDIR/sources_1/bd/zynq_gba_system/hdl/zynq_gba_system_wrapper.v"/>
-          <Attr Name="ImportTime" Val="1797488169"/>
+          <Attr Name="ImportTime" Val="1797562337"/>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="implementation"/>
           <Attr Name="UsedIn" Val="simulation"/>
@@ -612,18 +604,18 @@
           <Option Id="Directive">0</Option>
         </Step>
         <Step Id="power_opt_design"/>
-        <Step Id="place_design" PreStepTclHook="$PPRDIR/../build/fpga-flow/runs/20261217T064733Z-fd9b2847d5/work/vivado/hardware/implementation-hooks/place_pre.tcl">
+        <Step Id="place_design">
           <Option Id="Directive">0</Option>
         </Step>
         <Step Id="post_place_power_opt_design"/>
         <Step Id="phys_opt_design">
           <Option Id="Directive">4</Option>
         </Step>
-        <Step Id="route_design" PostStepTclHook="$PPRDIR/../build/fpga-flow/runs/20261201T220624Z-2d8c4c5de1/work/vivado/hardware/implementation-hooks/route_post.tcl" PreStepTclHook="$PPRDIR/../build/fpga-flow/runs/20261217T064733Z-fd9b2847d5/work/vivado/hardware/implementation-hooks/route_pre.tcl">
+        <Step Id="route_design">
           <Option Id="Directive">0</Option>
           <Option Id="MoreOptsStr"><![CDATA[-tns_cleanup]]></Option>
         </Step>
-        <Step Id="post_route_phys_opt_design" PostStepTclHook="$PPRDIR/../build/fpga-flow/runs/20261217T064733Z-fd9b2847d5/work/vivado/hardware/implementation-hooks/postroute_post.tcl" EnableStepBool="1">
+        <Step Id="post_route_phys_opt_design" EnableStepBool="1">
           <Option Id="Directive">1</Option>
         </Step>
         <Step Id="write_bitstream" PreStepTclHook="$PPRDIR/../scripts/vivado/enable_bitstream_compression.tcl"/>

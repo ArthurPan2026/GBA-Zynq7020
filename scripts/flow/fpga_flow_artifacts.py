@@ -35,7 +35,9 @@ STAGE_ARTIFACTS = {
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from scripts.flow.hardware_artifact_reuse import find_reusable_hardware, materialize_reusable_hardware
+from scripts.flow.hardware_artifact_reuse import (
+    find_reusable_hardware, materialize_reusable_hardware, signoff_digest, signoff_hashes,
+)
 
 
 class BackendError(RuntimeError):
@@ -171,8 +173,24 @@ def _validated_incremental_dcp(root: Path, value: str | None) -> str:
     return str(resolved)
 
 
-def _hardware(vivado: Path, jobs: int, experiment_1080p60: bool = False) -> dict[str, Any]:
+def hardware_preflight():
+    """Fail before Vivado on the same inventory the engine serializes after a run."""
+    api = os.environ.get("FPGA_FLOW_PYTHONPATH")
+    if api and api not in sys.path:
+        sys.path.insert(0, api)
+    from fpga_flow.config import load_profile
+    from fpga_flow.project import inventory_data, inventory_toml
+    profile = load_profile(Path(os.environ.get("FPGA_FLOW_PROJECT_FILE", ROOT / "fpga-project.toml")))
+    data = inventory_data(profile.project_descriptor)
+    inventory_toml(data)
     _check_hw_contract()
+    subprocess.run([sys.executable, "-m", "unittest", "tests.flow.test_installed_interfaces",
+                    "tests.host.test_codec"], cwd=ROOT, check=True)
+    print(f"GBA_PREFLIGHT_PASS sources={len(data['sources'])} tests={len(data['tests'])}", flush=True)
+    return profile.stages["hardware"]
+
+
+def _hardware(vivado: Path, jobs: int, experiment_1080p60: bool = False) -> dict[str, Any]:
     project_file = Path(os.environ.get("FPGA_FLOW_PROJECT_FILE", str(ROOT / "fpga-project.toml")))
     reusable = find_reusable_hardware(ROOT, project_file)
     if reusable is not None:
@@ -184,7 +202,7 @@ def _hardware(vivado: Path, jobs: int, experiment_1080p60: bool = False) -> dict
         return {
             "build_status": "SUCCESS",
             "artifact_reused_from_run_id": reusable["run_id"],
-            "artifact_reuse_reason": "canonical RTL/package identity matched; post-route QoR was revalidated",
+            "artifact_reuse_reason": "hardware identity and output hashes matched, cached reports passed QoR",
             "experiment": reusable["qor_details"],
             "source_artifacts": {
                 "bitstream": Path(reusable["bitstream"]).relative_to(ROOT).as_posix(),
@@ -445,6 +463,7 @@ def main() -> int:
         parser.error("--jobs must be between 1 and 8")
     try:
         if args.stage == "hardware":
+            stage = hardware_preflight()
             result = _hardware(args.vivado, args.jobs, args.experiment_1080p60)
         elif args.stage == "platform":
             result = _platform(args.vitis, args.jobs)
@@ -453,6 +472,8 @@ def main() -> int:
         else:
             result = _boot(args.vitis, args.jobs)
         _write_backend_state(args.stage, result.get("result", result), result.get("published", {}))
+        if args.stage == "hardware":
+            print("GBA_SIGNOFF_SHA256=" + signoff_digest(signoff_hashes(ROOT, OUTPUT_DIR, stage)), flush=True)
         print(f"FPGA_FLOW_ARTIFACT stage={args.stage} " + json.dumps(result.get("published", {}), sort_keys=True))
         return 0
     except Exception as exc:

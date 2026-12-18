@@ -1953,8 +1953,8 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label,
                           UI_TEXT("About PIXEL GBA    v" PS_APP_VERSION, "关于 PIXEL GBA    v" PS_APP_VERSION));
         (void)snprintf(body, sizeof(body), "%s",
-                       UI_TEXT("Core: MiSTer GBA    BIOS: Cult-of-GBA\nVideo 2.1.0 / Audio 0.3.0\nLedController 1.0.0",
-                               "核心：MiSTer GBA    BIOS：Cult-of-GBA\n视频 2.1.0 / 音频 0.3.0\nLedController 1.0.0"));
+                       UI_TEXT("Core: MiSTer GBA    BIOS: Cult-of-GBA\nVideo 2.1.0 / Audio 1.0.0\nLedController 1.0.0",
+                               "核心：MiSTer GBA    BIOS：Cult-of-GBA\n视频 2.1.0 / 音频 1.0.0\nLedController 1.0.0"));
         (void)snprintf(side, sizeof(side),
                        "%s\n"
                        "LVGL 9.6 / FreeRTOS\n"

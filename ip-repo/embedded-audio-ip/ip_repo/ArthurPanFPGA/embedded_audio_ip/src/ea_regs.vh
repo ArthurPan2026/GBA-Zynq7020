@@ -7,6 +7,15 @@
 `define EA_FORMAT 12'h018
 `define EA_RATE 12'h01c
 `define EA_GAIN 12'h030
+`define EA_CEILING 12'h034
+`define EA_GUARD 12'h038
+`define EA_DEPTH 12'h03c
+`define EA_BLOCKS 12'h0c8
+`define EA_RAILS 12'h0cc
+`define EA_MS_L 12'h0d0
+`define EA_MS_R 12'h0d4
+`define EA_TX_PEAK_L 12'h0d8
+`define EA_TX_PEAK_R 12'h0dc
 `define EA_TX_FILL 12'h040
 `define EA_RX_FILL 12'h044
 `define EA_IRQ_STATUS 12'h050

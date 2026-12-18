@@ -22,6 +22,15 @@ void PsAudioCodec_PrintStats(void) {
     PsLog_Printf(" frames_lo=%u played_lo=%u underrun_lo=%u monitor_drop_lo=%u max_gap_lo=%u\r\n",
         (unsigned)snap.value[0], (unsigned)snap.value[1], (unsigned)snap.value[3],
         (unsigned)snap.value[5], (unsigned)snap.value[9]);
+    AudioMeter m;
+    PsLog_Printf("[AUDIO_GUARD] build=%u control=%u guard=%u ceiling=%u\r\n",
+        (unsigned)ea_read(ip,EA_BUILD), (unsigned)ea_read(ip,EA_CONTROL),
+        (unsigned)ea_read(ip,EA_GUARD), (unsigned)ea_read(ip,EA_CEILING));
+    if (!ea_meter_read(ip,&m)) {
+        PsLog_Printf("[AUDIO_METER] block=%u peak_l=%u peak_r=%u ms_l=%u ms_r=%u rails=%u\r\n",
+            (unsigned)m.block, (unsigned)m.peak_l, (unsigned)m.peak_r,
+            (unsigned)m.ms_l, (unsigned)m.ms_r, (unsigned)m.rail_frames);
+    }
 }
 
 XStatus PsAudioCodec_Init(PsAudioCodec *ctx, u32 i2c_base_addr, u16 slave_addr, u32 scl_hz) {
@@ -70,14 +79,23 @@ XStatus PsAudioCodec_ResolveWordLengthBits(u16 bits, u16 *value) {
 XStatus PsAudioCodec_ProgramPlayback(PsAudioCodec *ctx, u32 hz, u16 bits) {
     if (!ctx || !ctx->is_ready || hz != 48000U || bits != 24U)
         return XST_INVALID_PARAM;
-    if (ea_read(ip,EA_RATE)!=hz || (ea_read(ip,EA_FORMAT)&255U)!=bits)
+    if (ea_read(ip,EA_ID)!=0x45414950U || ea_read(ip,EA_ABI)!=0x10000U ||
+        ea_read(ip,EA_BUILD)!=0x10000U || (ea_read(ip,EA_CAPS)&5U)!=5U ||
+        ea_read(ip,EA_RATE)!=hz || ea_read(ip,EA_FORMAT)!=((32U<<8)|bits) ||
+        ea_read(ip,EA_DEPTH)!=32U)
         return XST_FAILURE;
-    if (!ctx->is_muted && PsAudioCodec_SetMute(ctx,1U)!=XST_SUCCESS)
-        return XST_FAILURE;
-    if (!(ea_read(ip,EA_CONTROL)&EA_TX) && ea_configure(ip,hz,bits)) return XST_FAILURE;
-    // Keep the PCM monitor running when the analog DAC is muted.
-    ea_write(ip,EA_CONTROL,EA_TX|EA_MUTE);
-    ea_write(ip,EA_GAIN,0U);
+    if (!(ea_read(ip,EA_CONTROL)&EA_TX)) {
+        if (ea_start_safe(ip,hz,bits,EA_MINUS_4_DB,0)) return XST_FAILURE;
+    } else {
+        // Reprogramming the SSM2603 must not reset the HDMI monitor.
+        // Recover only through explicit reconfiguration after a hard inhibit.
+        if (!(ea_read(ip,EA_CONTROL)&EA_SAFE))
+            ea_write(ip,EA_CONTROL,EA_TX|EA_SAFE|EA_MUTE);
+        ctx->is_muted=0U;
+        if (PsAudioCodec_SetMute(ctx,1U)!=XST_SUCCESS) return XST_FAILURE;
+        ea_write(ip,EA_CEILING,EA_MINUS_4_DB);
+        ea_write(ip,EA_GAIN,EA_UNITY);
+    }
     ctx->swapped=0U;
     SsmBus bus=ea_bus(&ctx->i2c,ctx->slave_addr);
     if (ssm_init(&bus,hz,bits,0)) return XST_FAILURE;
@@ -92,16 +110,26 @@ XStatus PsAudioCodec_SetMute(PsAudioCodec *ctx,u8 mute) {
     if (ctx->is_muted==!!mute) return XST_SUCCESS;
     SsmBus bus=ea_bus(&ctx->i2c,ctx->slave_addr);
     if (mute) {
-        // 512 frames at 48 kHz plus mailbox and queue latency.
-        ea_write(ip,EA_GAIN,0U);
-        usleep(13000);
-        ea_write(ip,EA_CONTROL,EA_TX|EA_MUTE);
-        ctx->is_muted=1U; // PL already inhibits output even on I2C failure.
-        if (ssm_mute(&bus,1)) return XST_FAILURE;
+        int failed=ea_soft_mute(ip,1);
+        // At most 512 frames plus serializer latency. Bound a stopped clock.
+        for (unsigned i=0; !failed && i<200U && !ea_quiet(ip); ++i)
+            usleep(100);
+        if (failed || !ea_quiet(ip)) {
+            // Force the output inhibit without stopping monitor consumption.
+            ea_write(ip,EA_CONTROL,EA_TX|EA_MUTE);
+            failed=1;
+        }
+        ctx->is_muted=1U;
+        if (ssm_mute(&bus,1) || failed) return XST_FAILURE;
     } else {
+        if (!(ea_read(ip,EA_STATUS)&1U) || ea_read(ip,EA_CEILING)!=EA_MINUS_4_DB ||
+            (ea_read(ip,EA_CONTROL)&(EA_SAFE|EA_TX))!=(EA_SAFE|EA_TX))
+            return XST_FAILURE;
         if (ssm_mute(&bus,0)) return XST_FAILURE;
-        ea_write(ip,EA_CONTROL,EA_TX|EA_ALLOW_OUTPUT|EA_RAMP);
-        ea_write(ip,EA_GAIN,32768U);
+        if (ea_soft_mute(ip,0)) {
+            (void)ssm_mute(&bus,1);
+            return XST_FAILURE;
+        }
     }
     ctx->is_muted=!!mute;
     return XST_SUCCESS;

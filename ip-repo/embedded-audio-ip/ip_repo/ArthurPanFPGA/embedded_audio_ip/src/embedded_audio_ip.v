@@ -2,7 +2,8 @@
 `include "ea_regs.vh"
 module embedded_audio_ip #(
  parameter integer CLOCK_SOURCE=1, RATE=48000, BITS=24, SLOT=32,
- DEPTH=32, ENABLE_TX=1, ENABLE_RX=1, ENABLE_MONITOR=1
+ DEPTH=32, ENABLE_TX=1, ENABLE_RX=1, ENABLE_MONITOR=1,
+ RX_DEPTH=0, MON_DEPTH=0
 )(
  (* X_INTERFACE_INFO="xilinx.com:signal:clock:1.0 aclk CLK",
  X_INTERFACE_PARAMETER="ASSOCIATED_BUSIF s_axi:s_axis_pcm_tx:m_axis_pcm_rx:m_axis_pcm_monitor, ASSOCIATED_RESET aresetn" *)
@@ -26,18 +27,28 @@ module embedded_audio_ip #(
  input wire rx_sdata, output wire sample_ce,irq, output wire [3:0] errors
 );
  reg [7:0] control;
- reg [15:0] gain;
+ reg [15:0] gain,ceiling;
+ reg [15:0] limited;
+ always @(posedge aclk)
+   if(!aresetn) limited<=32768;
+   else limited<=gain<ceiling?gain:ceiling;
+ wire [18:0] protection;
+ wire [47:0] consumed;
+ wire [31:0] blocks,rails,ms_l,ms_r;
+ wire [23:0] meter_l,meter_r;
  wire up,played,captured;
  wire [3:0] fault;
  wire [15:0] tx_fill,rx_fill;
  ea_engine #(.CLOCK_SOURCE(CLOCK_SOURCE),.RATE(RATE),.BITS(BITS),.SLOT(SLOT),
-   .DEPTH(DEPTH),.ENABLE_TX(ENABLE_TX),.ENABLE_RX(ENABLE_RX),.ENABLE_MONITOR(ENABLE_MONITOR))
-   engine(aclk,aresetn,audio_ref_clk,control,gain,
+   .DEPTH(DEPTH),.RX_DEPTH(RX_DEPTH),.MON_DEPTH(MON_DEPTH),
+   .ENABLE_TX(ENABLE_TX),.ENABLE_RX(ENABLE_RX),.ENABLE_MONITOR(ENABLE_MONITOR))
+   engine(aclk,aresetn,audio_ref_clk,control,limited,
    s_axis_pcm_tx_tdata,s_axis_pcm_tx_tvalid,s_axis_pcm_tx_tready,
    m_axis_pcm_rx_tdata,m_axis_pcm_rx_tvalid,m_axis_pcm_rx_tready,
    m_axis_pcm_monitor_tdata,m_axis_pcm_monitor_tvalid,m_axis_pcm_monitor_tready,
    mclk_out,bclk,tx_lrclk,rx_lrclk,tx_sdata,codec_muten,rx_sdata,
-   sample_ce,up,played,captured,fault,tx_fill,rx_fill);
+   sample_ce,up,played,captured,fault,tx_fill,rx_fill,protection,consumed);
+ ea_meter meter(aclk,up,played,consumed,blocks,rails,ms_l,ms_r,meter_l,meter_r);
  reg [11:0] addr;
  reg [31:0] data;
  reg [3:0] strobes,pending,mask;
@@ -62,7 +73,7 @@ module embedded_audio_ip #(
  integer i;
  always @(posedge aclk) begin
    if(!aresetn) begin
-     control<=0; gain<=32768; pending<=0; mask<=0; epoch<=0; seq<=0; was_up<=0;
+     control<=0; gain<=32768; ceiling<=32768; pending<=0; mask<=0; epoch<=0; seq<=0; was_up<=0;
      got_addr<=0; got_data<=0; s_axi_bvalid<=0; s_axi_bresp<=0;
      s_axi_rvalid<=0; s_axi_rresp<=0; s_axi_rdata<=0;
      peak_l<=0; peak_r<=0; snap_l<=0; snap_r<=0; gap<=0; check_peak<=0;
@@ -93,6 +104,10 @@ module embedded_audio_ip #(
        got_addr<=0; got_data<=0; s_axi_bvalid<=1; s_axi_bresp<=0;
        case(addr)
          `EA_CONTROL: if(strobes[0]) control<=data[7:0];
+         `EA_CEILING: begin
+           if(strobes[0]) ceiling[7:0]<=data[7:0];
+           if(strobes[1]) ceiling[15:8]<=data[15:8];
+         end
          `EA_GAIN: begin
            if(strobes[0]) gain[7:0]<=data[7:0];
            if(strobes[1]) gain[15:8]<=data[15:8];
@@ -112,13 +127,22 @@ module embedded_audio_ip #(
        case(s_axi_araddr)
          `EA_ID: s_axi_rdata<=32'h45414950;
          `EA_ABI: s_axi_rdata<=32'h10000;
-         `EA_BUILD: s_axi_rdata<=32'h00000100;
+         `EA_BUILD: s_axi_rdata<=32'h00010000;
          `EA_CAPS: s_axi_rdata<=(ENABLE_MONITOR<<2)|(ENABLE_RX<<1)|ENABLE_TX;
          `EA_CONTROL: s_axi_rdata<={24'b0,control};
          `EA_STATUS: s_axi_rdata<={30'b0,codec_muten,up};
          `EA_FORMAT: s_axi_rdata<=(SLOT<<8)|BITS;
          `EA_RATE: s_axi_rdata<=RATE;
          `EA_GAIN: s_axi_rdata<={16'b0,gain};
+         `EA_CEILING: s_axi_rdata<={16'b0,ceiling};
+         `EA_GUARD: s_axi_rdata<={13'b0,protection};
+         `EA_DEPTH: s_axi_rdata<=DEPTH;
+         `EA_BLOCKS: s_axi_rdata<=blocks;
+         `EA_RAILS: s_axi_rdata<=rails;
+         `EA_MS_L: s_axi_rdata<=ms_l;
+         `EA_MS_R: s_axi_rdata<=ms_r;
+         `EA_TX_PEAK_L: s_axi_rdata<={8'b0,meter_l};
+         `EA_TX_PEAK_R: s_axi_rdata<={8'b0,meter_r};
          `EA_TX_FILL: s_axi_rdata<={16'b0,tx_fill};
          `EA_RX_FILL: s_axi_rdata<={16'b0,rx_fill};
          `EA_IRQ_STATUS: s_axi_rdata<={28'b0,pending};

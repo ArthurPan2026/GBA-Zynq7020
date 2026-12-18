@@ -8,7 +8,8 @@ endmodule
 
 module ea_engine #(
  parameter integer CLOCK_SOURCE=1, RATE=48000, BITS=24, SLOT=32,
- DEPTH=32, ENABLE_TX=1, ENABLE_RX=1, ENABLE_MONITOR=1
+ DEPTH=32, ENABLE_TX=1, ENABLE_RX=1, ENABLE_MONITOR=1,
+ RX_DEPTH=0, MON_DEPTH=0
 )(
  input wire aclk,aresetn,audio_ref_clk,
  input wire [7:0] control, input wire [15:0] gain,
@@ -19,12 +20,16 @@ module ea_engine #(
  input wire rx_sdata,
  output wire sample_ce,up,tx_commit,rx_commit,
  output wire [3:0] fault,
- output wire [15:0] tx_fill,rx_fill
+ output wire [15:0] tx_fill,rx_fill,
+ output wire [18:0] guard_state,output wire [47:0] committed
 );
+ localparam integer RD=RX_DEPTH?RX_DEPTH:DEPTH;
+ localparam integer MD=MON_DEPTH?MON_DEPTH:DEPTH;
  localparam integer HALF=12288000/(4*SLOT*RATE);
  initial begin
    if((BITS!=16 && BITS!=24)||(SLOT!=16 && SLOT!=32)||BITS>SLOT||
-      HALF<1||HALF*4*SLOT*RATE!=12288000||DEPTH<4||(DEPTH&(DEPTH-1))!=0)
+      HALF<1||HALF*4*SLOT*RATE!=12288000||DEPTH<16||DEPTH>1024||(DEPTH&(DEPTH-1))!=0||
+      RD<16||RD>1024||(RD&(RD-1))!=0||MD<16||MD>1024||(MD&(MD-1))!=0)
      $error("invalid audio profile");
  end
  wire mclk,locked,mup,bitclk,bup,ws;
@@ -54,49 +59,59 @@ module ea_engine #(
 `endif
  ea_release breset(bitclk,run_n,bup);
  ea_release areset(aclk,run_n,up);
- (* ASYNC_REG="TRUE" *) reg [3:0] cfg_meta,cfg;
+ (* ASYNC_REG="TRUE" *) reg [4:0] cfg_meta,cfg;
  always @(posedge bitclk or negedge bup)
    if(!bup) begin cfg_meta<=0; cfg<=0; end
-   else begin cfg_meta<={control[5],control[2:0]}; cfg<=cfg_meta; end
+   else begin cfg_meta<={control[6],control[5],control[2:0]}; cfg<=cfg_meta; end
 
  wire [47:0] next_tx,active_tx,record,record_sync;
  wire tx_room,tx_pending,tx_available,tx_loaded,used,missing,frame,rx_strobe;
  wire rx_in, rx_space, rx_idle, tap_idle, observe;
  wire [49:0] played;
- wire [$clog2(DEPTH):0] tx_count,rx_count;
+ wire [$clog2(DEPTH):0] tx_count;
+ wire [$clog2(RD):0] rx_count;
  wire tap_room;
  wire [47:0] filtered;
  wire tx_run=ENABLE_TX && control[0];
+ wire safe=control[6];
+ wire filled,low,quiet;
+ wire forward_en=!safe || (tx_run && filled);
  assign tx_ready=up && tx_room && tx_run;
  assign tx_fill=tx_count;
  assign rx_fill=rx_count;
- ea_queue #(DEPTH) play(aclk,up,tx_valid && tx_ready,tx_available,tx_data,
+ ea_queue #(DEPTH) play(aclk,up,tx_valid && tx_ready,tx_available && forward_en,tx_data,
                           next_tx,tx_room,tx_pending,tx_count);
  
  // Independent attenuation is applied only on the codec leg.
  wire [15:0] active_gain;
- reg [15:0] ramp;
+ wire [15:0] ramp;
  wire [15:0] target=gain>32768?16'h8000:gain;
- always @(posedge aclk)
-   if(!up) ramp<=0;
-   else if(!control[4]) ramp<=target;
-   else if(observe) begin
-     if(ramp<target) ramp<=target-ramp>64 ? ramp+16'd64:target;
-     else ramp<=ramp-target>64 ? ramp-16'd64:target;
-   end
- ea_mailbox #(64) forward(aclk,up,tx_pending,{ramp,next_tx},tx_available,
+ ea_guard #(DEPTH) guard(aclk,up,tx_run,safe,control[2] || (!control[3] && !control[5]),
+   control[4],observe,tx_valid && tx_ready,tx_fill,target,ramp,filled,low,quiet);
+ assign guard_state={quiet,low,filled,ramp};
+ assign committed=played[47:0];
+ ea_mailbox #(64) forward(aclk,up,tx_pending && forward_en,{ramp,next_tx},tx_available,
                     bitclk,bup,used,{active_gain,active_tx},tx_loaded);
  function automatic [23:0] attenuate(input signed [23:0] value,input [15:0] scale);
    reg signed [40:0] product;
    begin
      product=value*$signed({1'b0,scale});
-     attenuate=product[38:15];
+     // Nearest, ties to even. The scale is bounded to unity.
+     attenuate=product[38:15]+(product[14] && (product[15] || |product[13:0]));
    end
  endfunction
  assign filtered={attenuate(active_tx[47:24],active_gain),attenuate(active_tx[23:0],active_gain)};
+ // Wait for an actual mailbox word in the serializer domain. Once
+ // started, continue counting missed slots throughout rebuffering.
+ reg started;
+ always @(posedge bitclk or negedge bup)
+   if(!bup) started<=0;
+   else if(!cfg[0]) started<=0;
+   else if(tx_loaded) started<=1;
  ea_serial #(BITS,SLOT) serial(
     .bclk(bitclk),.resetn(bup),.tx(filtered),.tx_valid(tx_loaded),
-    .tx_enable(cfg[0] && ENABLE_TX),.rx_enable(cfg[1] && ENABLE_RX),.mute(cfg[2]),
+    .tx_enable(cfg[0] && ENABLE_TX && (!cfg[4] || started || tx_loaded)),
+    .rx_enable(cfg[1] && ENABLE_RX),.mute(cfg[2] && !cfg[4]),
     .take(),.ws(ws),.sd(tx_sdata),.frame(frame),.consumed(used),.starving(missing),
     .din(cfg[3]?tx_sdata:rx_sdata),.rx(record),.rx_valid(rx_strobe));
  assign tx_lrclk=ws;
@@ -105,11 +120,11 @@ module ea_engine #(
                            tap_idle,aclk,up,1'b1,played,observe);
  assign sample_ce=observe;
  assign tx_commit=observe && played[48];
- ea_queue #(DEPTH) monitor(aclk,up,ENABLE_MONITOR && tx_commit,mon_ready,played[47:0],
+ ea_queue #(MD) monitor(aclk,up,ENABLE_MONITOR && tx_commit,mon_ready,played[47:0],
                           mon_data,tap_room,mon_valid,);
  ea_mailbox capture(bitclk,bup,rx_strobe,record,rx_idle,
                     aclk,up,1'b1,record_sync,rx_in);
- ea_queue #(DEPTH) recorder(aclk,up,rx_in,rx_ready,record_sync,rx_data,rx_space,rx_valid,rx_count);
+ ea_queue #(RD) recorder(aclk,up,rx_in,rx_ready,record_sync,rx_data,rx_space,rx_valid,rx_count);
  assign rx_commit=rx_in && rx_space;
  reg transport_fault;
  (* ASYNC_REG="TRUE" *) reg [1:0] error_sync;
@@ -131,5 +146,12 @@ module ea_engine #(
      if(!tx_run || (&watchdog)) primed<=0;
      else if(observe) primed<=played[48];
    end
- assign codec_muten=up && lock_seen && control[3] && tx_run && !control[2] && primed && !error_sync[1];
+ wire allow=control[3] && !control[2];
+ reg speaker;
+ always @(posedge aclk or negedge up)
+   if(!up) speaker<=0;
+   else if(!tx_run || !primed || !safe) speaker<=0;
+   else if(allow) speaker<=1;
+   else if(quiet) speaker<=0;
+ assign codec_muten=up && lock_seen && (safe?speaker:allow) && tx_run && primed && !error_sync[1];
 endmodule

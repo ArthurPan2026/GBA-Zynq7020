@@ -8,6 +8,15 @@
 #define EA_FORMAT 0x018u
 #define EA_RATE 0x01cu
 #define EA_GAIN 0x030u
+#define EA_CEILING 0x034u
+#define EA_GUARD 0x038u
+#define EA_DEPTH 0x03cu
+#define EA_BLOCKS 0x0c8u
+#define EA_RAILS 0x0ccu
+#define EA_MS_L 0x0d0u
+#define EA_MS_R 0x0d4u
+#define EA_TX_PEAK_L 0x0d8u
+#define EA_TX_PEAK_R 0x0dcu
 #define EA_TX_FILL 0x040u
 #define EA_RX_FILL 0x044u
 #define EA_IRQ_STATUS 0x050u

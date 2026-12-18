@@ -183,8 +183,6 @@ def _input_changes_allowed(old: Mapping[str, str], current: Mapping[str, str],
             continue
         if path in mutable_inputs or path in infrastructure or _generated_hook(path):
             continue
-        if path == "scripts/flow/qor_policy.toml":
-            continue
         if path == "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json" and package_ok:
             continue
         if path.startswith("ip-repo/embedded-video-ip/") and package_ok:
@@ -218,6 +216,51 @@ def _check_current_qor(root: Path, reports: Path):
     return _gate_details(args, load_policy(root/"scripts/flow/qor_policy.toml"))
 
 
+def signoff_hashes(root: Path, work: Path, stage) -> dict[str, str]:
+    """Use the same run-local outputs as FPGAFlow, including all four profiles."""
+    hashes = {}
+    for pattern in stage.outputs:
+        relative = Path(pattern).relative_to("build/fpga-flow")
+        files = list(work.glob(relative.as_posix()))
+        if not files:
+            raise ValueError(f"Missing hardware output: {relative}")
+        for path in files:
+            if path.is_symlink() or path.resolve(strict=True) != path or not path.is_file():
+                raise ValueError(f"Unsafe hardware output: {path}")
+            hashes[path.relative_to(root).as_posix()] = _sha256(path.read_bytes())
+    return hashes
+
+
+def signoff_digest(hashes: Mapping[str, str]) -> str:
+    return _sha256(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode())
+
+
+def _verified_outputs(root, work, stage, record, stdout):
+    hashes = signoff_hashes(root, work, stage)
+    if record.get("status") == "succeeded":
+        return hashes == record.get("outputs")
+    # An inventory error happens *after* the backend succeeds. No published
+    # output hashes exist for that case. Require our own pre-publication
+    # digest in the log whose SHA-256 was recorded by the engine.
+    if record.get("error_code") != "FLOW-PROJECT-INVENTORY":
+        return False
+    log = stdout.read_bytes()
+    key = stdout.relative_to(root).as_posix()
+    marker = f"GBA_SIGNOFF_SHA256={signoff_digest(hashes)}".encode()
+    return (_sha256(log) == record.get("evidence", {}).get(key)
+            and log.splitlines().count(marker) == 1)
+
+
+def _same_recipe(record, stage):
+    versions = json.loads(os.environ.get("FPGA_FLOW_TOOL_VERSIONS_JSON", "{}"))
+    command = record.get("command", [])
+    return (bool(versions.get("vivado")) and record.get("tool_versions") == versions
+            and record.get("target") == os.environ.get("FPGA_FLOW_TARGET")
+            and len(command) == len(stage.command)
+            and [Path(item).name for item in command] == [Path(item).name for item in stage.command]
+            and not os.environ.get("ZYNQ_GBA_INCREMENTAL_DCP"))
+
+
 def find_reusable_hardware(root: Path, project_file: Path) -> dict[str, Any] | None:
     root = root.resolve(strict=True)
     if str(root) not in sys.path:
@@ -245,11 +288,14 @@ def find_reusable_hardware(root: Path, project_file: Path) -> dict[str, Any] | N
             continue
         if record.get("status") not in {"succeeded", "failed"}:
             continue
-        if record.get("status") == "failed" and record.get("error_code") != "FLOW-INPUT-CHANGED":
+        if record.get("status") == "failed" and record.get("error_code") != "FLOW-PROJECT-INVENTORY":
+            continue
+        if not _same_recipe(record, stage):
             continue
         run_id = str(record.get("run_id", ""))
         output_rel = record.get("output_root")
-        if not isinstance(output_rel, str):
+        if (not isinstance(output_rel, str) or run_id != run_file.parent.name
+                or root/output_rel != run_file.parent/"work"):
             continue
         output_root = (root/output_rel).resolve(strict=False)
         try:
@@ -270,11 +316,20 @@ def find_reusable_hardware(root: Path, project_file: Path) -> dict[str, Any] | N
         xsa = output_root/"artifacts/hardware.xsa"
         if not all(path.is_file() and not path.is_symlink() for path in (reports/"qor_gate.tsv", resume, bit, xsa)):
             continue
-        package_ok = _package_identity_matches(root, run_id)
-        if not package_ok or not _input_changes_allowed(record.get("inputs", {}), current_inputs,
-                                                         stage.mutable_inputs, package_ok):
+        # A standalone checkout has no workspace import. Require exact inputs
+        # including BD, XCI, XPR, policy and constraints. Only the Python
+        # publication/cache adapters can change without a new implementation.
+        old = record.get("inputs", {})
+        if not _input_changes_allowed(old, current_inputs, (), False):
+            if (record["status"] != "succeeded" or not _package_identity_matches(root, run_id)
+                    or not _input_changes_allowed(old, current_inputs, (), True)):
+                continue
+        try:
+            if not _verified_outputs(root, output_root, stage, record, stdout):
+                continue
+            passed, details = _check_current_qor(root, reports)
+        except (OSError, ValueError, KeyError):
             continue
-        passed, details = _check_current_qor(root, reports)
         if not passed or not details.get("accepted"):
             continue
         try:

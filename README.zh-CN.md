@@ -2,7 +2,9 @@
 
 [English](README.md) · **简体中文**
 
-在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.4 默认使用英文，可在系统设置中切换为简体中文。
+在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.5 默认使用英文，可在系统设置中切换为简体中文。
+
+**v1.1.5 源码版** 已接入 EmbeddedAudioIP 1.0.0，调整帧历史缓存和金手指存储的映射。请配套构建硬件与应用。下方下载链接保留上一个正式版本。
 
 [下载 v1.1.4](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.4) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
 
@@ -41,7 +43,7 @@
 
 ## 快速开始
 
-备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) 或从 v1.1.4 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝旧快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
+备份 SD 卡，下载上一版 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.4/BOOT.BIN) 或从 v1.1.5 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝旧快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
 
 ## 源码构建
 
@@ -55,7 +57,7 @@ fpga-flow --project fpga-project.toml build --stage boot --with-deps
 
 ## 验证范围与限制
 
-v1.1.4 布线后 WNS 为 +0.507 ns，WHS 为 +0.205 ns。**1080p60 模式下，8 个串行器仍有最小周期违例，最差裕量为 −0.320 ns。** 在 Zybo Z7-20 上经 JTAG 运行，四个用户槽位交叉存取通过，重启应用后从 SD 卡恢复了其中一份快照。发布镜像已写入 QSPI，未执行读回校验或断电冷启动。
+v1.1.5 布线后使用 121.5/140 块 BRAM、65.61% LUT 和 35.99% FF，已有 96.83% 的 Slice 包含逻辑。WNS 为 +0.519 ns，WHS 为 +0.206 ns。**1080p60 仍有 8 个串行器最小周期违例，最差裕量为 −0.320 ns。** [资源对照与测试记录](docs/zh-CN/verification.md)
 
 ## 工程与文档
 
@@ -69,7 +71,7 @@ v1.1.4 布线后 WNS 为 +0.507 ns，WHS 为 +0.205 ns。**1080p60 模式下，8
 
 ## 致谢与许可
 
-项目使用 [Cult-of-GBA BIOS](https://github.com/Cult-of-GBA/BIOS)、[EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP) 2.1.0、[EmbeddedAudioIP](https://github.com/ArthurPan2026/EmbeddedAudioIP) 0.3.0 和 [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow)。GBA 核心、自有 RTL、PS 代码、文档和第三方组件见[许可范围](LICENSES/README.zh-CN.md)。
+项目使用 [Cult-of-GBA BIOS](https://github.com/Cult-of-GBA/BIOS)、[EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP) 2.1.0、[EmbeddedAudioIP](https://github.com/ArthurPan2026/EmbeddedAudioIP) 1.0.0 和 [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow)。GBA 核心、自有 RTL、PS 代码、文档和第三方组件见[许可范围](LICENSES/README.zh-CN.md)。
 
 1. **非官方项目与商标声明**：本项目为个人开源 FPGA 学习与技术研究项目，与 Nintendo Co., Ltd. 无任何隶属、授权或赞助关系。Game Boy Advance / GBA 为 Nintendo Co., Ltd. 的注册商标。
 2. **无版权 ROM 与专有 BIOS**：本仓库及发布固件不包含任何商业游戏 ROM 或官方专有 BIOS（仅内置 MIT 协议开源 Cult-of-GBA BIOS）。使用者须自行确保所用 ROM 镜像来源合法。

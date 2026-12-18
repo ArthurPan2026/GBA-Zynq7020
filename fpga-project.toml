@@ -220,7 +220,7 @@ vivado = "2025.2.1"
 component_xml = "ip-repo/embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml"
 metadata = ["ip-repo/embedded-audio-ip/VERSION", "ip-repo/embedded-audio-ip/RELEASE-METADATA.json", "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "ip-repo/embedded-audio-ip"
-version = "0.3.0"
+version = "1.0.0"
 
 [dependencies.embedded_audio_ip_hardware.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -230,7 +230,7 @@ vivado = "2025.2.1"
 [dependencies.embedded_audio_ip_ps_zynq7000]
 metadata = ["ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "src/ps/app/src/Audio/Lib"
-version = "0.3.0"
+version = "1.0.0"
 
 [dependencies.embedded_audio_ip_ps_zynq7000.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -359,7 +359,7 @@ description = "Migrated FPGA project"
 id = "gba-zynq7020"
 name = "GBA-Zynq7020"
 profile = "custom"
-version = "1.1.4"
+version = "1.1.5"
 
 [release]
 optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "rtl-legacy-unit", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]
@@ -1259,9 +1259,11 @@ send = "audio status"
 timeout_seconds = 5.0
 
 [validation.stages.speaker_cold_boot]
-command = ["python3.15", "scripts/board/record_cold_boot.py", "--evidence", "build/fpga-flow/board/cold_boot_evidence.json"]
+command = ["python3.15", "scripts/board/record_cold_boot.py", "--bundle", "build/fpga-flow/current/bundle.json", "--evidence", "build/fpga-flow/board/cold_boot_evidence.json"]
 description = "记录 QSPI 断电冷启动、运行状态和扬声器听感证据"
-inputs = ["scripts/board/record_cold_boot.py", "build/fpga-flow/current/bundle.json"]
+# The release bundle and attestation exist only at validation time. The
+# non-cacheable validator reads both and checks the deployment evidence.
+inputs = ["scripts/board/record_cold_boot.py"]
 kind = "validate"
 needs = ["deploy_qspi_release", "runtime_health"]
 outputs = ["build/fpga-flow/board/speaker_cold_boot.json"]
@@ -1635,8 +1637,8 @@ xsa = "build/fpga-flow/artifacts/hardware.xsa"
 [workflow.bundle.dependencies]
 led_controller = "1.0.0"
 board_profile = "zybo_z7_20"
-embedded_audio_ip_hardware = "0.3.0"
-embedded_audio_ip_ps_zynq7000 = "0.3.0"
+embedded_audio_ip_hardware = "1.0.0"
+embedded_audio_ip_ps_zynq7000 = "1.0.0"
 embedded_video_ip_hardware = "2.1.0"
 embedded_video_ip_ps_zynq7000 = "2.1.0"
 
@@ -2683,9 +2685,11 @@ send = "audio status"
 timeout_seconds = 5.0
 
 [workflow.stages.speaker_cold_boot]
-command = ["python3.15", "scripts/board/record_cold_boot.py", "--evidence", "build/fpga-flow/board/cold_boot_evidence.json"]
+command = ["python3.15", "scripts/board/record_cold_boot.py", "--bundle", "build/fpga-flow/current/bundle.json", "--evidence", "build/fpga-flow/board/cold_boot_evidence.json"]
 description = "记录 QSPI 断电冷启动、运行状态和扬声器听感证据"
-inputs = ["scripts/board/record_cold_boot.py", "build/fpga-flow/current/bundle.json"]
+# The release bundle and attestation exist only at validation time. The
+# non-cacheable validator reads both and checks the deployment evidence.
+inputs = ["scripts/board/record_cold_boot.py"]
 kind = "validate"
 needs = ["deploy_qspi_release", "runtime_health"]
 outputs = ["build/fpga-flow/board/speaker_cold_boot.json"]

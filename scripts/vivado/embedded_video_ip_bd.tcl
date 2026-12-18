@@ -572,8 +572,9 @@ proc evip_bd_apply_z7_clock_constraints {} {
 
 # Both the regenerated seed and the fresh video hierarchy use this adapter.
 proc gba_bd_connect_audio {} {
-    set profile {CONFIG.CLOCK_SOURCE 1 CONFIG.RATE 48000 CONFIG.BITS 24 CONFIG.SLOT 32 CONFIG.DEPTH 16 CONFIG.ENABLE_TX 1 CONFIG.ENABLE_RX 1 CONFIG.ENABLE_MONITOR 1}
+    set profile {CONFIG.CLOCK_SOURCE 1 CONFIG.RATE 48000 CONFIG.BITS 24 CONFIG.SLOT 32 CONFIG.DEPTH 32 CONFIG.RX_DEPTH 16 CONFIG.MON_DEPTH 32 CONFIG.ENABLE_TX 1 CONFIG.ENABLE_RX 1 CONFIG.ENABLE_MONITOR 1}
     if {[llength [get_bd_cells -quiet audio]]} {
+        upgrade_bd_cells [get_bd_cells audio]
         set_property -dict $profile [get_bd_cells audio]
         foreach pin {hdmi_video_pipeline/audio_pcm_clk hdmi_video_ctrl_ic/M02_ACLK audio/aclk} {
             evip_bd_disconnect_pin $pin

@@ -58,9 +58,9 @@ Vivado 会为 Block Design 升级写回 `.bd`、`.xci` 和 `.xpr`。硬件阶段
 
 FPGAFlow 从历史成功记录中寻找指纹和输出哈希都匹配的阶段产物。匹配后，构建阶段直接命中缓存。Vivado 指纹和 DCP 哈希匹配时，构建脚本把对应 run 标为有效并复用该检查点。
 
-DCP 已清理但签核 bitstream 与 XSA 仍在历史 run 中时，GBA adapter 会比较当前与历史设计输入。它核对 canonical IP 版本、core revision、RTL/XDC 哈希、包元数据、设计契约和 Vivado 版本。包的 `coreCreationDateTime` 与构建目录只影响包元数据哈希，不影响 RTL 输入身份。复用前，adapter 按当前 QoR 策略重新执行 post-route timing、CDC、DRC、bus-skew、四模式静态时序和 XSA bitstream 一致性检查。
+硬件阶段未直接命中时，后端先序列化项目清单，核对 PS–PL 契约、已安装 IP 和驱动，在 Linux 上执行 Codec 故障测试。可以在 FPGAFlow 环境中运行 `python3.15 -c "from scripts.flow.fpga_flow_artifacts import hardware_preflight; hardware_preflight()"` 单独检查。
 
-设计源、约束、接口参数或配方变化时，指纹不匹配，Vivado 重新生成 Block Design 并运行受影响阶段。仅 QoR 策略变化时，流程重新检查已有报告；当前门禁全部通过后，可复用已签核 bitstream 与 XSA。
+独立检出时，硬件输入、目标、命令、工具版本、验收策略和输出哈希匹配，即可复用验收过的 bitstream、XSA 和报告。Python 重新判读时序、CDC、DRC、总线偏斜与四模式报告，逐字节核对 XSA 中的 bitstream。若后端成功而随后清单归档失败，须能从哈希已验证的日志中核对归档前的产物摘要。运行期间输入发生变化的失败记录不能复用。报告缓存未命中时再检查 DCP，按需恢复或重建。
 
 ## 最终实现门禁
 

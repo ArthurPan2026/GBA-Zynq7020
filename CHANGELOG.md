@@ -2,6 +2,11 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.5
+
+- Pair EmbeddedAudioIP 1.0.0 with the Zynq driver. Protect source changes on both outputs and wait for DAC quiet before codec mute.
+- Bank the 240 × 160 history and move two shallow cheat memories to LUTRAM. Keep the video line buffers and the original frame precision.
+
 ## v1.1.4 (2026-12-18)
 
 - Correct the DDR address units for snapshots and rewind. Check length, hardware identity, game identity and CRC32 before loading. Keep in-game saves and retire old snapshots.

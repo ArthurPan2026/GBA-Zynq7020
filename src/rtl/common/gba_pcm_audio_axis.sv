@@ -63,3 +63,41 @@ module gba_pcm_audio_axis #(
     end
   end
 endmodule
+
+// Shared by the monitor and the DAC. Keep the 100 MHz waveform intact at
+// unity. Even a one-clock load request must finish fading the old source
+// before the new source can rise. Both channels use the same Q8 envelope.
+module gba_pcm_transition (
+  input wire clk, rst_n, frame_ce, stop,
+  input wire signed [15:0] left, right,
+  output wire signed [15:0] left_out, right_out
+);
+  reg falling;
+  reg [8:0] gain;
+  reg signed [15:0] held_l, held_r;
+  reg signed [25:0] scaled_l, scaled_r;
+  wire signed [9:0] scale = {1'b0, gain};
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      falling <= 0;
+      gain <= 0;
+      held_l <= 0;
+      held_r <= 0;
+      scaled_l <= 0;
+      scaled_r <= 0;
+    end else begin
+      if (stop || falling) begin
+        falling <= gain != 0;
+        if (frame_ce && gain != 0) gain <= gain - 1'b1;
+      end else begin
+        held_l <= left;
+        held_r <= right;
+        if (frame_ce && !gain[8]) gain <= gain + 1'b1;
+      end
+      scaled_l <= held_l * scale;
+      scaled_r <= held_r * scale;
+    end
+  end
+  assign left_out = scaled_l[23:8];
+  assign right_out = scaled_r[23:8];
+endmodule

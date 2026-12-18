@@ -588,8 +588,14 @@ architecture arch of gba_gpu_drawer is
    signal mosaic_ref3_y : signed(27 downto 0) := (others => '0'); 
    
    -- interframe_blend options
-   type tPixelArray is array(0 to (240 * 160) - 1) of std_logic_vector(14 downto 0);
-   signal PixelArraySmooth : tPixelArray := (others => (others => '0'));
+   -- 32768 x 15 + three 2048 x 15 tails. Each bank is synchronous
+   -- read-first, including writes. Delay the bank select with the read.
+   type tPixelArray is array(natural range <>) of std_logic_vector(14 downto 0);
+   signal history_main : tPixelArray(0 to 32767) := (others => (others => '0'));
+   signal history_q : tPixelArray(0 to 3);
+   signal history_bank : integer range 0 to 3 := 0;
+   attribute ram_style : string;
+   attribute ram_style of history_main : signal is "block";
    
    signal pixel_smooth : std_logic_vector(14 downto 0);
    
@@ -2063,6 +2069,39 @@ begin
    linebuffer_obj_data_hd0 <= linebuffer_obj_setting_hd0 & linebuffer_obj_color_hd0;
    linebuffer_obj_data_hd1 <= linebuffer_obj_setting_hd1 & linebuffer_obj_color_hd1;
    
+   -- History is retained across blanking and software reset as before.
+   process(clk100)
+   begin
+      if rising_edge(clk100) then
+         history_bank <= 0;
+         if pixelout_addr_1 < 32768 then
+            history_q(0) <= history_main(pixelout_addr_1 mod 32768);
+            if merge_pixel_we_1 = '1' then
+               history_main(pixelout_addr_1 mod 32768) <= merge_pixeldata_out_1(14 downto 0);
+            end if;
+         else
+            history_bank <= 1 + (pixelout_addr_1 mod 8192) / 2048;
+         end if;
+      end if;
+   end process;
+   history_tails: for b in 1 to 3 generate
+      signal tail : tPixelArray(0 to 2047) := (others => (others => '0'));
+      attribute ram_style of tail : signal is "block";
+   begin
+      process(clk100)
+      begin
+         if rising_edge(clk100) then
+            if pixelout_addr_1 / 2048 = 15 + b then
+               history_q(b) <= tail(pixelout_addr_1 mod 2048);
+               if merge_pixel_we_1 = '1' then
+                  tail(pixelout_addr_1 mod 2048) <= merge_pixeldata_out_1(14 downto 0);
+               end if;
+            end if;
+         end if;
+      end process;
+   end generate;
+   pixel_smooth <= history_q(history_bank);
+
    -- line buffer readout
    process (clk100)
    begin
@@ -2184,10 +2223,6 @@ begin
          end if;
          
          -- cycle 2
-         if (merge_pixel_we_1 = '1') then
-            PixelArraySmooth(pixelout_addr_1) <= merge_pixeldata_out_1(14 downto 0);
-         end if;
-         pixel_smooth <= PixelArraySmooth(pixelout_addr_1);
          
          pixel_out_x_2         <= pixel_out_x_1;
          pixel_out_y_2         <= pixel_out_y_1;
