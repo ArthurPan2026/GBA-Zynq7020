@@ -6,7 +6,7 @@
 
 每档从头运行 MechPlatoon 并采样 10 秒，欠拍 197 至 198 ppm，单次最多 9 个周期，最长采集和提交间隔均为 20 ms。1080p30 的输入事件约为每秒 30 次，核心仍以约 59 fps 生成画面。详见[原始计数与任务编号](verification.md)。
 
-复测时应同时记下场景与起始计数。菜单会恢复可用的检查点。要复测开场，可在串口执行 `rom fresh 0:/games/MechPlatoon.gba` 并核对 `checkpoint_restore=skipped`。该命令仅跳过本次恢复，不删除检查点或卡带存档。
+复测时应同时记下场景与起始计数。v1.1.7 菜单会恢复可用的检查点，v1.1.8 默认从头启动。要复测开场，可在串口执行 `rom fresh 0:/games/MechPlatoon.gba` 并核对 `checkpoint_restore=skipped`。该命令仅跳过本次恢复，不删除检查点或卡带存档。
 
 ## v1.1.5 的四档输出
 

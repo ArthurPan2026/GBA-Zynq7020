@@ -2,11 +2,13 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
+**v1.1.8** fixes unexpected mid-game starts in MechPlatoon and other titles. **Press A for a fresh start by default, or Right for launch options.** In-game saves stay available. Continue a session, load a specific slot or enable global auto-resume. [Controls](docs/en/input.md) · [Board tests](docs/en/verification.md)
+
 **v1.1.7** integrates [EmbeddedAudioIP 1.0.1](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.0.1). Press Y in the library, open Audio and use Left/Right on Volume or A to mute. Headphones and HDMI retain separate levels. [Controls](docs/en/input.md) · [Volume and stall tests](docs/en/verification.md)
 
-An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.7 interface defaults to English and offers Simplified Chinese.
+An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.8 interface defaults to English and offers Simplified Chinese.
 
-[Download v1.1.7](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.7) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
+[Download v1.1.8](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.8) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
 
 **v1.1.4** isolates save states from game memory and improves cartridge GPIO, Flash and RTC detection. Auto still prefers 1080p60. All 20 targeted images advanced beyond the title on hardware after button input, including four that stalled on v1.1.3. [Save migration and compatibility](docs/en/architecture.md#save-states-and-cartridge-compatibility) · [Gamepad setup](docs/en/input.md)
 
@@ -30,6 +32,8 @@ An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. 
 
 ## Measured performance
 
+v1.1.8 updates the processor application and retains the v1.1.7 bitstream with EmbeddedAudioIP 1.0.1. The table shows the original measurements.
+
 **Table I. MechPlatoon on the Zybo Z7-20, v1.1.7.** Each 10 s window starts after starting the game with `rom fresh`. Input counts start-of-frame events accepted by EmbeddedVideoIP.
 
 | Mode | Capture (fps) | PS submit (fps) | Input (fps) | Missed / target cycles | Ratio (ppm) |
@@ -43,7 +47,7 @@ All four modes stayed below 600 ppm with zero DMA errors or faults. [Methods](do
 
 ## Quick start
 
-Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.7/BOOT.BIN) or build it from v1.1.7 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The new loader rejects old snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
+Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.8/BOOT.BIN) or build it from v1.1.8 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The loader rejects incompatible snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
 
 ## Build from source
 

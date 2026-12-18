@@ -78,12 +78,12 @@ Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用
 
 ## QSPI
 
-v1.1.7 的 QSPI 写入记录见[验证矩阵](verification.md)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
+v1.1.8 的 QSPI 写入记录见[验证矩阵](verification.md)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
 
 v1.1.0 的镜像校验值和启动记录见[验证矩阵](verification.md#v110-qspi-烧录记录)。日常验证使用 JTAG。
 
 ```sh
-fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi_release --allow-destructive --allow-side-effects
+fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi --allow-destructive --allow-side-effects
 ```
 
 Flash 型号为 `w25q128jv-qspi-x4-single`，容量 16 MiB，offset 为 0，blank-check 开启，读回 Verify 默认关闭，按镜像范围擦除。`deploy_qspi_release` 提供开启读回 Verify 的阶段。

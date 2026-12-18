@@ -2,11 +2,13 @@
 
 [English](README.md) · **简体中文**
 
+**v1.1.8** 修复 MechPlatoon 等游戏打开后直接跳到中途的问题。选中游戏，**按 A 默认从头启动，按方向键右打开启动选项**。游戏内存档保留。可主动继续游戏、读取指定槽，或开启全局自动续玩。[操作指南](docs/zh-CN/input.md) · [实板验证](docs/zh-CN/verification.md)
+
 **v1.1.7** 集成 [EmbeddedAudioIP 1.0.1](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.0.1)。按 Y 进入设置，选择音频，左右调音量，按 A 静音。耳机和 HDMI 分别记忆音量。[手柄操作](docs/zh-CN/input.md) · [调音与断供测试](docs/zh-CN/verification.md)
 
-在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.7 默认使用英文，可在系统设置中切换为简体中文。
+在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.8 默认使用英文，可在系统设置中切换为简体中文。
 
-[下载 v1.1.7](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.7) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
+[下载 v1.1.8](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.8) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
 
 **v1.1.4**　修复即时存档与游戏数据重叠的问题，改进卡带 GPIO、Flash 和实时时钟识别。自动模式仍优先选择 1080p60。20 份重点样本均在实板按键后进入后续画面，其中 4 份在 v1.1.3 上曾受阻。[存档迁移与兼容性](docs/zh-CN/architecture.md#即时存档与卡带兼容性) · [手柄设置](docs/zh-CN/input.md)
 
@@ -30,6 +32,8 @@
 
 ## 性能实测
 
+v1.1.8 仅更新处理器端应用，沿用 v1.1.7 的比特流和 EmbeddedAudioIP 1.0.1。下表保留原版测量结果。
+
 **表 1　v1.1.7 在 Zybo Z7-20 上的四档实测。** 每档用 `rom fresh` 从头载入 MechPlatoon 后独立测量 10 秒。输入列按 EmbeddedVideoIP 接收的帧起始事件统计。
 
 | 模式 | 捕获 (fps) | PS 提交 (fps) | 输入 (fps) | 欠拍 / 目标周期 | 比例 (ppm) |
@@ -43,7 +47,7 @@
 
 ## 快速开始
 
-备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.7/BOOT.BIN) 或从 v1.1.7 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝旧快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
+备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.8/BOOT.BIN) 或从 v1.1.8 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝不兼容的快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
 
 ## 源码构建
 

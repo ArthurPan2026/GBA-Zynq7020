@@ -527,7 +527,7 @@ static int PsAppRuntime_ResolveRomPath(const char *input,
     return 0;
 }
 
-static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const char *requested_path, u32 fresh) {
+static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const char *requested_path, u32 policy) {
     PsRomLoadResult load_result;
     char resolved_path[PS_APP_ROM_PATH_MAX_CHARS];
     XStatus status;
@@ -538,6 +538,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         return XST_INVALID_PARAM;
     }
 
+    PsAppRuntimeFeature_SaveExit(ctx);
     PsAppRuntimeRom_AdvanceGeneration(ctx->rom);
     {
         u32 memory_status = 0U;
@@ -673,6 +674,19 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] original_crc32=%08x bytes=%u\r\n",
                     (unsigned)ctx->feature->rom_crc32, (unsigned)load_result.bytes_loaded);
     }
+    ctx->rom->size_bytes = load_result.bytes_loaded;
+    status = PsAppRuntimeFeature_PrepareLaunch(ctx, &policy);
+    if (status != XST_SUCCESS) {
+        ctx->config->ctrl &= ~(GBA_CTRL_CORE_ON | GBA_CTRL_ROM_LOADING);
+        ctx->config->max_pak_addr = 0U;
+        PsAppRuntime_ApplyShadowConfig(ctx);
+        PsGbaRegs_SetSwReset(ctx->regs, 1U);
+        ctx->rom->size_bytes = 0U;
+        (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
+        ctx->rom->is_loading = 0U;
+        PsLog_Event("rom", PS_LOG_ERROR, "[ROM] no valid state for policy=%u\r\n", (unsigned)policy);
+        return XST_FAILURE;
+    }
     const int entry_fix = PsCart_ApplyStartupFix((u8 *)load_result.ddr_base_addr,
                                                   load_result.bytes_loaded);
     if (entry_fix == PS_CART_CGP_ENTRY) {
@@ -757,7 +771,17 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     ctx->rom->size_aligned = load_result.bytes_aligned;
     /* Keep periodic feature/save/video consumers gated while the newly loaded
      * ROM's cheat/RTC state is restored on the serialized runtime path. */
-    PsAppRuntimeFeature_OnRomLoaded(ctx, fresh);
+    status = PsAppRuntimeFeature_OnRomLoaded(ctx, policy);
+    if (status != XST_SUCCESS) {
+        PsAppInput_EndGame(ctx->input_ctx);
+        ctx->config->ctrl &= ~GBA_CTRL_CORE_ON;
+        PsAppRuntime_ApplyShadowConfig(ctx);
+        PsGbaRegs_SetSwReset(ctx->regs, 1U);
+        ctx->rom->loaded = 0U;
+        ctx->rom->is_loading = 0U;
+        ctx->rom->size_bytes = 0U;
+        return status;
+    }
     ctx->rom->is_loading = 0U;
 
     PsLog_Event("rom", PS_LOG_INFO, "[ROM] ready bytes=%u aligned=%u maxpak=0x%08x addr=0x%08x\r\n",
@@ -790,6 +814,7 @@ static XStatus PsAppRuntime_UnloadRomOwned(PsAppRuntimeContext *ctx) {
         return XST_DEVICE_BUSY;
     }
 
+    PsAppRuntimeFeature_SaveExit(ctx);
     PsAppRuntimeRom_AdvanceGeneration(ctx->rom);
     ctx->rom->is_loading = 1U;
     if (PsAppRuntimeRom_RunMemoryCommand(ctx,
@@ -892,21 +917,21 @@ static XStatus PsAppRuntime_UnloadRomOwned(PsAppRuntimeContext *ctx) {
 
 
 XStatus PsAppRuntime_LoadRomFromSd(PsAppRuntimeContext *ctx, const char *requested_path) {
-    return PsAppRuntime_LoadRomWithPolicy(ctx, requested_path, 0U);
+    return PsAppRuntime_LoadRomWithPolicy(ctx, requested_path, PS_LAUNCH_DEFAULT);
 }
 
-XStatus PsAppRuntime_LoadRomWithPolicy(PsAppRuntimeContext *ctx, const char *requested_path, u32 fresh) {
+XStatus PsAppRuntime_LoadRomWithPolicy(PsAppRuntimeContext *ctx, const char *requested_path, u32 policy) {
     XStatus status;
 
-    if ((ctx == NULL) || (ctx->rom == NULL) || fresh > 1U ||
-        (fresh && (!requested_path || !*requested_path))) {
+    if ((ctx == NULL) || (ctx->rom == NULL) || policy >= PS_LAUNCH_LIMIT ||
+        (policy && (!requested_path || !*requested_path))) {
         return XST_INVALID_PARAM;
     }
 
     if ((PsAppRuntimeCommand_IsOwnerTask() != 0U) ||
         (PsAppRuntimeCommand_IsBootstrapTask() != 0U)) {
         (void)PsAppRomLoadProgress_Begin(ctx->rom);
-        status = PsAppRuntime_LoadRomFromSdOwned(ctx, requested_path, fresh);
+        status = PsAppRuntime_LoadRomFromSdOwned(ctx, requested_path, policy);
         PsAppRomLoadProgress_Complete(ctx->rom, status);
         return status;
     }
@@ -918,7 +943,7 @@ XStatus PsAppRuntime_LoadRomWithPolicy(PsAppRuntimeContext *ctx, const char *req
         status = PsAppRuntimeCommand_Submit(ctx,
                                             PS_APP_RUNTIME_COMMAND_LOAD_ROM,
                                             requested_path,
-                                            fresh);
+                                            policy);
         if (status != XST_SUCCESS) {
             (void)PsAppRomLoadProgress_FailIfUnchanged(ctx->rom,
                                                        before.attempt_id,

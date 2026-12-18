@@ -56,6 +56,10 @@ static XStatus PsAppRuntimeCommand_Execute(PsAppRuntimeContext *ctx,
             return XST_SUCCESS;
         case PS_APP_RUNTIME_COMMAND_LOAD_ROM:
             return PsAppRuntime_LoadRomWithPolicy(ctx, path, value);
+        case PS_APP_RUNTIME_COMMAND_INSPECT_STATE:
+        case PS_APP_RUNTIME_COMMAND_DELETE_STATE:
+            return PsAppRuntimeFeature_ManageState(ctx, path, value,
+                        command == PS_APP_RUNTIME_COMMAND_DELETE_STATE);
         case PS_APP_RUNTIME_COMMAND_UNLOAD_ROM:
             return PsAppRuntime_UnloadRom(ctx);
         case PS_APP_RUNTIME_COMMAND_SAVE_STATE:
@@ -195,7 +199,9 @@ static PsAppRuntimeCommandRequest *PsAppRuntimeCommand_Acquire(PsAppRuntimeConte
     request->value = value;
     request->result = XST_FAILURE;
     request->path[0] = '\0';
-    if (command == PS_APP_RUNTIME_COMMAND_LOAD_ROM) {
+    if (command == PS_APP_RUNTIME_COMMAND_LOAD_ROM ||
+        command == PS_APP_RUNTIME_COMMAND_INSPECT_STATE ||
+        command == PS_APP_RUNTIME_COMMAND_DELETE_STATE) {
         size_t path_len;
         if ((path == NULL) || (*path == '\0')) return request;
         path_len = strlen(path);
@@ -226,7 +232,7 @@ XStatus PsAppRuntimeCommand_Submit(PsAppRuntimeContext *ctx,
     XStatus status;
 
     if ((ctx == NULL) || (command < PS_APP_RUNTIME_COMMAND_COMMIT_CONFIG) ||
-        (command > PS_APP_RUNTIME_COMMAND_AUDIO_SWAP)) {
+        (command > PS_APP_RUNTIME_COMMAND_DELETE_STATE)) {
         return XST_INVALID_PARAM;
     }
     if ((PsAppRuntimeCommand_IsOwnerTask() != 0U) ||
@@ -248,7 +254,9 @@ XStatus PsAppRuntimeCommand_Submit(PsAppRuntimeContext *ctx,
 
     request = PsAppRuntimeCommand_Acquire(ctx, command, path, value);
     if (request == NULL) return XST_DEVICE_BUSY;
-    if ((command == PS_APP_RUNTIME_COMMAND_LOAD_ROM) &&
+    if ((command == PS_APP_RUNTIME_COMMAND_LOAD_ROM ||
+         command == PS_APP_RUNTIME_COMMAND_INSPECT_STATE ||
+         command == PS_APP_RUNTIME_COMMAND_DELETE_STATE) &&
         ((path == NULL) || (request->path[0] == '\0'))) {
         PsAppRuntimeCommand_Release(request);
         return XST_INVALID_PARAM;

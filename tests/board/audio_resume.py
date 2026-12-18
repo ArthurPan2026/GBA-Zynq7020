@@ -1,4 +1,4 @@
-"""Exercise normal checkpoint restore after a fresh start on the same MechPlatoon card.
+"""Exercise explicit checkpoint restore after a fresh start on the same MechPlatoon card.
 
 Requires a known valid checkpoint, J5 to J7, no headphones, a menu with I2S
 enabled and no physical controller. Run with python -m tests.board.audio_resume PORT.
@@ -56,10 +56,10 @@ def run(port):
         check("rom loaded=0" in ask("rom status"), "Invalid command changed game")
         a = audio()
         captured.clear()
-        check("rom load ok" in ask("rom load 0:/games/MechPlatoon.gba", 45), "load failed")
+        check("rom load ok" in ask("rom checkpoint 0:/games/MechPlatoon.gba", 45), "load failed")
         check("rom path=0:/games/MechPlatoon.gba" in ask("rom status"), "wrong cartridge")
-        event = re.search(rb"\[REWIND\] auto-restore checkpoint idx=\d+", captured)
-        check(event and b"checkpoint_restore=skipped" not in captured, "checkpoint was not restored")
+        event = re.search(rb"\[REWIND\] validated checkpoint idx=\d+", captured)
+        check(event and b"restore policy=3 status=0" in captured and b"checkpoint_restore=skipped" not in captured, "checkpoint was not restored")
         print(event.group().decode())
         now = fields("status")
         check(now["vdma_err"] == "0" and int(now["dma_err"], 0) == 0, now)

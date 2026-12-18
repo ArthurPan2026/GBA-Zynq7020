@@ -100,7 +100,7 @@ unsigned PsSettings_Init(void) {
     }
     // Older 16-byte records held a single volume. The last two spare
     // bytes now carry HDMI level and a marker, including a valid zero.
-    if (prefs.reserved[2]!=0xa6 || prefs.reserved[1]>100) {
+    if ((prefs.reserved[2]!=0xa6 && prefs.reserved[2]!=0xa7) || prefs.reserved[1]>100) {
         prefs.reserved[1]=prefs.volume;
         prefs.reserved[2]=0xa6;
     }
@@ -109,6 +109,12 @@ unsigned PsSettings_Init(void) {
     return prefs.volume;
 }
 
+/* Preserve the 16-byte settings record and independent HDMI level.
+ * v1.1.7 wrote 0xa6. Only an explicit opt-in may select 0xa7. */
+unsigned PsSettings_AutoResume(void) { return prefs.reserved[2]==0xa7; }
+void PsSettings_SetAutoResume(unsigned enabled) {
+    if (enabled<=1U) change(&prefs.reserved[2], enabled ? 0xa7 : 0xa6);
+}
 unsigned PsSettings_Display(void) { return prefs.display; }
 /* The first reserved byte was zero in English-default settings files.
  * Keep the existing checksum, record size and SD writer. */

@@ -1,6 +1,8 @@
 #ifndef PS_SETTINGS_H
 #define PS_SETTINGS_H
 enum { PS_LED_CLASSIC, PS_LED_MUSIC, PS_LED_MINIMAL, PS_LED_DIAGNOSTIC, PS_LED_OFF, PS_LED_COUNT };
+unsigned PsSettings_AutoResume(void);
+void PsSettings_SetAutoResume(unsigned enabled);
 unsigned PsSettings_Display(void);
 unsigned PsSettings_Language(void);
 void PsSettings_SetLanguage(unsigned zh);

@@ -2,13 +2,30 @@
 
 **English** · [简体中文](../zh-CN/input.md) · [Home](../../README.md)
 
+## Library launch options in v1.1.8
+
+Select a game and **press A to start from the beginning by default**. In-game cartridge saves are preserved. Press **Right** in the library for launch options, or B to return.
+
+![Snapshot order by launch option](../architecture/launch-options.svg)
+
+| Option | Behavior |
+|---|---|
+| Start fresh | Skip snapshots once, even with auto-resume on |
+| Continue | Try the exit snapshot and then the latest valid rewind checkpoint. Return to the library if neither is available |
+| Load slot | Use Left/Right to select 0–3. Press A to load without changing the quick-save cursor |
+| Manage snapshots | Select a slot, exit snapshot or newest checkpoint. Press A to verify and A again to load. After verification, X requests deletion. Press A alone to confirm or B to cancel |
+| Auto-resume | Global, off by default. When enabled, a normal exit or game switch attempts to save an exit snapshot. A uses that file or starts fresh if none is valid |
+| Game details | Return to the selected cartridge in the library |
+
+Auto-resume and rewind are independent. Switching off auto-resume preserves existing files. Power loss cannot create an exit snapshot. Exit normally and allow storage writes to finish before switching off. Deleting the latest checkpoint can reveal an older one. Cartridge saves are outside snapshot management.
+
 ## From menu to game
 
 ROM loading clears game keys and short-press buffers. LVGL continues receiving raw controller input. Before releasing core reset, drain pending reports and mask each held source until release, stick centering or trigger return. Other new presses work immediately. Reloading resets the mask. Board buttons use an independent PL path.
 
 Run `python -m unittest discover -s tests/host -p test_input_handoff.py` for handoff, taps, disconnect and reload.
 
-## Controller setup in v1.1.7
+## Controller setup in v1.1.8
 
 Connect a USB gamepad or its receiver. Press Y or use SW2 to open settings and choose **Controller**. If no menu button works, use BTN2 and BTN1 to move, SW0 to confirm and SW1 to return. The interface defaults to English. The Language setting and controller profiles are stored separately.
 
@@ -55,7 +72,7 @@ Y is the key used to open Settings. Hold Y first and use D-pad Up/Down or the le
 
 Hold Y, then START. An amber return arrow and four LEDs indicate progress. Release either key early to cancel. Completion uses the usual unload and save path. Holding LT alone no longer exits. A learned binding takes priority over the Y shortcut. Use the board controls if that key is occupied. The fallback START and SELECT combination remains visible to the game.
 
-## Audio settings (v1.1.7)
+## Audio settings (v1.1.8)
 
 In the library, press Y to open Settings, select the audio entry and press A. Volume is selected by default. Use Up/Down to select a row and B to go back.
 

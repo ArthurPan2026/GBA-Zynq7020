@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="404" viewBox="0 0 960 404" role="img" aria-labelledby="title desc">
+<title id="title">Library launches and snapshot priority</title>
+<desc id="desc">Only Continue tries a checkpoint when the exit snapshot is unavailable.</desc>
+<rect width="960" height="404" rx="15" fill="#f1f5f9"/>
+<g font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#142b42">
+<text x="26" y="40" font-size="24" font-weight="700">Library launches and snapshot priority</text>
+<text x="932" y="39" text-anchor="end" font-size="17" fill="#00776f" font-weight="700">GBA · v1.1.8</text>
+<rect x="20" y="61" width="920" height="42" rx="6" fill="#183954"/>
+<text x="36" y="88" font-size="17" fill="#fff" font-weight="600">Key</text>
+<text x="103" y="88" font-size="17" fill="#fff" font-weight="600">Setting or option</text>
+<text x="378" y="88" font-size="17" fill="#fff" font-weight="600">Try in order</text>
+<text x="750" y="88" font-size="17" fill="#fff" font-weight="600">If none is loaded</text>
+<g transform="translate(0 105)">
+<rect x="20" width="920" height="48" fill="#daf3ed"/>
+<rect x="35" y="8" width="36" height="32" rx="8" fill="#00776f"/>
+<text x="53" y="31" font-size="21" text-anchor="middle" fill="#fff" font-weight="700">A</text>
+<text x="103" y="31" font-size="17" font-weight="600">Auto-resume off (default)</text>
+<text x="378" y="31" font-size="17" font-weight="400">Skip snapshots</text>
+<text x="750" y="31" font-size="17" font-weight="400">Start fresh</text>
+</g>
+<g transform="translate(0 155)">
+<rect x="20" width="920" height="48" fill="#ffffff"/>
+<rect x="35" y="8" width="36" height="32" rx="8" fill="#00776f"/>
+<text x="53" y="31" font-size="21" text-anchor="middle" fill="#fff" font-weight="700">A</text>
+<text x="103" y="31" font-size="17" font-weight="600">Auto-resume on</text>
+<text x="378" y="31" font-size="17" font-weight="400">Exit snapshot</text>
+<text x="750" y="31" font-size="17" font-weight="400">Start fresh</text>
+</g>
+<g transform="translate(0 205)">
+<rect x="20" width="920" height="48" fill="#ffffff"/>
+<rect x="35" y="8" width="36" height="32" rx="8" fill="#435a75"/>
+<text x="53" y="31" font-size="21" text-anchor="middle" fill="#fff" font-weight="700">→</text>
+<text x="103" y="31" font-size="17" font-weight="600">Start fresh</text>
+<text x="378" y="31" font-size="17" font-weight="400">Skip snapshots</text>
+<text x="750" y="31" font-size="17" font-weight="400">Start fresh</text>
+</g>
+<g transform="translate(0 255)">
+<rect x="20" width="920" height="48" fill="#ffffff"/>
+<rect x="35" y="8" width="36" height="32" rx="8" fill="#435a75"/>
+<text x="53" y="31" font-size="21" text-anchor="middle" fill="#fff" font-weight="700">→</text>
+<text x="103" y="31" font-size="17" font-weight="600">Continue</text>
+<text x="378" y="31" font-size="17" font-weight="400">Exit snapshot → latest valid checkpoint</text>
+<text x="750" y="31" font-size="17" font-weight="400">Return to library</text>
+</g>
+<g transform="translate(0 305)">
+<rect x="20" width="920" height="48" fill="#ffffff"/>
+<rect x="35" y="8" width="36" height="32" rx="8" fill="#435a75"/>
+<text x="53" y="31" font-size="21" text-anchor="middle" fill="#fff" font-weight="700">→</text>
+<text x="103" y="31" font-size="17" font-weight="600">Load slot</text>
+<text x="378" y="31" font-size="17" font-weight="400">Selected slot (0–3)</text>
+<text x="750" y="31" font-size="17" font-weight="400">Return to library</text>
+</g>
+<text x="27" y="384" fill="#34536e" font-size="16">Press Right for launch options. All launch paths preserve in-game cartridge saves.</text>
+</g>
+</svg>

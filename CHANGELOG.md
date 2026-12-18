@@ -2,6 +2,13 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.8 (2026-12-18)
+
+- Start fresh by default with A in the library or `rom load` over UART. This fixes unexpected checkpoint restores in MechPlatoon and preserves cartridge saves and snapshots.
+- Press Right for [launch options](docs/en/input.md). Continue tries the exit snapshot and then the latest valid rewind checkpoint. Choose slots 0–3, verify a snapshot before loading it in the manager or confirm deletion separately.
+- Global auto-resume is off by default. When enabled, normal exits and game switches attempt to save a separate `exit.ss`. Only this snapshot is eligible for automatic restoration.
+- Update the ARM application and reuse the v1.1.7 FPGA image. [Board tests and QSPI record](docs/en/verification.md)
+
 ## v1.1.7 (2026-12-18)
 
 - Integrate EmbeddedAudioIP 1.0.1 and the matching driver. Ramp gain by frame and confirm two serialized zero-gain frames before closing. Keep pre-gain HDMI monitoring.

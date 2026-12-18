@@ -74,7 +74,7 @@ def main() -> int:
         print(f"[HOST-PASS] {name}")
     # Execute protocol replays and UI/USB integration alongside host C tests.
     for pattern in ("test_pad*.py", "test_input_handoff.py", "test_save*.py",
-                    "ps/test_ddr_layout.py", "ps/test_state_commit.py"):
+                    "ps/test_ddr_layout.py", "ps/test_state_commit.py", "ps/test_launch_policy.py"):
         suite = Path("tests/host") / pattern
         check = subprocess.run([sys.executable, "-B", "-m", "unittest", "discover",
                                 "-s", str(suite.parent), "-p", suite.name, "-v"],

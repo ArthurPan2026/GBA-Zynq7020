@@ -1,5 +1,86 @@
 {
   "release": {
+    "version": "1.1.8",
+    "date": "2026-12-18",
+    "hardware_run": "20261218T073259Z-b2cbb4ef9a",
+    "routed_reports_run": "20261218T073259Z-b2cbb4ef9a",
+    "platform_run": "20261218T082826Z-506e2a1f24",
+    "app_run": "20261218T101304Z-9748d1fc11",
+    "boot_run": "20261218T101321Z-1d307d03f1",
+    "app_sha256": "38e0606eec3a94ebd1fa6d46eb8b1cc8d780ba651ca08b0eb9c039f07a77c81f",
+    "boot_sha256": "584d3ad9d2c91b8b0304adbd617c11428d9e61043164a5a7a0af079f6bd42ed0",
+    "qspi_run": "20261218T102207Z-0a250c1ca3",
+    "qspi_programmed": true,
+    "qspi_verify": true,
+    "qspi_offset": 0,
+    "qspi_bytes": 9607664,
+    "qspi_blank_check": true,
+    "qspi_verified_chunks": 294,
+    "power_cycle": "unverified",
+    "wns_ns": 0.5,
+    "whs_ns": 0.227,
+    "serializer_min_period_slack_ns_1080p60": -0.32,
+    "static_min_period_failures_1080p60": 9,
+    "mode_runs": {
+      "480p60": "20261218T085744Z-70784ebcd7",
+      "720p60": "20261218T085831Z-d7ce5b83ae",
+      "1080p30": "20261218T085919Z-4992238bcf",
+      "1080p60": "20261218T090007Z-2d487be265"
+    },
+    "resources": {
+      "BRAM": [
+        121.5,
+        121.5,
+        140
+      ],
+      "LUT": [
+        34904,
+        35330,
+        53200
+      ],
+      "FF": [
+        38295,
+        38394,
+        106400
+      ],
+      "DSP": [
+        31,
+        31,
+        220
+      ],
+      "Slice": [
+        12878,
+        12812,
+        13300
+      ]
+    },
+    "resource_columns": [
+      "v1.1.5",
+      "v1.1.8",
+      "available"
+    ],
+    "release_notes": {
+      "python_tests": 94,
+      "host_c_groups": 14,
+      "audio_ip": "1.0.1",
+      "core_revision": 3,
+      "bitstream_source": "v1.1.7",
+      "mode_runs_repeated": false,
+      "jtag_run": "20261218T101342Z-4fcee92c2d",
+      "runtime_run": "20261218T101418Z-73df67a71a",
+      "game": "MechPlatoon",
+      "passed": [
+        "fresh_with_checkpoint",
+        "explicit_checkpoint",
+        "slot_2_verify_cancel_delete_and_load",
+        "exit_snapshot_auto_resume",
+        "fresh_with_exit_and_checkpoint",
+        "remove_test_exit_snapshot"
+      ]
+    },
+    "mode_runs_source": "v1.1.7"
+  },
+  "release_1_1_7": {
     "version": "1.1.7",
     "date": "2026-12-18",
     "hardware_run": "20261218T073259Z-b2cbb4ef9a",

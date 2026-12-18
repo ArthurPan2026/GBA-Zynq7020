@@ -2,6 +2,35 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.8 release verification
+
+[BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.8/BOOT.BIN) contains 9,607,664 bytes. SHA-256 is `584d3ad9d2c91b8b0304adbd617c11428d9e61043164a5a7a0af079f6bd42ed0`. Application run `20261218T101304Z-9748d1fc11` and boot run `20261218T101321Z-1d307d03f1` reuse the v1.1.7 bitstream and FSBL.
+
+### Launch and save behavior
+
+JTAG deployment `20261218T101342Z-4fcee92c2d` and runtime check `20261218T101418Z-73df67a71a` passed. Host checks passed 94 Python tests and 14 C regression groups. The board tests used controller reports injected over UART with MechPlatoon.
+
+| Action | Observed result |
+|---|---|
+| Press A with auto-resume off and both an exit snapshot and a checkpoint present | Fresh start with `checkpoint_restore=skipped` |
+| Restore a checkpoint, verify slot 2, cancel deletion and load the slot | Both restores succeeded |
+| Confirm no exit snapshot exists, enable auto-resume, exit normally and relaunch | Wrote and restored `exit.ss`. Disabled auto-resume and removed only the test exit snapshot |
+
+To reproduce the library test, disconnect USB controllers, disable auto-resume and rewind, and run `python3.15 -m tests.board.library_launch /dev/ttyUSB1` from the library with a test card containing a checkpoint and slot 2. The auto-resume write test ran separately. Early runs saw two UART timeouts on exit. The suite passed after shortening injected reports and adjusting release timing. The UART driver is unchanged.
+
+### QSPI and display
+
+Run `20261218T102207Z-0a250c1ca3` erased, blank-checked and programmed the W25Q128JV at offset 0. All 293 full 32,768-byte blocks and the final 6,640 bytes matched on readback. Power-cycle boot remains untested.
+
+The following **v1.1.7** display baseline links to measurements in the next section. Frame rates were not retested for v1.1.8. The nine minimum-period violations at 1080p60 remain. Use 720p60 for timing margin.
+
+| Mode | Measured version | Run |
+|---|---|---|
+| 480p60 | v1.1.7 | 20261218T085744Z-70784ebcd7 |
+| 720p60 | v1.1.7 | 20261218T085831Z-d7ce5b83ae |
+| 1080p30 | v1.1.7 | 20261218T085919Z-4992238bcf |
+| 1080p60 | v1.1.7 | 20261218T090007Z-2d487be265 |
+
 ## v1.1.7 release verification
 
 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.7/BOOT.BIN) contains 9,597,616 bytes. SHA-256 is `034fe22a39e24f56beb20501edb417850405ed983ab399ae651056e0ac7d3d96`. Hardware run `20261218T073259Z-b2cbb4ef9a` integrates EmbeddedAudioIP 1.0.1 revision 3. Final application and boot runs were `20261218T085521Z-11987d22b0` and `20261218T085538Z-e45ad28893`.

@@ -1,4 +1,5 @@
 #include "App/Inc/ps_app_runtime.h"
+#include "Common/Inc/ps_settings.h"
 #include "Common/Inc/ps_app_time.h"
 
 #include <stdarg.h>
@@ -805,20 +806,17 @@ static XStatus PsAppRuntimeFeature_SaveSlotToPath(PsAppRuntimeContext *ctx,
         ? XST_SUCCESS : XST_FAILURE;
 }
 
-static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
+static XStatus PsAppRuntimeFeature_StageSlot(PsAppRuntimeContext *ctx,
                                                     u32 slot,
                                                     const char *path) {
     PsFatFsStorageReadResult read_result;
     XStatus status;
 
-    if (!ctx || !ctx->regs || !ctx->feature || !ctx->rom || !ctx->rom->loaded ||
+    if (!ctx || !ctx->feature || !ctx->rom || !ctx->rom->size_bytes ||
         slot >= 8U || !path || !*path) {
         return XST_INVALID_PARAM;
     }
 
-    if (ctx->feature->state_io_fault || ctx->feature->rewind_active ||
-        !PsAppRuntimeFeature_StateMemoryOk(ctx))
-        return XST_FAILURE;
     memset(&read_result, 0, sizeof(read_result));
     status = PsFatFsStorage_ReadFileToMemory(path,
                                              PsAppRuntimeFeature_SlotAddr(slot),
@@ -833,6 +831,14 @@ static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
         PsLog_Event("feature", PS_LOG_ERROR, "[SS] invalid length, identity or checksum\r\n");
         return XST_FAILURE;
     }
+    return XST_SUCCESS;
+}
+
+static XStatus PsAppRuntimeFeature_ApplySlot(PsAppRuntimeContext *ctx, u32 slot) {
+    XStatus status;
+    if (!ctx->regs || !ctx->rom->loaded || ctx->feature->state_io_fault ||
+        ctx->feature->rewind_active || !PsAppRuntimeFeature_StateMemoryOk(ctx))
+        return XST_FAILURE;
     Xil_DCacheFlushRange((INTPTR)PsAppRuntimeFeature_SlotAddr(slot),
                          PS_APP_GBA_SAVESTATE_SLOT_BYTES);
     PsGbaRegs_SetSavestateSlot(ctx->regs, slot);
@@ -848,6 +854,15 @@ static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
         return XST_FAILURE;
     }
     return XST_SUCCESS;
+}
+
+static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
+                                                    u32 slot, const char *path) {
+    if (!ctx || !ctx->feature || !ctx->rom || !ctx->rom->loaded ||
+        ctx->feature->state_io_fault || ctx->feature->rewind_active ||
+        !PsAppRuntimeFeature_StateMemoryOk(ctx)) return XST_FAILURE;
+    XStatus result = PsAppRuntimeFeature_StageSlot(ctx, slot, path);
+    return result == XST_SUCCESS ? PsAppRuntimeFeature_ApplySlot(ctx, slot) : result;
 }
 
 XStatus PsAppRuntimeFeature_RunStateCommand(PsAppRuntimeContext *ctx, u8 load, u8 slot) {
@@ -989,8 +1004,7 @@ static XStatus PsAppRuntimeFeature_SaveOneCheckpoint(PsAppRuntimeContext *ctx) {
     return XST_SUCCESS;
 }
 
-static XStatus PsAppRuntimeFeature_RestoreLatestCheckpoint(PsAppRuntimeContext *ctx) {
-    char ckpt_path[PS_APP_ROM_PATH_MAX_CHARS];
+static XStatus PsAppRuntimeFeature_StageLatestCheckpoint(PsAppRuntimeContext *ctx, char *ckpt_path) {
     u32 latest_index;
     u32 probe_count;
 
@@ -1006,9 +1020,9 @@ static XStatus PsAppRuntimeFeature_RestoreLatestCheckpoint(PsAppRuntimeContext *
                    PS_APP_REWIND_CKPT_COUNT;
 
     for (probe_count = 0U; probe_count < ctx->feature->checkpoint_count; ++probe_count) {
-        PsAppRuntimeFeature_BuildCheckpointPath(ctx, latest_index, ckpt_path, sizeof(ckpt_path));
-        if (PsAppRuntimeFeature_LoadSlotFromPath(ctx, PS_APP_FEATURE_REWIND_SLOT, ckpt_path) == XST_SUCCESS) {
-            PsLog_Event("feature", PS_LOG_INFO, "[REWIND] auto-restore checkpoint idx=%u\r\n", (unsigned int)latest_index);
+        PsAppRuntimeFeature_BuildCheckpointPath(ctx, latest_index, ckpt_path, PS_APP_ROM_PATH_MAX_CHARS);
+        if (PsAppRuntimeFeature_StageSlot(ctx, PS_APP_FEATURE_REWIND_SLOT, ckpt_path) == XST_SUCCESS) {
+            PsLog_Event("feature", PS_LOG_INFO, "[REWIND] validated checkpoint idx=%u\r\n", (unsigned int)latest_index);
             return XST_SUCCESS;
         }
         if (latest_index == 0U) {
@@ -1019,6 +1033,134 @@ static XStatus PsAppRuntimeFeature_RestoreLatestCheckpoint(PsAppRuntimeContext *
     }
 
     return XST_FAILURE;
+}
+
+/* The runtime owner is the only caller. Prepare the image while the core
+ * is held in reset, then commit exactly those validated bytes after release. */
+static void ExitPath(PsAppRuntimeContext *ctx, char *path, u32 size) {
+    (void)PsAppRuntimeFeature_FormatPath(path, size, "%s/%s/exit.ss",
+                                          PS_APP_SAVESTATE_SD_DIR, ctx->feature->rom_id);
+}
+
+static XStatus StageChoice(PsAppRuntimeContext *ctx, u32 policy, char *path) {
+    if (policy == PS_LAUNCH_CHECKPOINT)
+        return PsAppRuntimeFeature_StageLatestCheckpoint(ctx, path);
+    if (policy == PS_LAUNCH_EXIT) {
+        ExitPath(ctx, path, PS_APP_ROM_PATH_MAX_CHARS);
+    } else if (policy >= PS_LAUNCH_SLOT0 && policy < PS_LAUNCH_LIMIT) {
+        PsAppRuntimeFeature_BuildSavestatePath(ctx, policy-PS_LAUNCH_SLOT0,
+                                               path, PS_APP_ROM_PATH_MAX_CHARS);
+    } else return XST_INVALID_PARAM;
+    return PsAppRuntimeFeature_StageSlot(ctx, PS_APP_FEATURE_REWIND_SLOT, path);
+}
+
+XStatus PsAppRuntimeFeature_PrepareLaunch(PsAppRuntimeContext *ctx, u32 *policy) {
+    char path[PS_APP_ROM_PATH_MAX_CHARS];
+    if (!ctx || !ctx->feature || !ctx->rom || !policy || *policy >= PS_LAUNCH_LIMIT)
+        return XST_INVALID_PARAM;
+    /* Never touch a DMA buffer after ambiguous completion. Fresh starts
+     * can still run without state transfers until the board is reset. */
+    if (ctx->feature->state_io_fault || ctx->feature->rewind_active) {
+        if (*policy != PS_LAUNCH_DEFAULT && *policy != PS_LAUNCH_FRESH) return XST_FAILURE;
+        *policy = PS_LAUNCH_FRESH;
+    }
+    /* Read the cursor even on a fresh start. Never reset a valid ring on disk. */
+    (void)PsAppRuntimeFeature_LoadCheckpointMeta(ctx);
+    if (*policy == PS_LAUNCH_DEFAULT) {
+        *policy = PsSettings_AutoResume() ? PS_LAUNCH_EXIT : PS_LAUNCH_FRESH;
+        if (*policy == PS_LAUNCH_EXIT) {
+            if (StageChoice(ctx, *policy, path) == XST_SUCCESS) return XST_SUCCESS;
+            /* A missing/invalid exit image must never revive an old rewind. */
+            PsLog_Event("rom", PS_LOG_INFO, "[ROM] no valid exit snapshot, starting fresh\r\n");
+            *policy = PS_LAUNCH_FRESH;
+        }
+    }
+    if (*policy == PS_LAUNCH_FRESH) return XST_SUCCESS;
+    if (*policy == PS_LAUNCH_CONTINUE) {
+        if (StageChoice(ctx, PS_LAUNCH_EXIT, path) == XST_SUCCESS) {
+            *policy = PS_LAUNCH_EXIT;
+            return XST_SUCCESS;
+        }
+        *policy = PS_LAUNCH_CHECKPOINT;
+    }
+    return StageChoice(ctx, *policy, path);
+}
+
+void PsAppRuntimeFeature_SaveExit(PsAppRuntimeContext *ctx) {
+    char path[PS_APP_ROM_PATH_MAX_CHARS];
+    if (!ctx || !ctx->rom || !ctx->rom->loaded || !ctx->feature ||
+        !PsSettings_AutoResume()) return;
+    /* The core must still be clocking. Preserve normal cartridge flushing
+     * even if this optional snapshot fails. Never reuse a manual slot file. */
+    ExitPath(ctx, path, sizeof(path));
+    if (PsAppRuntimeFeature_SaveSlotToPath(ctx, PS_APP_FEATURE_REWIND_SLOT, path) == XST_SUCCESS)
+        PsLog_Event("rom", PS_LOG_INFO, "[ROM] exit snapshot saved\r\n");
+    else
+        PsLog_Event("rom", PS_LOG_WARN, "[ROM] exit snapshot not saved\r\n");
+    (void)PsAppRuntimeFeature_EnsureFeatureCtrl(ctx);
+}
+
+/* Inspect only in the empty library. Use a private identity and the unused
+ * ROM staging area. Never point the live save/RTC services at a preview. */
+XStatus PsAppRuntimeFeature_ManageState(PsAppRuntimeContext *ctx, const char *path,
+                                       u32 policy, u8 remove_file) {
+    static PsAppRomState view_rom;
+    static char inspected[PS_APP_ROM_PATH_MAX_CHARS];
+    static u32 inspected_crc;
+    PsAppFeatureState feature = {0};
+    PsAppRuntimeContext view = {.rom=&view_rom, .feature=&feature};
+    PsFatFsStorageReadResult read = {0};
+    char file[PS_APP_ROM_PATH_MAX_CHARS];
+    const u8 *rom = (const u8 *)PS_APP_GBA_ROM_REGION_BASE_ADDR;
+    u8 deleted = 0;
+    if (!remove_file) inspected[0] = 0;
+    if (!ctx || !ctx->rom || !ctx->feature || !path || !*path ||
+        !PsAppRuntimeCommand_IsOwnerTask() || ctx->rom->loaded || ctx->rom->is_loading ||
+        ctx->feature->state_io_fault || policy < PS_LAUNCH_CHECKPOINT ||
+        policy >= PS_LAUNCH_LIMIT) return XST_INVALID_PARAM;
+    if (PsFatFsStorage_ReadFileToMemory(path, (UINTPTR)rom, PS_APP_GBA_ROM_REGION_MAX_BYTES,
+                                        &read) != XST_SUCCESS || read.bytes_loaded < 0xB2U)
+        return XST_FAILURE;
+    view_rom.size_bytes = read.bytes_loaded;
+    memcpy(view_rom.game_code, rom+0xACU, 4);
+    view_rom.game_code[4] = 0;
+    for (unsigned i=0; i<4; ++i) {
+        const u8 ch = (u8)view_rom.game_code[i];
+        if (ch && !(ch>='A' && ch<='Z') && !(ch>='a' && ch<='z') &&
+            !(ch>='0' && ch<='9') && ch!='_') return XST_INVALID_PARAM;
+    }
+    PsAppRuntimeFeature_PrepareRomId(&view, read.bytes_loaded);
+    if (StageChoice(&view, policy, file) != XST_SUCCESS) {
+        /* Distinguish an empty slot from a damaged image or SD failure.
+         * The latest committed checkpoint can have holes, so its lookup
+         * deliberately reports "unavailable" rather than assuming empty. */
+        if (!remove_file && policy != PS_LAUNCH_CHECKPOINT) {
+            u32 header = 0;
+            PsFatFsStorageReadResult probe = {0};
+            if (PsFatFsStorage_ReadFilePrefix(file, (UINTPTR)&header,
+                    sizeof(header), &probe) != XST_SUCCESS &&
+                (probe.fs_result == FR_NO_FILE || probe.fs_result == FR_NO_PATH)) {
+                PsLog_Event("rom", PS_LOG_INFO, "[ROM] empty snapshot policy=%u\r\n", (unsigned)policy);
+                return XST_NO_DATA;
+            }
+        }
+        return XST_FAILURE;
+    }
+    const u32 *image = (const u32 *)PsAppRuntimeFeature_SlotAddr(PS_APP_FEATURE_REWIND_SLOT);
+    const u32 crc = image[PS_STATE_WORDS+4U];
+    if (!remove_file) {
+        memcpy(inspected, file, strlen(file)+1U);
+        inspected_crc = crc;
+        return XST_SUCCESS;
+    }
+    /* Re-read identity, length and CRC after the confirmation screen. If the
+     * newest checkpoint changed, do not delete its successor by accident.
+     * A missing ring entry is skipped by the existing backwards search. */
+    int match = inspected[0] && !strcmp(inspected, file) && inspected_crc == crc;
+    inspected[0] = 0;
+    if (!match) return XST_FAILURE;
+    return PsFatFsStorage_DeleteFileIfExists(file, &deleted) == XST_SUCCESS && deleted
+           ? XST_SUCCESS : XST_FAILURE;
 }
 
 static int PsAppRuntimeFeature_HexNibble(char ch) {
@@ -1760,10 +1902,10 @@ XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx) {
     return XST_SUCCESS;
 }
 
-void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 fresh) {
+XStatus PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 policy) {
     if ((ctx == NULL) || (ctx->rom == NULL) || (ctx->feature == NULL) ||
         (ctx->rom->loaded == 0U)) {
-        return;
+        return XST_FAILURE;
     }
 
     if (PsAppRuntimeFeature_EnsureDirectories(ctx) != XST_SUCCESS) {
@@ -1780,7 +1922,7 @@ void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 fresh) {
     ctx->feature->pending_load = 0U;
 
     /* ROM 装载后恢复顺序：
-     * cheat -> rtc -> rewind checkpoint。
+     * cheat -> rtc -> explicitly staged state.
      * 先回放 cheat 可保证后续自动状态恢复在一致规则下运行。 */
     (void)PsAppRuntimeFeature_LoadCheatsFromFile(ctx);
     if (s_ps_app_feature_cheat_count != 0U) {
@@ -1788,15 +1930,17 @@ void PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 fresh) {
     }
 
     PsAppRuntimeFeature_LoadRtcIn(ctx);
-    if (fresh) {
-        /* Preserve the ring cursor. No state DMA is issued on a fresh launch. */
-        (void)PsAppRuntimeFeature_LoadCheckpointMeta(ctx);
+    XStatus status = XST_SUCCESS;
+    if (policy == PS_LAUNCH_FRESH) {
+        PsLog_Event("rom", PS_LOG_INFO, "[ROM] launch=fresh checkpoint_restore=skipped\r\n");
     } else {
-        (void)PsAppRuntimeFeature_RestoreLatestCheckpoint(ctx);
+        status = PsAppRuntimeFeature_ApplySlot(ctx, PS_APP_FEATURE_REWIND_SLOT);
+        PsLog_Event("rom", PS_LOG_INFO, "[ROM] restore policy=%u status=%d\r\n",
+                    (unsigned)policy, (int)status);
     }
     (void)PsAppRuntimeFeature_EnsureFeatureCtrl(ctx);
-    PsAppRuntimeFeature_EnsureSolarGpioRouting(ctx);
     PsAppRuntimeFeature_WriteSolarAndVerify(ctx, 0U);
+    return status;
 }
 
 void PsAppRuntimeFeature_ServiceFast(PsAppRuntimeContext *ctx) {

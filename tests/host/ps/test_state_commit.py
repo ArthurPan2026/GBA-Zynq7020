@@ -131,7 +131,7 @@ class StateCommit(unittest.TestCase):
         layout = source[source.rindex("typedef struct {", 0, end):source.index("\n", end)]
         magic = next(line for line in source.splitlines() if line.startswith("#define PS_APP_FEATURE_CKPT_MAGIC"))
         body = source[source.index("static XStatus PsAppRuntimeFeature_SaveCheckpointMeta("):
-                      source.index("static int PsAppRuntimeFeature_HexNibble(")]
+                      source.index("static void ExitPath(")]
         prelude = PRELUDE.split("enum {OK, FAST")[0].replace(
             "state_io_fault, rewind_active;", "state_io_fault, rewind_active, checkpoint_head, checkpoint_count;")
         stubs = r"""
@@ -159,18 +159,19 @@ static int PsFatFsStorage_ReadFileToMemory(const char *path, UINTPTR addr, u32 s
 static int PsAppRuntimeFeature_SaveSlotToPath(PsAppRuntimeContext *ctx, u32 idx, const char *path) {
     assert(ctx && idx==7 && !strcmp(path,"slot")); return bad_data ? XST_FAILURE : XST_SUCCESS;
 }
-static int PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx, u32 idx, const char *path) {
+static int PsAppRuntimeFeature_StageSlot(PsAppRuntimeContext *ctx, u32 idx, const char *path) {
     assert(ctx && idx==7 && !strcmp(path,"slot")); ++attempts; return last_slot==good_slot?XST_SUCCESS:XST_FAILURE;
 }
 """
         driver = r"""
 int main(void) {
+    char candidate[80];
     u32 regs=0;
     Feature f={.rom_crc32=0x1234,.checkpoint_head=58,.checkpoint_count=6};
     Rom rom={8192,1};
     PsAppRuntimeContext c={&regs,&f,&rom};
     index_len=8; /* a legacy index must not send us probing 120 old files */
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_FAILURE);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE);
     assert(!attempts && !f.checkpoint_head && !f.checkpoint_count);
     for (bad_write=1;bad_write<=2;++bad_write) {
         assert(PsAppRuntimeFeature_SaveOneCheckpoint(&c)==XST_FAILURE);
@@ -182,33 +183,33 @@ int main(void) {
     assert(PsAppRuntimeFeature_SaveOneCheckpoint(&c)==XST_SUCCESS);
     assert(last_slot==0 && f.checkpoint_head==1 && f.checkpoint_count==1);
     assert(PsAppRuntimeFeature_SaveOneCheckpoint(&c)==XST_SUCCESS);
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_FAILURE && attempts==2);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE && attempts==2);
     good_slot=0; attempts=0;
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_SUCCESS && attempts==2);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_SUCCESS && attempts==2);
     PsAppCheckpointMeta valid=disk;
     for (unsigned i=0;i<32U;++i) {
         ((unsigned char *)&disk)[i]^=1U;attempts=0;
-        assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_FAILURE);
+        assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE);
         assert(!attempts && !f.checkpoint_head && !f.checkpoint_count);
         disk=valid;
     }
     disk.build^=1U;disk.crc=PsState_Crc32(&disk,28);
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_FAILURE && !attempts);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE && !attempts);
     disk=valid; ++f.rom_crc32;
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_FAILURE && !attempts);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE && !attempts);
     --f.rom_crc32; ++rom.size_bytes;
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_FAILURE && !attempts);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE && !attempts);
     --rom.size_bytes;disk.count=1;disk.crc=PsState_Crc32(&disk,28);
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_FAILURE && !attempts);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE && !attempts);
     disk=valid;
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_SUCCESS);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_SUCCESS);
     for (unsigned i=2;i<121;++i) {
         assert(PsAppRuntimeFeature_SaveOneCheckpoint(&c)==XST_SUCCESS);
         assert(last_slot==i%120);
     }
     assert(f.checkpoint_head==1 && f.checkpoint_count==120);
     good_slot=119;attempts=0;
-    assert(PsAppRuntimeFeature_RestoreLatestCheckpoint(&c)==XST_SUCCESS && attempts==2);
+    assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_SUCCESS && attempts==2);
     puts("CHECKPOINT_INDEX_PASS");
 }
 """

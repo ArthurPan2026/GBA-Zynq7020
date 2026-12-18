@@ -6,7 +6,7 @@
 
 In separate 10 s intro windows with MechPlatoon, misses were 197–198 ppm and the longest burst was nine cycles. Maximum capture and submission gaps were both 20 ms. At 1080p30 the core still generated about 59 fps while the video input accepted about 30 fps. See [raw counts and run IDs](verification.md).
 
-Record the scene and initial counters. Menu launches resume a valid checkpoint. For a repeatable intro, issue `rom fresh 0:/games/MechPlatoon.gba` on UART and check for `checkpoint_restore=skipped`. This skips restoration once and preserves checkpoints and cartridge saves.
+Record the scene and initial counters. Menu launches resume a valid checkpoint in v1.1.7 and default to a fresh start in v1.1.8. For a repeatable intro, issue `rom fresh 0:/games/MechPlatoon.gba` on UART and check for `checkpoint_restore=skipped`. This skips restoration once and preserves checkpoints and cartridge saves.
 
 ## Four display modes in v1.1.5
 

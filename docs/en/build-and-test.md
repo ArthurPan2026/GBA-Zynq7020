@@ -64,10 +64,10 @@ If setup slack is nonnegative and up to eight endpoints fall short of the target
 
 ## QSPI
 
-**This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the v1.1.7 programming record and previous releases.
+**This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the v1.1.8 programming record and previous releases.
 
 ```sh
-fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi_release --allow-destructive --allow-side-effects
+fpga-flow --project fpga-project.toml deploy --target zybo_z7_20 --stage deploy_qspi --allow-destructive --allow-side-effects
 ```
 
 Both stages write matching BOOT.BIN at offset 0 on w25q128jv-qspi-x4-single (16 MiB). Erase the image range and blank-check. Ordinary deploy_qspi omits readback. Select deploy_qspi_release for verification.

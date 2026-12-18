@@ -1,11 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="376" viewBox="0 0 900 376" role="img" aria-labelledby="title desc">
-<title id="title">Zybo Z7-20 · v1.1.5 → v1.1.7</title>
+<title id="title">Zybo Z7-20 · v1.1.5 → v1.1.8</title>
 <desc id="desc">BRAM 121.5 → 121.5, LUT 34904 → 35330, FF 38295 → 38394, DSP 31 → 31, Slice 12878 → 12812.</desc>
 <rect width="900" height="376" fill="#f8fafc" rx="14"/>
 <g font-family="Arial,sans-serif" font-size="17" fill="#142b42">
 <text x="25" y="37" font-size="21" font-weight="bold">Zybo Z7-20 · XC7Z020</text>
+<text x="312" y="36" font-size="15" fill="#475569">v1.1.7 bitstream reused</text>
 <rect x="581" y="24" width="29" height="11" fill="#7085a1"/><text x="619" y="37">v1.1.5</text>
-<rect x="733" y="24" width="29" height="11" fill="#00776f"/><text x="771" y="37">v1.1.7</text>
+<rect x="733" y="24" width="29" height="11" fill="#00776f"/><text x="771" y="37">v1.1.8</text>
 <path d="M120 79V352" stroke="#cbd5e1"/><text x="120" y="70" text-anchor="middle" font-size="14">0%</text>
 <path d="M245 79V352" stroke="#cbd5e1"/><text x="245" y="70" text-anchor="middle" font-size="14">25%</text>
 <path d="M370 79V352" stroke="#cbd5e1"/><text x="370" y="70" text-anchor="middle" font-size="14">50%</text>

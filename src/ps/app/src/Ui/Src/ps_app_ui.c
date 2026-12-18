@@ -54,6 +54,7 @@
 #define PS_APP_UI_EMPTY_LIST_TEXT_MAX 160U
 #define PS_APP_UI_DISPLAY_OPTION_COUNT (PS_APP_VIDEO_MODE_COUNT + 1U)
 #define PS_APP_UI_CONTROLLER_PAGE 6U
+#define PS_APP_UI_GAME_PAGE 7U
 #define PS_APP_UI_CONTROLLER_ITEM 4U
 #define PS_APP_UI_LANGUAGE_ITEM 5U
 #define PS_APP_UI_SYSTEM_ITEMS 6U
@@ -144,6 +145,9 @@ typedef struct {
     lv_obj_t *about_disclaimer_label;
     lv_obj_t *display_choice_labels[PS_APP_UI_DISPLAY_OPTION_COUNT];
     u8 system_page;
+    u8 manage, inspected, manual_slot, option_index;
+    u32 launch_policy;
+    char option_path[PS_APP_ROM_PATH_MAX_CHARS];
     u8 system_selection;
     u8 audio_row;
     lv_obj_t *audio_track;
@@ -226,6 +230,7 @@ typedef struct {
 typedef struct {
     PsAppRuntimeContext *runtime;
     char path[PS_APP_ROM_PATH_MAX_CHARS];
+    u32 policy;
 } PsAppUiLoadWorkerArgs;
 
 typedef struct {
@@ -1428,7 +1433,9 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
         lv_label_set_text(s_ps_app_ui_runtime.detail_crc_value_label, UI_TEXT("At launch", "启动时读取"));
         lv_label_set_text(s_ps_app_ui_runtime.detail_bios_value_label, "Cult-of-GBA");
         lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, UI_TEXT("Auto detect", "自动检测"));
-        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, UI_TEXT("A  Play", "A  启动游戏"));
+        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, PsSettings_AutoResume() ?
+            UI_TEXT("A Auto  > Options", "A 续玩  > 选项") :
+            UI_TEXT("A Play  > Options", "A 启动  > 选项"));
     }
 }
 
@@ -1895,7 +1902,47 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
     body[0] = '\0';
     side[0] = '\0';
     hint[0] = '\0';
-    if (s_ps_app_ui_runtime.system_page == 0U) {
+    if (s_ps_app_ui_runtime.system_page == PS_APP_UI_GAME_PAGE) {
+        const unsigned sel = s_ps_app_ui_runtime.system_selection;
+        const unsigned manage = s_ps_app_ui_runtime.manage;
+        const unsigned inspected = s_ps_app_ui_runtime.inspected;
+        lv_label_set_text(s_ps_app_ui_runtime.about_title_label,
+                          manage ? UI_TEXT("Manage snapshots", "存档管理") :
+                                   UI_TEXT("Launch options", "启动选项"));
+        if (manage) {
+            snprintf(body, sizeof(body),
+                UI_TEXT("%c Slot 0\n%c Slot 1\n%c Slot 2\n%c Slot 3\n%c Exit snapshot\n%c Latest checkpoint",
+                        "%c 即时存档 0\n%c 即时存档 1\n%c 即时存档 2\n%c 即时存档 3\n%c 退出快照\n%c 最近回溯点"),
+                sel==0?'>':' ', sel==1?'>':' ', sel==2?'>':' ', sel==3?'>':' ',
+                sel==4?'>':' ', sel==5?'>':' ');
+            const char *msg = inspected==1 ? UI_TEXT("Verified\nA  Load\nX  Delete...", "校验通过\nA  读取\nX  删除...") :
+                              inspected==2 ? UI_TEXT("Delete selected\nsnapshot?\nA  Delete\nB  Cancel", "删除所选存档？\nA  确认删除\nB  取消") :
+                              inspected==3 ? UI_TEXT("Unavailable\nor read error", "无效或读取失败") :
+                              inspected==6 ? UI_TEXT("Empty slot", "空存档位") :
+                              inspected==4 ? UI_TEXT("Deleted", "已删除") :
+                              inspected==5 ? UI_TEXT("Delete failed", "删除失败") :
+                              UI_TEXT("A  Verify file\nCartridge saves\nare separate.", "A  检查存档\n卡带存档独立");
+            snprintf(side, sizeof(side), "%s", msg);
+            snprintf(hint, sizeof(hint), "%s", inspected==2 ?
+                     UI_TEXT("A Delete selected snapshot   B Cancel", "A 删除所选存档   B 取消") :
+                     UI_TEXT("Up/Down Select   A Check / Load   B Back", "上下选择   A 检查或读取   B 返回"));
+        } else {
+            snprintf(body, sizeof(body),
+                UI_TEXT("%c Start fresh\n%c Continue\n%c Load slot    < %u >\n%c Manage snapshots\n%c Auto-resume    %s\n%c Game details",
+                        "%c 从头启动\n%c 继续游戏\n%c 读取即时存档  < %u >\n%c 存档管理\n%c 自动续玩    %s\n%c 游戏信息"),
+                sel==0?'>':' ',sel==1?'>':' ',sel==2?'>':' ',(unsigned)s_ps_app_ui_runtime.manual_slot,
+                sel==3?'>':' ',sel==4?'>':' ',PsSettings_AutoResume()?UI_TEXT("On","开"):UI_TEXT("Off","关"),
+                sel==5?'>':' ');
+            const char *msg = sel==0 ? UI_TEXT("Keep cartridge\nsaves. Skip\nsnapshots.", "保留卡带存档\n跳过即时存档") :
+                sel==1 ? UI_TEXT("Exit snapshot,\nthen latest\ncheckpoint", "优先退出快照\n其次最近回溯点") :
+                sel==2 ? UI_TEXT("Left/Right\nSelect slot", "左右切换档位") :
+                sel==3 ? UI_TEXT("Check, load\nor delete", "检查、读取\n或删除") :
+                sel==4 ? UI_TEXT("All games\nSave on exit\nResume on A", "全局设置\n退出时保存\n按 A 自动续玩") :
+                         UI_TEXT("Return to\ncartridge info", "返回卡带信息");
+            snprintf(side, sizeof(side), "%s", msg);
+            snprintf(hint, sizeof(hint), "%s", UI_TEXT("Up/Down Select   A Confirm   B Back", "上下选择   A 确认   B 返回"));
+        }
+    } else if (s_ps_app_ui_runtime.system_page == 0U) {
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("System settings", "系统设置"));
         (void)snprintf(body, sizeof(body),
                        UI_TEXT("%c Display\n%c Audio\n%c About\n%c LED settings\n%c Controller\n%c Language    English",
@@ -1976,8 +2023,8 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label,
                           UI_TEXT("About PIXEL GBA    v" PS_APP_VERSION, "关于 PIXEL GBA    v" PS_APP_VERSION));
         (void)snprintf(body, sizeof(body), "%s",
-                       UI_TEXT("Core: MiSTer GBA    BIOS: Cult-of-GBA\nVideo 2.1.0 / Audio 1.0.0\nLedController 1.0.0",
-                               "核心：MiSTer GBA    BIOS：Cult-of-GBA\n视频 2.1.0 / 音频 1.0.0\nLedController 1.0.0"));
+                       UI_TEXT("Core: MiSTer GBA    BIOS: Cult-of-GBA\nVideo 2.1.0 / Audio 1.0.1\nLedController 1.0.0",
+                               "核心：MiSTer GBA    BIOS：Cult-of-GBA\n视频 2.1.0 / 音频 1.0.1\nLedController 1.0.0"));
         (void)snprintf(side, sizeof(side),
                        "%s\n"
                        "LVGL 9.6 / FreeRTOS\n"
@@ -2271,6 +2318,86 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
         state->last_buttons = cur_buttons;
         return;
     }
+    u32 launch_policy = PS_LAUNCH_DEFAULT;
+    if (s_ps_app_ui_runtime.about_visible &&
+        s_ps_app_ui_runtime.system_page == PS_APP_UI_GAME_PAGE) {
+        PsAppUiRuntime *ui = &s_ps_app_ui_runtime;
+        const u8 sel = ui->system_selection;
+        const u16 edge = cur_buttons & (u16)~prev_buttons;
+        const int confirm = ui->manage && ui->inspected == 2U;
+        const u32 choice = sel < 4U ? PS_LAUNCH_SLOT0 + sel :
+                           sel == 4U ? PS_LAUNCH_EXIT : PS_LAUNCH_CHECKPOINT;
+        accept = 0;
+        if (!state->game_count || state->selected_index >= state->game_count ||
+            state->selected_index != ui->option_index ||
+            strcmp(ui->option_path, ui->games[state->selected_index].path)) {
+            PsAppUi_SetAboutVisible(ctx, 0U);
+        } else if (back) {
+            if (confirm) ui->inspected = 1U;
+            else if (ui->manage) {
+                ui->manage = ui->inspected = 0U;
+                ui->system_selection = 3U;
+            } else PsAppUi_SetAboutVisible(ctx, 0U);
+        } else if (confirm) {
+            if (edge == PS_XINPUT_BUTTON_MASK_A && cur_buttons == PS_XINPUT_BUTTON_MASK_A) {
+                ui->inspected = PsAppRuntimeCommand_Submit(runtime,
+                    PS_APP_RUNTIME_COMMAND_DELETE_STATE, ui->option_path, choice)==XST_SUCCESS ? 4U : 5U;
+            }
+        } else if (up || down) {
+            ui->system_selection = (u8)((sel + (up ? 5U : 1U)) % 6U);
+            ui->inspected = 0U;
+        } else if (ui->manage) {
+            if (edge == PS_XINPUT_BUTTON_MASK_X && ui->inspected == 1U) {
+                ui->inspected = 2U;
+            } else if (edge == PS_XINPUT_BUTTON_MASK_A) {
+                if (ui->inspected == 1U) {
+                    launch_policy = choice;
+                    accept = 1U;
+                } else {
+                    XStatus checked = PsAppRuntimeCommand_Submit(runtime,
+                        PS_APP_RUNTIME_COMMAND_INSPECT_STATE, ui->option_path, choice);
+                    ui->inspected = checked == XST_SUCCESS ? 1U : checked == XST_NO_DATA ? 6U : 3U;
+                }
+            }
+        } else if (sel == 2U && (edge & (PS_XINPUT_BUTTON_MASK_LEFT|PS_XINPUT_BUTTON_MASK_RIGHT))) {
+            ui->manual_slot = (u8)((ui->manual_slot + ((edge & PS_XINPUT_BUTTON_MASK_LEFT)?3U:1U)) % 4U);
+        } else if (edge == PS_XINPUT_BUTTON_MASK_A) {
+            if (sel < 3U) {
+                launch_policy = sel == 0U ? PS_LAUNCH_FRESH :
+                                sel == 1U ? PS_LAUNCH_CONTINUE : PS_LAUNCH_SLOT0 + ui->manual_slot;
+                accept = 1U;
+            } else if (sel == 3U) {
+                ui->manage = 1U;
+                ui->inspected = 0U;
+                ui->system_selection = ui->manual_slot;
+            } else if (sel == 4U) {
+                PsSettings_SetAutoResume(!PsSettings_AutoResume());
+                PsAppUi_UpdateDetailPanel(ctx);
+            } else PsAppUi_SetAboutVisible(ctx, 0U);
+        }
+        if (!accept) {
+            if (ui->about_visible && edge) PsAppUi_UpdateSystemPanel(ctx);
+            state->last_buttons = cur_buttons;
+            return;
+        }
+        PsAppUi_SetAboutVisible(ctx, 0U);
+        goto launch_game;
+    }
+    if (!s_ps_app_ui_runtime.about_visible && state->game_count &&
+        state->selected_index < state->game_count &&
+        PsAppUi_ButtonPressedEdge(prev_buttons,cur_buttons,PS_XINPUT_BUTTON_MASK_RIGHT)) {
+        PsAppUiRuntime *ui = &s_ps_app_ui_runtime;
+        PsAppUi_SetAboutVisible(ctx, 1U);
+        ui->system_page = PS_APP_UI_GAME_PAGE;
+        ui->manage = ui->inspected = 0U;
+        ui->option_index = state->selected_index;
+        PsAppUi_CopyText(ui->option_path, sizeof(ui->option_path), ui->games[ui->option_index].path);
+        ui->manual_slot = runtime->feature ? runtime->feature->savestate_slot & 3U : 0U;
+        PsAppUi_SetStatus(ctx, UI_TEXT("Launch options", "启动选项"));
+        PsAppUi_UpdateSystemPanel(ctx);
+        state->last_buttons = cur_buttons;
+        return;
+    }
     if (s_ps_app_ui_runtime.about_visible != 0U) {
         if (s_ps_app_ui_runtime.system_page == PS_APP_UI_CONTROLLER_PAGE) {
             int action = PsUiController_Tick(cur_buttons & (u16)~prev_buttons,
@@ -2408,12 +2535,14 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
         PsLog_Event("ui", PS_LOG_INFO, "[UI] refresh requested by X/START\r\n");
     }
 
+launch_game:
     if ((state->game_count > 0U) && (accept != 0U)) {
         PsAppAudioRouteState route;
         PsAppRuntime_GetAudioRouteSnapshot(runtime, &route);
         if (PsAppAudioRouteLogic_IsTransitionInProgress(&route) != 0U) {
             PsAppUi_SetStatus(ctx, UI_TEXT("Wait for the audio switch to finish.", "请等待音频切换完成后再启动"));
         } else {
+            s_ps_app_ui_runtime.launch_policy = launch_policy;
             state->launch_requested = 1U;
             state->launch_index = state->selected_index;
             state->mode = (u8)PS_APP_UI_MODE_LOADING;
@@ -2440,8 +2569,8 @@ static void PsAppUi_LoadWorkerTask(void *arg) {
     if ((worker_args == NULL) || (worker_args->runtime == NULL)) {
         status = XST_INVALID_PARAM;
     } else {
-        status = PsAppRuntime_LoadRomFromSd(worker_args->runtime,
-                                            worker_args->path);
+        status = PsAppRuntime_LoadRomWithPolicy(worker_args->runtime,
+                                                worker_args->path, worker_args->policy);
     }
 
     taskENTER_CRITICAL();
@@ -2529,7 +2658,9 @@ static void PsAppUi_HandleLoadFailure(PsAppUiContext *ctx, s32 status) {
     state->last_buttons = PsAppUi_GetMenuButtonMask(ctx->runtime);
     PsAppUi_EnsureMenuScreen();
     if (status == XST_FAILURE) {
-        PsAppUi_SetStatus(ctx, UI_TEXT("Loading failed. Check the ROM and try again.", "加载失败，请检查 ROM 后重试"));
+        PsAppUi_SetStatus(ctx, s_ps_app_ui_runtime.launch_policy >= PS_LAUNCH_CONTINUE ?
+            UI_TEXT("Snapshot unavailable. Try Start fresh.", "存档不可用，请尝试从头启动") :
+            UI_TEXT("Loading failed. Check the ROM and try again.", "加载失败，请检查 ROM 后重试"));
     } else {
         (void)snprintf(status_text,
                        sizeof(status_text),
@@ -2562,6 +2693,7 @@ static void PsAppUi_ProcessLaunch(PsAppUiContext *ctx) {
 
     PsAppRomLoadProgress_GetSnapshot(ctx->runtime->rom, &progress);
     s_ps_app_ui_load_worker_args.runtime = ctx->runtime;
+    s_ps_app_ui_load_worker_args.policy = s_ps_app_ui_runtime.launch_policy;
     PsAppUi_CopyText(s_ps_app_ui_load_worker_args.path,
                      sizeof(s_ps_app_ui_load_worker_args.path),
                      state->launch_path);
@@ -4151,6 +4283,10 @@ void PsAppUi_PrintDiagnostics(void) {
                  (unsigned)s_ps_app_ui_runtime.system_page,
                  (unsigned)s_ps_app_ui_runtime.system_selection,
                  PsAppUi_InChinese() ? "zh" : "en");
+    PsLog_Printf("[UI-GAME] index=%u manage=%u checked=%u slot=%u auto_resume=%u policy=%u\r\n",
+        (unsigned)(state ? state->selected_index : 0U), (unsigned)s_ps_app_ui_runtime.manage,
+        (unsigned)s_ps_app_ui_runtime.inspected, (unsigned)s_ps_app_ui_runtime.manual_slot,
+        PsSettings_AutoResume(), (unsigned)s_ps_app_ui_runtime.launch_policy);
     PsLog_Printf("[UI-AUDIO] row=%u level=%u mute=%u\r\n",
         (unsigned)s_ps_app_ui_runtime.audio_row,(unsigned)s_ps_app_ui_runtime.audio_last_level,
         (unsigned)s_ps_app_ui_runtime.audio_last_mute);

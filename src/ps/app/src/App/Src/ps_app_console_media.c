@@ -25,6 +25,7 @@ void PsAppConsole_PrintMediaHelp(void) {
     PsLog_Printf("  rom status\r\n");
     PsLog_Printf("  rom probe\r\n");
     PsLog_Printf("  rom list | rom load [path] | rom fresh <path> | rom index <n>\r\n");
+    PsLog_Printf("  rom resume <path> | rom checkpoint <path> | rom slot 0..3 <path>\r\n");
     PsLog_Printf("  video mode list|status|set auto|480p60|720p60|1080p30|1080p60\r\n");
     PsLog_Printf("  hdmi diag\r\n");
     PsLog_Printf("  hdmi park <0|1|2>\r\n");
@@ -286,14 +287,27 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
             return 1U;
         }
 
-        if (arg1 && (!strcmp(arg1, "load") || !strcmp(arg1, "fresh"))) {
-            const u32 fresh = !strcmp(arg1, "fresh");
-            if (fresh && (!arg2 || strtok(NULL, " \t"))) {
-                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rom fresh <path>\r\n");
+        if (arg1 && (!strcmp(arg1, "load") || !strcmp(arg1, "fresh") ||
+                     !strcmp(arg1, "resume") || !strcmp(arg1, "checkpoint") ||
+                     !strcmp(arg1, "slot"))) {
+            u32 policy = PS_LAUNCH_DEFAULT;
+            if (!strcmp(arg1, "fresh")) policy = PS_LAUNCH_FRESH;
+            if (!strcmp(arg1, "resume")) policy = PS_LAUNCH_CONTINUE;
+            if (!strcmp(arg1, "checkpoint")) policy = PS_LAUNCH_CHECKPOINT;
+            if (!strcmp(arg1, "slot")) {
+                if (!arg2 || arg2[0]<'0' || arg2[0]>'3' || arg2[1]) {
+                    PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rom slot 0..3 <path>\r\n");
+                    return 1U;
+                }
+                policy = PS_LAUNCH_SLOT0 + (u32)(arg2[0]-'0');
+                arg2 = strtok(NULL, " \t");
+            }
+            if (policy != PS_LAUNCH_DEFAULT && (!arg2 || strtok(NULL, " \t"))) {
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] expected one ROM path\r\n");
                 return 1U;
             }
-            if (PsAppRuntime_LoadRomWithPolicy(app, arg2, fresh) == XST_SUCCESS) {
-                if (fresh) PsLog_Printf("[ROM] checkpoint_restore=skipped\r\n");
+            if (PsAppRuntime_LoadRomWithPolicy(app, arg2, policy) == XST_SUCCESS) {
+                if (policy == PS_LAUNCH_FRESH) PsLog_Printf("[ROM] checkpoint_restore=skipped\r\n");
                 PsLog_Printf("[CMD] rom load ok\r\n[ROM] ready bytes=%u\r\n", (unsigned)app->rom->size_bytes);
             } else {
                 PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] rom load failed\r\n");
@@ -301,7 +315,7 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
             return 1U;
         }
 
-        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: rom status | rom probe | rom load [path] | rom fresh <path>\r\n");
+        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] rom status | probe | load | fresh | resume | checkpoint | slot 0..3 <path>\r\n");
         return 1U;
     }
 

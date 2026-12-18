@@ -64,7 +64,7 @@ The AXI4-Lite LED controller at `0x43030000` uses 100 MHz FCLK1 and its synchron
 
 ## Save states and cartridge compatibility
 
-v1.1.7 uses PS–PL ABI `0x00020003` and build ID `0x8776FDAE`. PS addresses are in bytes. PL addresses count 32-bit words from DDR base `0x10000000`. Save states at `0x14000000` and rewind at `0x15000000` therefore use word offsets `0x01000000` and `0x01400000`. The user can select slots 0 through 3, each with a 512 KiB stride.
+v1.1.8 uses PS–PL ABI `0x00020003` and build ID `0x8776FDAE`. PS addresses are in bytes. PL addresses count 32-bit words from DDR base `0x10000000`. Save states at `0x14000000` and rewind at `0x15000000` therefore use word offsets `0x01000000` and `0x01400000`. The user can select slots 0 through 3, each with a 512 KiB stride.
 
 On save, the PS clears the slot length, flushes the cache and confirms zero in DDR. Hardware writes the length last, after the entire payload. The PS waits for 0x18346 words, checks memory errors, refreshes the payload and appends a GSS1 marker, build ID, original ROM CRC32 and byte length, and record CRC32. A debug sample of bus activity cannot acknowledge a transaction. An ambiguous completion blocks further state operations until restart.
 
@@ -72,9 +72,11 @@ SD writes are transactional. Loading checks all fields, requires exactly 396,588
 
 **Rewind and persistent checkpoints**　The core keeps 64 volatile snapshots in DDR. It normally schedules a write during vertical blank and holds its address through completion. A pending manual request survives a simultaneous register write. When display timing stalls, manual recovery can proceed after about 42 ms without vertical blank. See [cycle accounting](performance.md).
 
-While rewind is enabled and idle, the application also saves a checkpoint about every ten seconds through hardware slot 7. The SD card holds up to 120 such records per game. A 32-byte `GCK1` index binds the build, original game CRC32, game size, record size, next position and valid count to a CRC32. The application advances the index after the record and index writes succeed. The next launch checks the index and tries the newest valid record first. Unsupported or mismatched indices are skipped. A storage failure delays the next attempt. A hardware completion timeout requires a restart.
+While rewind is enabled and idle, the application also saves a checkpoint about every ten seconds through hardware slot 7. The SD card holds up to 120 such records per game. A 32-byte `GCK1` index binds the build, original game CRC32, game size, record size, next position and valid count to a CRC32. The application advances the index after the record and index writes succeed. Only a checkpoint request or an explicit Continue without a valid exit snapshot searches the index from newest to oldest. Unsupported or mismatched indices are skipped. A storage failure delays the next attempt. A hardware completion timeout requires a restart.
 
-The library and `rom load` still resume the latest valid checkpoint. For a fresh start use `rom fresh 0:/games/MechPlatoon.gba`. It requires an explicit path without whitespace. This request alone skips checkpoint replay. Cartridge saves, RTC, cheats and the checkpoint ring cursor remain in use. The next normal load still resumes.
+Since v1.1.8, the library and `rom load` start fresh by default. Only global auto-resume enables automatic restoration of the current game's `exit.ss`. The optional exit snapshot is saved before the core stops and uses neither a manual file nor a rewind entry. Existing settings migrate with auto-resume off. The loader checks original ROM identity, image length, version and CRC before restoration. An explicit slot failure never selects another manual slot.
+
+Use `rom fresh 0:/games/MechPlatoon.gba` to force a fresh start, `rom resume <path>` to continue, `rom checkpoint <path>` for a rewind checkpoint or `rom slot 2 <path>` for a manual slot. Use paths without whitespace. Each policy travels with a single runtime request and preserves cartridge saves, RTC, cheats and the checkpoint cursor.
 
 With GPIO reads disabled, cartridge instructions remain visible at the port addresses. With reads enabled, only the corresponding registers are mapped. Wide stores preserve data while media detection waits for a byte store or Flash unlock. A FLASH1M image with an unrecognized code must have the RTC library signature, three aligned port references and a blank port region to trigger RTC fallback.
 
