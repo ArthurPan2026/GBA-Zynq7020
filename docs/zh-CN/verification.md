@@ -2,6 +2,20 @@
 
 [English](../en/verification.md) · **简体中文** · [首页](../../README.zh-CN.md)
 
+## v1.1.9 发布验证
+
+FILE A 从 NEW 进入第一段中文对白。板内原生画面与离线参考在 RGB5 精度下 38,400 个像素全部相同。HDMI 帧错误、DMA 错误和音频欠载计数均为零。四模式帧率来自历史记录。资源图比较 v1.1.8 和 v1.1.9 的布线后结果。
+
+JTAG 实测使用同一位流和改版号前的应用。发布应用已重编并重新生成启动镜像，未进行该镜像的 Flash 编程或冷启动验证。1080p60 仍有 9 项串行器脉宽例外，最差 −0.320 ns。
+
+WNS +0.508 ns · WHS +0.234 ns · TNS/THS 0 · BOOT.BIN 9,610,352 B
+
+| Artifact | Run | SHA-256 |
+|---|---|---|
+| bitstream.bit | 20261222T002945Z-0ae95598af | `e062631fa7ee7671b73a3d9168245d9fbbc34e513ce31ffd96415cee46a408f8` |
+| app.elf | 20261222T025122Z-9dead72971 | `c46fc998e2d83667ac34828765ab38d4f709a526ba6acb582cf145d0475ec0f8` |
+| BOOT.BIN | 20261222T025147Z-b32a8d5b86 | `8b0209c3a813d2b93bd75877e889742f1e6b4051ea22c0b6092a70f0037dfd32` |
+
 ## v1.1.8 发布验证
 
 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.8/BOOT.BIN) 共 9,607,664 字节，SHA-256 为 `584d3ad9d2c91b8b0304adbd617c11428d9e61043164a5a7a0af079f6bd42ed0`。应用任务 `20261218T101304Z-9748d1fc11` 和打包任务 `20261218T101321Z-1d307d03f1` 沿用 v1.1.7 的比特流及 FSBL。

@@ -672,7 +672,7 @@
         <spirit:parameters>
           <spirit:parameter>
             <spirit:name>viewChecksum</spirit:name>
-            <spirit:value>2682f545</spirit:value>
+            <spirit:value>6e2b0429</spirit:value>
           </spirit:parameter>
         </spirit:parameters>
       </spirit:view>
@@ -688,7 +688,7 @@
         <spirit:parameters>
           <spirit:parameter>
             <spirit:name>viewChecksum</spirit:name>
-            <spirit:value>90237d14</spirit:value>
+            <spirit:value>04856a21</spirit:value>
           </spirit:parameter>
         </spirit:parameters>
       </spirit:view>
@@ -2201,7 +2201,7 @@
       </spirit:file>
     </spirit:fileSet>
 </spirit:fileSets>
-  <spirit:description>EmbeddedVideoIP 2.1.0: Static HDMI/DVI TX or RX with AXI4-Stream video and optional PCM.</spirit:description>
+  <spirit:description>EmbeddedVideoIP 2.1.1: Static HDMI/DVI TX or RX with AXI4-Stream video and optional PCM.</spirit:description>
   <spirit:parameters>
     <spirit:parameter>
       <spirit:name>DIRECTION</spirit:name>
@@ -2271,21 +2271,21 @@
       <xilinx:taxonomies>
         <xilinx:taxonomy>/Video</xilinx:taxonomy>
       </xilinx:taxonomies>
-      <xilinx:displayName>EmbeddedVideoIP 2.1.0</xilinx:displayName>
+      <xilinx:displayName>EmbeddedVideoIP 2.1.1</xilinx:displayName>
       <xilinx:definitionSource>package_project</xilinx:definitionSource>
       <xilinx:xpmLibraries>
         <xilinx:xpmLibrary>XPM_CDC</xilinx:xpmLibrary>
         <xilinx:xpmLibrary>XPM_FIFO</xilinx:xpmLibrary>
       </xilinx:xpmLibraries>
       <xilinx:vendorDisplayName>ArthurPanFPGA</xilinx:vendorDisplayName>
-      <xilinx:coreRevision>6</xilinx:coreRevision>
-      <xilinx:coreCreationDateTime>2026-12-16T23:26:11Z</xilinx:coreCreationDateTime>
+      <xilinx:coreRevision>7</xilinx:coreRevision>
+      <xilinx:coreCreationDateTime>2026-12-21T11:36:37Z</xilinx:coreCreationDateTime>
     </xilinx:coreExtensions>
     <xilinx:packagingInfo>
       <xilinx:xilinxVersion>2025.2.1</xilinx:xilinxVersion>
       <xilinx:checksum xilinx:scope="busInterfaces" xilinx:value="9947d22c"/>
       <xilinx:checksum xilinx:scope="memoryMaps" xilinx:value="6a6443ca"/>
-      <xilinx:checksum xilinx:scope="fileGroups" xilinx:value="a8203090"/>
+      <xilinx:checksum xilinx:scope="fileGroups" xilinx:value="139f0f85"/>
       <xilinx:checksum xilinx:scope="ports" xilinx:value="3d137cf5"/>
       <xilinx:checksum xilinx:scope="hdlParameters" xilinx:value="36991179"/>
       <xilinx:checksum xilinx:scope="parameters" xilinx:value="a72deef9"/>

@@ -2,13 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-**v1.1.8** fixes unexpected mid-game starts in MechPlatoon and other titles. **Press A for a fresh start by default, or Right for launch options.** In-game saves stay available. Continue a session, load a specific slot or enable global auto-resume. [Controls](docs/en/input.md) · [Board tests](docs/en/verification.md)
+An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.9 interface defaults to English and offers Simplified Chinese.
 
-**v1.1.7** integrates [EmbeddedAudioIP 1.0.1](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.0.1). Press Y in the library, open Audio and use Left/Right on Volume or A to mute. Headphones and HDMI retain separate levels. [Controls](docs/en/input.md) · [Volume and stall tests](docs/en/verification.md)
+**v1.1.9** Fixes the long pause and corrupted backgrounds when starting a new game in Yoshi’s Island. The embedded BIOS checks the source address before reading an LZ77 header. No ROM patch is needed. Integrates EmbeddedAudioIP v1.1.0 and EmbeddedVideoIP v2.1.1. Adds focused validation and shared budgets for FPGAFlow v2.0.1.
 
-An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.8 interface defaults to English and offers Simplified Chinese.
-
-[Download v1.1.8](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.8) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
+[Download v1.1.9](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.9) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
 
 **v1.1.4** isolates save states from game memory and improves cartridge GPIO, Flash and RTC detection. Auto still prefers 1080p60. All 20 targeted images advanced beyond the title on hardware after button input, including four that stalled on v1.1.3. [Save migration and compatibility](docs/en/architecture.md#save-states-and-cartridge-compatibility) · [Gamepad setup](docs/en/input.md)
 
@@ -22,7 +20,7 @@ An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. 
 | Audio | Stereo PCM at 48 kHz, 24 bits per channel over HDMI and I²S to SSM2603 (J5) |
 | Controls | Board buttons, USB HID, XUSB, selected Switch modes and experimental protocol drivers |
 | Storage | SD card, FAT32 checks, cartridge saves and backup before first overwrite |
-| Development | Vivado/Vitis 2025.2.1, Python 3.15, FPGAFlow 1.5.0 |
+| Development | Vivado/Vitis 2025.2.1, Python 3.15, FPGAFlow 2.0.1 |
 
 ## System architecture
 
@@ -32,7 +30,7 @@ An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. 
 
 ## Measured performance
 
-v1.1.8 updates the processor application and retains the v1.1.7 bitstream with EmbeddedAudioIP 1.0.1. The table shows the original measurements.
+The four-mode measurements below are from v1.1.7. See the [v1.1.9 verification scope](docs/en/verification.md).
 
 **Table I. MechPlatoon on the Zybo Z7-20, v1.1.7.** Each 10 s window starts after starting the game with `rom fresh`. Input counts start-of-frame events accepted by EmbeddedVideoIP.
 
@@ -47,7 +45,7 @@ All four modes stayed below 600 ppm with zero DMA errors or faults. [Methods](do
 
 ## Quick start
 
-Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.8/BOOT.BIN) or build it from v1.1.8 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The loader rejects incompatible snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
+Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.9/BOOT.BIN) or build it from v1.1.9 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The loader rejects incompatible snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
 
 ## Build from source
 
@@ -63,7 +61,7 @@ fpga-flow --project fpga-project.toml build --stage boot --with-deps
 
 ![Post-route utilization](docs/architecture/resource-use.svg)
 
-The design uses 121.5/140 BRAM tiles, 66.41% of LUTs and 36.08% of registers. Slice occupancy is 96.33%. WNS is +0.500 ns and WHS +0.227 ns. **We recommend 720p60.** Auto prefers 1080p60, whose static check still reports nine minimum-period violations with worst slack −0.320 ns. [Timing, utilization and Flash verification](docs/en/verification.md)
+The design uses 121.5/140 BRAM tiles, 66.14% of LUTs and 36.07% of registers. Slice occupancy is 96.60%. WNS is +0.508 ns and WHS +0.234 ns. **We recommend 720p60.** Auto prefers 1080p60, whose static check still reports nine minimum-period violations with worst slack −0.320 ns. [Timing, utilization and test scope](docs/en/verification.md)
 
 ## Repository and guides
 
@@ -77,6 +75,6 @@ The design uses 121.5/140 BRAM tiles, 66.41% of LUTs and 36.08% of registers. Sl
 
 ## Credits and licensing
 
-The project uses the [Cult-of-GBA BIOS](https://github.com/Cult-of-GBA/BIOS), [EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP) 2.1.0, [EmbeddedAudioIP](https://github.com/ArthurPan2026/EmbeddedAudioIP) 1.0.1 and [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow). See [license coverage](LICENSES/README.md) for the GBA core, project RTL, PS code, documentation and third-party components.
+The project uses the [Cult-of-GBA BIOS](https://github.com/Cult-of-GBA/BIOS), [EmbeddedVideoIP](https://github.com/ArthurPan2026/EmbeddedVideoIP) 2.1.1, [EmbeddedAudioIP](https://github.com/ArthurPan2026/EmbeddedAudioIP) 1.1.0 and [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow). See [license coverage](LICENSES/README.md) for the GBA core, project RTL, PS code, documentation and third-party components.
 
 This independent educational project is unaffiliated with Nintendo. Game Boy Advance and GBA are Nintendo trademarks. No commercial game ROM or proprietary Nintendo BIOS is included. Use only lawful copies. Hardware and software are provided as is, without warranty.

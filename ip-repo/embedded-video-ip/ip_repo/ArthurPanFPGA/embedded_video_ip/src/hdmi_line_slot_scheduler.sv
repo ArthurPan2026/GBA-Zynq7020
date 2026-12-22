@@ -3,7 +3,8 @@
 module hdmi_line_slot_scheduler #(
   parameter integer VIDEO_LOOKAHEAD_CYCLES = 10,
   parameter bit SPREAD_PACKET_SLOTS = 1'b1,
-  parameter integer H_COUNT_WIDTH = 32
+  parameter integer H_COUNT_WIDTH = 32,
+  parameter bit TABLE_GEOMETRY = 1'b0
 ) (
   input  logic        pixel_clk,
   input  logic        aresetn,
@@ -92,10 +93,34 @@ module hdmi_line_slot_scheduler #(
   always_comb begin
     profile_geometry_changed =
         (h_total != profile_h_total_q) ||
-        (h_active_size != profile_h_active_size_q) ||
-        (h_sync_start != profile_h_sync_start_q) ||
+        // For the proven mode set, total uniquely selects width and sync.
+        (!TABLE_GEOMETRY && ((h_active_size != profile_h_active_size_q) ||
+                             (h_sync_start != profile_h_sync_start_q))) ||
         (hsync_active_level != profile_hsync_active_level_q);
     line_wrap = (h_total == '0) || (x_count >= profile_h_total_last_q);
+  end
+
+  // Specialize the runtime mode table only. Static and standalone
+  // users retain the arbitrary-geometry calculation below.
+  function automatic logic [69:0] spread_slots(input integer blank);
+    integer middle;
+    begin
+      middle=(blank-64)/2;
+      spread_slots={10'(middle),10'(middle-13),10'(middle-2),
+                    10'(blank-64),10'(blank-77),10'(blank-66),10'(blank-21)};
+    end
+  endfunction
+  logic [69:0] table_slots;
+  always_comb begin
+    // Distinct totals in the current evip_modes table identify the porches.
+    // SD and invalid modes use the legacy two-island values.
+    case (h_total)
+      800:  table_slots=spread_slots(800-640);
+      1650: table_slots=spread_slots(1650-1280);
+      1980: table_slots=spread_slots(1980-1280);
+      2200: table_slots=spread_slots(2200-1920);
+      default: table_slots={10'd56,10'd43,10'd54,10'd1023,10'd1022,10'd1023,10'd99};
+    endcase
   end
 
   // Cache profile geometry and predecode h_sync_start + 11 outside the
@@ -122,7 +147,12 @@ module hdmi_line_slot_scheduler #(
       profile_hsync_active_level_q <= hsync_active_level;
       if (profile_geometry_changed) begin
         profile_h_total_last_q <= (h_total == '0) ? '0 : h_total - H_COUNT_ONE;
-        if (SPREAD_PACKET_SLOTS &&
+        if (TABLE_GEOMETRY && SPREAD_PACKET_SLOTS) begin
+          phase_start_x <= h_active_size + H_COUNT_WIDTH'(4);
+          {second_island_start_count, second_prepare_start_count, second_prepare_last_count,
+           third_island_start_count, third_prepare_start_count, third_prepare_last_count,
+           phase_last_count} <= table_slots;
+        end else if (SPREAD_PACKET_SLOTS &&
             (h_total >= h_active_size + H_COUNT_WIDTH'(160))) begin
           // Three 44-TPIXEL islands fit in VGA blanking. At VIC 1 the first
           // preamble starts four TPIXEL after active video, islands are 48

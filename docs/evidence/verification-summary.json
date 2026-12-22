@@ -1,5 +1,30 @@
 {
   "release": {
+    "resources": {"BRAM": [121.5, 121.5, 140], "LUT": [35330, 35188, 53200], "FF": [38394, 38375, 106400], "DSP": [31, 31, 220], "Slice": [12812, 12848, 13300]},
+    "version": "1.1.9",
+    "date": "2026-12-22",
+    "hardware_run": "20261222T002945Z-0ae95598af",
+    "app_run": "20261222T025122Z-9dead72971",
+    "boot_run": "20261222T025147Z-b32a8d5b86",
+    "app_sha256": "c46fc998e2d83667ac34828765ab38d4f709a526ba6acb582cf145d0475ec0f8",
+    "boot_sha256": "8b0209c3a813d2b93bd75877e889742f1e6b4051ea22c0b6092a70f0037dfd32",
+    "bitstream_sha256": "e062631fa7ee7671b73a3d9168245d9fbbc34e513ce31ffd96415cee46a408f8",
+    "boot_bytes": 9610352,
+    "wns_ns": 0.508,
+    "whs_ns": 0.234,
+    "serializer_min_period_slack_ns_1080p60": -0.32,
+    "static_min_period_failures_1080p60": 9,
+    "qspi_programmed": false,
+    "power_cycle": "unverified",
+    "jtag_scope": "same bitstream, pre-version-bump application",
+    "jtag_run": "20261222T021359Z-777a4a17a1",
+    "runtime_health": "20261222T021437Z-00482a3ee4",
+    "ip": {
+      "EmbeddedAudioIP": "1.1.0",
+      "EmbeddedVideoIP": "2.1.1"
+    }
+  },
+  "release_1_1_8": {
     "version": "1.1.8",
     "date": "2026-12-18",
     "hardware_run": "20261218T073259Z-b2cbb4ef9a",

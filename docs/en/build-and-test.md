@@ -2,9 +2,21 @@
 
 **English** · [简体中文](../zh-CN/build-and-test.md) · [Home](../../README.md)
 
+## Select checks by impact
+
+Use one budget ID for the task. Replace the example ID for each new task. BIOS checks require ARM GNU assembler, objcopy and an offline uv cache for Unicorn 2.1.4.
+
+```sh
+fpga-flow fast-plan --changed src/rtl/gba-core/rtl/gba_bios.mem --budget-id debug01 --jobs 2 --json
+fpga-flow validate --suite focus-bios --budget-id debug01
+fpga-flow validate --suite focus-interfaces --budget-id debug01
+```
+
+For a BIOS image change, compare the rebuilt image and test SWIs and reset. Select a single CPU case such as `focus-cart-probe`. The `focus-dispatch` check only exercises selection and output paths. For both IPs, check interfaces and relevant configurations, then schedule builds and board tests separately. Deferred work cannot establish signoff. Use the full regression commands below only for an explicit regression.
+
 ## Embedded BIOS
 
-The [local assembly](../../firmware/open-bios/upstream/) uses [Cult-of-GBA BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57) under MIT. Only `bios_calls/register_ram_reset.s` differs. From the repository root use Python 3 and GNU Arm binutils (Ubuntu package `binutils-arm-none-eabi`). Rebuilding requires no network, proprietary BIOS or game.
+The [local assembly](../../firmware/open-bios/upstream/) uses [Cult-of-GBA BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57) under MIT. Local changes cover `bios_calls/register_ram_reset.s` and `bios_calls/decompression/lz77.s`. Test both LZ77 entries with null pointers and the 0x02000000 boundary before rebuilding. From the repository root use Python 3 and GNU Arm binutils (Ubuntu package `binutils-arm-none-eabi`). Rebuilding requires no network, proprietary BIOS or game.
 
 ```sh
 python firmware/open-bios/build.py --check --binary bios-test.bin
@@ -17,7 +29,7 @@ Use the temporary binary for offline testing. Set `--prefix /path/to/arm-none-ea
 
 ## FPGAFlow
 
-Use [FPGAFlow 1.5.0 and Vivado/Vitis 2025.2.1](getting-started.md). Configure paths, hardware server and UART locally. The last command resets the board.
+Use [FPGAFlow 2.0.1 and Vivado/Vitis 2025.2.1](getting-started.md). Configure paths, hardware server and UART locally. The last command resets the board.
 
 ```sh
 fpga-flow --project fpga-project.toml doctor --stage hardware
@@ -42,7 +54,7 @@ Host and RTL workspace nodes depend on both imports. Each mode returns to the LV
 
 ### Check the audio dependency
 
-Standalone builds use the included IP and driver. To check the archives, download both ZIPs and SHA256SUMS from [EmbeddedAudioIP v1.0.1](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.0.1) and run `sha256sum -c SHA256SUMS` in a separate directory. Compare with `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json`. The hardware digest is `e54922471e442fb5891b41711781d8382312d8922885c46d87292516af76c402` and the driver digest is `670f6efe306170c3741c4610637001d48e70afc5fda9e5043fa7801a94759b1b`. Workspace imports require version 1.0.1, core revision 3. Vivado repackaging embeds a creation timestamp. Use the released archives for exact ZIP identity.
+Standalone builds use the included IP and driver. To check the archives, download both ZIPs and SHA256SUMS from [EmbeddedAudioIP v1.1.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.1.0) and run `sha256sum -c SHA256SUMS` in a separate directory. Compare with `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json`. The hardware digest is `72f8fc62f4269c9f09917d34eb4f666474421cec29393c28d601e86d54e93246` and the driver digest is `4e4694874addc0a81b0c0c5140bc6637b7eee0f6904d655ae57f0c2349bc89db`. Workspace imports require version 1.1.0, core revision 4. Vivado repackaging embeds a creation timestamp. Use the released archives for exact ZIP identity.
 
 ## Vivado and Vitis GUI
 
@@ -62,6 +74,12 @@ Placement and routing add setup and hold margins respectively. Restore original 
 
 If setup slack is nonnegative and up to eight endpoints fall short of the target, the script may remap unlocked LUT6 inputs on the 7-series device. It reroutes only the affected data branches and checks connectivity and global margins. Incomplete routing, insufficient setup slack or loss of the required hold margin triggers a rollback to the original checkpoint. Only timing commands are reloaded when restoring constraints. The checkpoint retains physical pin assignments. Review `hold_audit.tsv` and `final_route_status.rpt` for changes and connectivity.
 
+## Controlling synthesis and implementation
+
+The hardware stage can miss after a script change even when both design checkpoints match. Before a timing recheck, verify the synthesis and post-route DCPs against the design manifest and saved state. Set `ZYNQ_GBA_ROUTED_ONLY=1` for that process to forbid launching synthesis or implementation on a miss. The backend can still open Vivado, optimize local hold paths, run signoff and export new artifacts. Use the FPGAFlow `timing-review` command on an existing run for read-only analysis when available.
+
+An explicit `ZYNQ_GBA_INCREMENTAL_DCP` is retained before resetting the implementation run when a new implementation is needed. A missing reference stops the request. Previously a single error handler also retried report and timing failures by clearing the implementation run. A failed candidate now returns the original error with `FPGA_FLOW_IMPL_STOP` and `retry=none`. Inspect the first failure before considering a separate clean run. The Tcl tests in `tests/flow/test_impl_scope.py` cover failure injection, reference retention and the checkpoint guard.
+
 ## QSPI
 
 **This overwrites flash.** Prefer JTAG for iteration. Use `sha256sum -c SHA256SUMS` with the complete release asset set. See [verification](verification.md) for the v1.1.8 programming record and previous releases.
@@ -80,8 +98,7 @@ First run `python3.15 -B -m unittest tests.flow.test_rtl_manifest tests.flow.tes
 
 ```sh
 fpga-flow --project fpga-project.toml validate --suite host-regression
-fpga-flow --project fpga-project.toml validate --suite rtl-project --target zybo_z7_20
-fpga-flow --project fpga-project.toml validate --suite rtl-cpu --target zybo_z7_20
+fpga-flow --project fpga-project.toml validate --suite rtl-cpu --target zybo_z7_20 --full-reason "CPU regression"
 python3 tests/formal/rtl/run_rtl_formal.py
 python3 tests/formal/gba_core/run_gba_core_formal.py
 fpga-flow --project fpga-project.toml validate --suite board-smoke --target zybo_z7_20 --allow-side-effects

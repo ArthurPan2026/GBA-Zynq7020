@@ -4,7 +4,7 @@
 <!-- Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.                   -->
 <!-- Copyright 2022-2026 Advanced Micro Devices, Inc. All Rights Reserved.   -->
 
-<Project Product="Vivado" Version="7" Minor="71" Path="/home/pzy/Projects/GBA-v115/vivado/gba-zynq7020.xpr">
+<Project Product="Vivado" Version="7" Minor="71" Path="$PPRDIR/gba-zynq7020.xpr">
   <DefaultLaunch Dir="$PRUNDIR"/>
   <Configuration>
     <Option Name="Id" Val="2511b2f78d1c41a48e1619e30ac23255"/>
@@ -492,7 +492,7 @@
           <Attr Name="UsedIn" Val="implementation"/>
           <Attr Name="UsedIn" Val="simulation"/>
         </FileInfo>
-        <CompFileExtendedInfo CompFileName="zynq_gba_system_hdmi_video_pipeline_3.xci" FileRelPathName="/home/pzy/Projects/GBA-v115/vivado/gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_3/src/embedded_video_ip_clocks.xdc">
+        <CompFileExtendedInfo CompFileName="zynq_gba_system_hdmi_video_pipeline_3.xci" FileRelPathName="$PPRDIR/gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_3/src/embedded_video_ip_clocks.xdc">
           <Attr Name="UsedInImplementation" Val="1"/>
           <Attr Name="UsedInSynthesis" Val="1"/>
         </CompFileExtendedInfo>
@@ -500,7 +500,7 @@
       <File Path="$PSRCDIR/sources_1/imports/hdl/zynq_gba_system_wrapper.v">
         <FileInfo>
           <Attr Name="ImportPath" Val="$PGENDIR/sources_1/bd/zynq_gba_system/hdl/zynq_gba_system_wrapper.v"/>
-          <Attr Name="ImportTime" Val="1797562337"/>
+          <Attr Name="ImportTime" Val="1797899428"/>
           <Attr Name="UsedIn" Val="synthesis"/>
           <Attr Name="UsedIn" Val="implementation"/>
           <Attr Name="UsedIn" Val="simulation"/>

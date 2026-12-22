@@ -87,8 +87,19 @@ module evip_rx_phy(
  BUFIO fast(.I(serial_raw),.O(serial_clk));
  BUFR #(.BUFR_DIVIDE("BYPASS"),.SIM_DEVICE("7SERIES")) slow(.I(slow_raw),.CE(1'b1),.CLR(1'b0),.O(local_clk));
  BUFG global_pixel(.I(slow_raw),.O(pixel_clk));
+ // Capture reset even while REFCLK is stopped and release it locally.
+ (* ASYNC_REG="TRUE", SHREG_EXTRACT="NO" *) reg [1:0] ref_release=0;
+ // The combined software/global reset must span a control clock edge.
+ // As with fault below, register the request before asynchronous fanout.
+ reg ref_request_n=0;
+ always @(posedge aclk) ref_request_n<=aresetn;
+ always @(posedge ref_clk_200 or negedge ref_request_n)
+   if(!ref_request_n) ref_release<=0;
+   else ref_release<={ref_release[0],1'b1};
  reg [5:0] delay_reset=0;
- always @(posedge ref_clk_200) if(!aresetn) delay_reset<=0; else if(!delay_reset[5]) delay_reset<=delay_reset+1;
+ always @(posedge ref_clk_200)
+   if(!ref_release[1]) delay_reset<=0;
+   else if(!delay_reset[5]) delay_reset<=delay_reset+1'b1;
  IDELAYCTRL calibration(.REFCLK(ref_clk_200),.RST(!delay_reset[5]),.RDY(delay_ready));
  // A single registered request remains asserted even with a stopped pixel clock.
  reg fault=1;
@@ -176,9 +187,11 @@ module evip_rx_lane(
    for(integer j=0;j<10;j=j+1) begin
      hits[j]<=is_ctl(window[j+:10]);
      if(rst||dwell<32||!hits[j]) run[j]<=0;
-     else if(run[j]!=15) run[j]<=run[j]+1;
+     // The winner is sticky until training restarts. After the first
+     // threshold event a counter wrap cannot change the selected slip.
+     else run[j]<=run[j]+1'b1;
      if(rst||dwell<32) winner[j]<=0;
-     else if(run[j]>=10) winner[j]<=1;
+     else if(run[j]==10) winner[j]<=1;
    end
    load<=0;
    if(rst) begin

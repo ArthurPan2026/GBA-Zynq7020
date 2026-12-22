@@ -24,7 +24,7 @@ PL 从 [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem) 初始化 BIOS �
 
 图 1　箭头仅表示数据流向。Zynq-7000 PS 运行 FreeRTOS 应用，PL 运行 GBA 核心、帧采集、PCM 和显示接口。PS 将 SD ROM 装入 DDR ROM 区，GBA 核心经 SDRAM 通道读取；DDR 还保存 LVGL 菜单画布与 VDMA 帧缓冲。PL Capture BRAM 保存 240×160 RGB565 游戏帧快照。
 
-PS 应用管理 SD ROM、存档、USB 手柄和中英文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 2.1.0 输出 HDMI 视频流。
+PS 应用管理 SD ROM、存档、USB 手柄和中英文 LVGL 界面；ROM 从 SD 装入 DDR ROM 区，GBA 核心经 SDRAM 读取通道访问。PL 将游戏画面写入 Capture BRAM，PS 通过 AXI 读取完整帧，把 240×160 RGB565 转成 XRGB8888 并提交到安全 VDMA 帧缓冲。LVGL 菜单画布与游戏帧保存在 DDR，VDMA MM2S 将选定帧送入 PL 最近邻画布缩放与模式路由模块（`gba_axis_nn_canvas` / `gba_axis_video_mode_route`），再由 EmbeddedVideoIP 2.1.1 输出 HDMI 视频流。
 
 ## 音频路径
 
@@ -34,7 +34,7 @@ PL 的 GBA 核心产生游戏像素与 PCM。适配器将左右两个 16 位保�
 
 `gba_pcm_audio_axis.CLEAN=1` 启用 EmbeddedAudioIP 的 `ea_held_pcm`。预留约 2.35 dB 峰值余量，启用 128 帧起音缓冲，静音后不足 100 个有效采样的孤立短音可能被抑制。改为 0 并重新综合即可对照原先的左对齐直通路径。24 位承载滤波小数精度，原始游戏音源的有效位数仍由游戏和核心决定。
 
-EmbeddedAudioIP 1.0.1（核修订 3）采用 32 帧 TX、16 帧 RX 和 32 帧监听队列。游戏只启用发送，达到 24 帧开始播放，降至 16 帧触发保护。SSM2603 在静音下预热，正常调音保持耳机模拟码 121。J5 数字增益上限为 −4 dB。小幅调节用 256 帧，增益变化超过 16384 个 Q15 单位时用 512 帧，分别为 5.33 和 10.67 ms。低水位时单独按当前增益在 8 帧内衰减。
+EmbeddedAudioIP 1.1.0（核修订 4）采用 32 帧 TX、16 帧 RX 和 32 帧监听队列。游戏只启用发送，达到 24 帧开始播放，降至 16 帧触发保护。SSM2603 在静音下预热，正常调音保持耳机模拟码 121。J5 数字增益上限为 −4 dB。小幅调节用 256 帧，增益变化超过 16384 个 Q15 单位时用 512 帧，分别为 5.33 和 10.67 ms。低水位时单独按当前增益在 8 帧内衰减。
 
 输出已打开时，用户静音和音量归零采用 HOLD，保留模拟偏置。关闭时先确认两个有效的零增益帧都已经发完，再拉低 P18，至少等待 10 ms。PS 通过命令序号和 EPOCH 核对结果，最多轮询 400 次，间隔 100 µs。超时后禁止输出，重新配置后才能恢复。HDMI 监听使用增益前实际消费的 PCM。执行 `audio status` 查看 `[AUDIO_GUARD]` 的 build、out 和 fault。正常版本为 65537，out 低三位的 0、3、6、7 分别表示关闭、播放、保持静音和故障。计量块的满幅计数不能直接代表模拟削波。
 
@@ -66,7 +66,7 @@ EmbeddedVideoIP 使用 MMCM、BUFIO、BUFR 和 OSERDESE2 输出 TMDS。GBA 保�
 
 Vivado 入口为 `vivado/gba-zynq7020.xpr`。FPGAFlow 使用项目清单构建 hardware、platform、app 和 boot，输入未变时按哈希复用。IP 更新使用相邻 canonical 仓库和 `fpga-workspace.toml`。运行档案保存于 `build/fpga-flow/runs/`。
 
-当前 EmbeddedVideoIP 版本为 `2.1.0 / coreRevision 6`（VLNV `ArthurPanFPGA:video:embedded_video_ip:2.1`）。内置 Cult-of-GBA Open BIOS，默认关闭 CPU Turbo。核心按目标周期调度，性能测量采用实际目标事件计数。
+当前 EmbeddedVideoIP 版本为 `2.1.1 / coreRevision 7`（VLNV `ArthurPanFPGA:video:embedded_video_ip:2.1`）。内置 Cult-of-GBA Open BIOS，默认关闭 CPU Turbo。核心按目标周期调度，性能测量采用实际目标事件计数。
 
 ## 外部工作内存与观测
 
@@ -101,3 +101,7 @@ v1.1.8 起，游戏库与 `rom load` 默认从头启动。只有开启全局自�
 **精确匹配的内存修正**　A7KJ 的一份汉化镜像在进入游戏时留下错误回调，加载器会恢复一条初始化指令，跳过汉化片头。另两份 U3IJ 汉化镜像把例程放在 GPIO 地址，端口开启时会取到传感器数据。加载器将这段例程的前三条指令移到已确认空闲的对齐位置，保留原调用目标和返回地址，不关闭光感或 RTC。
 
 两类规则都先核对长度、编号、入口特征和完整 SHA-256，只编辑 DDR 副本。存档和 RTC 标识取自修改前的 ROM，磁盘文件不变。定义 `PS_CART_STARTUP_FIXES=0` 可同时关闭两项修正。[重放方法和模型边界](../../tests/compat/README.md)
+
+## 内置 BIOS 的解压保护
+
+SWI 0x11 和 0x12 在读取 LZ77 长度之前检查源地址。低于 0x02000000 时直接返回，避免将复位向量当作资源头并覆盖 EWRAM。外部 BIOS 使用各自的服务实现。

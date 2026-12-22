@@ -61,6 +61,15 @@ def check_figure(name):
 def check():
     evidence = json.loads(read(DOCS / 'evidence/verification-summary.json'))
     version = 'v' + evidence['release']['version']
+    baseline = 'v' + evidence['release_1_1_8']['version']
+    for lang in ('en', 'zh-CN'):
+        page = read(DOCS / lang / 'verification.md')
+        require(('## ' + version) in page, f'{lang}: missing current verification')
+        section = page.split('## ' + version, 1)[1].split('\n## ', 1)[0]
+        for key in ('app_sha256', 'boot_sha256', 'bitstream_sha256', 'app_run', 'boot_run', 'hardware_run'):
+            require(evidence['release'][key] in section, f'{lang}: wrong {key}')
+        require(evidence['release']['boot_sha256'] in read(DOCS / lang / 'getting-started.md'),
+                f'{lang}: invalid boot checksum')
     pairs = [(ROOT / name, ROOT / name.replace('.md', '.zh-CN.md'))
              for name in ('README.md', 'CHANGELOG.md', 'LICENSES/README.md')]
     names = {p.name for lang in ('en', 'zh-CN') for p in (DOCS / lang).glob('*.md')}
@@ -84,9 +93,9 @@ def check():
     for path in pairs[1]:
         require(read(path).split('## ')[1].startswith(version), f'{path}: stale changelog')
     records = [(DOCS / lang / 'verification.md') for lang in ('en', 'zh-CN')]
-    run_ids = [dict(re.findall(r'^\| (\d+p\d+) \| .*?\| (\d+T\d+Z-\w+) \|$', read(doc).split('## ' + version, 1)[1].split('\n## ', 1)[0], re.M))
+    run_ids = [dict(re.findall(r'^\| (\d+p\d+) \| .*?\| (\d+T\d+Z-\w+) \|$', read(doc).split('## ' + baseline, 1)[1].split('\n## ', 1)[0], re.M))
                for doc in records]
-    require(run_ids[0] == evidence['release']['mode_runs'], 'Incorrect release sessions')
+    require(run_ids[0] == evidence['release_1_1_8']['mode_runs'], 'Incorrect release sessions')
     require(run_ids[0] == run_ids[1] and len(run_ids[0]) == 4, 'Check mode run IDs')
     for path in pairs[0]:
         require('/releases/tag/' + version + ')' in read(path), f'{path}: stale release')

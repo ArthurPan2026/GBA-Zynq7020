@@ -2,7 +2,7 @@
 
 **English** · [简体中文](../zh-CN/input.md) · [Home](../../README.md)
 
-## Library launch options in v1.1.8
+## Library launch options in v1.1.9
 
 Select a game and **press A to start from the beginning by default**. In-game cartridge saves are preserved. Press **Right** in the library for launch options, or B to return.
 
@@ -25,7 +25,7 @@ ROM loading clears game keys and short-press buffers. LVGL continues receiving r
 
 Run `python -m unittest discover -s tests/host -p test_input_handoff.py` for handoff, taps, disconnect and reload.
 
-## Controller setup in v1.1.8
+## Controller setup in v1.1.9
 
 Connect a USB gamepad or its receiver. Press Y or use SW2 to open settings and choose **Controller**. If no menu button works, use BTN2 and BTN1 to move, SW0 to confirm and SW1 to return. The interface defaults to English. The Language setting and controller profiles are stored separately.
 
@@ -72,7 +72,7 @@ Y is the key used to open Settings. Hold Y first and use D-pad Up/Down or the le
 
 Hold Y, then START. An amber return arrow and four LEDs indicate progress. Release either key early to cancel. Completion uses the usual unload and save path. Holding LT alone no longer exits. A learned binding takes priority over the Y shortcut. Use the board controls if that key is occupied. The fallback START and SELECT combination remains visible to the game.
 
-## Audio settings (v1.1.8)
+## Audio settings (v1.1.9)
 
 In the library, press Y to open Settings, select the audio entry and press A. Volume is selected by default. Use Up/Down to select a row and B to go back.
 

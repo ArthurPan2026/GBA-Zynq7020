@@ -23,12 +23,16 @@ if str(ROOT) not in sys.path:
 from scripts.flow.rtl_manifest import RTLBench, RTLManifestError, benches_for_suite
 OUTPUT_DIR = Path(os.environ.get("FPGA_FLOW_OUTPUT_DIR", str(ROOT / "build/fpga-flow")))
 PROJECT = OUTPUT_DIR / "tests/vivado-rtl/gba-zynq7020-rtl.xpr"
-if "FPGA_FLOW_DEPENDENCIES_JSON" in os.environ:
+
+
+def resolve_project():
+    if "FPGA_FLOW_DEPENDENCIES_JSON" not in os.environ:
+        return PROJECT
     dependency_outputs = json.loads(os.environ["FPGA_FLOW_DEPENDENCIES_JSON"]).get("rtl_project", {}).get("outputs", {})
     candidates = [path for path in dependency_outputs if path.endswith("/gba-zynq7020-rtl.xpr")]
     if len(candidates) != 1:
         raise RuntimeError("rtl_project dependency must provide one XPR")
-    PROJECT = ROOT / candidates[0]
+    return ROOT / candidates[0]
 
 
 class RTLRunError(RuntimeError):
@@ -297,6 +301,7 @@ def _run_all(benches: Iterable[RTLBench], vivado: Path, project: Path, output: P
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--suite", required=True)
+    parser.add_argument("--bench", help="Select one CPU bench with a separate evidence directory")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--vivado", default=os.environ.get("VIVADO_BIN", "vivado"))
@@ -305,13 +310,19 @@ def main() -> int:
         parser.error("invalid seed or jobs")
     try:
         benches = benches_for_suite(args.suite, ROOT)
+        if args.bench:
+            benches = tuple(b for b in benches if b.name == args.bench)
+            if args.suite != "cpu" or len(benches) != 1:
+                parser.error("--bench requires exactly one registered CPU test")
     except RTLManifestError as exc:
         print(f"FPGA_FLOW_RTL_MANIFEST_FAILED: {exc}", file=sys.stderr)
         return 2
-    if not PROJECT.is_file():
-        print(f"FPGA_FLOW_RTL_PROJECT_MISSING: {PROJECT}", file=sys.stderr)
+    project = resolve_project()
+    if not project.is_file():
+        print(f"FPGA_FLOW_RTL_PROJECT_MISSING: {project}", file=sys.stderr)
         return 2
-    output = OUTPUT_DIR / "tests/rtl" / args.suite / f"seed-{args.seed}" / "current"
+    scope = args.suite if not args.bench else "focus-" + args.bench
+    output = OUTPUT_DIR / "tests/rtl" / scope / f"seed-{args.seed}" / "current"
     output.mkdir(parents=True, exist_ok=True)
     if args.suite == "system":
         fixture = ROOT / "tests/fixtures/anwj_rom_1m.hex"
@@ -322,7 +333,7 @@ def main() -> int:
         fixture_cache.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(fixture, fixture_cache)
     try:
-        _run_all(benches, Path(args.vivado), PROJECT, output, args.seed, min(args.jobs, 4))
+        _run_all(benches, Path(args.vivado), project, output, args.seed, min(args.jobs, 4))
     except Exception as exc:
         print(f"FPGA_FLOW_RTL_FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2

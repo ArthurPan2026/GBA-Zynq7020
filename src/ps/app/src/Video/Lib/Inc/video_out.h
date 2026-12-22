@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define VIDEO_OUT_VERSION "2.1.0"
+#define VIDEO_OUT_VERSION "2.1.1"
 
 #define VIDEO_OUT_MODE_VIC_1_MASK  (1U << 0)
 #define VIDEO_OUT_MODE_VIC_4_MASK  (1U << 1)

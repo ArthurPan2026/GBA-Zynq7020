@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "kind": "memory",
+  "name": "obj_settings",
+  "source": "src/rtl/gba-core/rtl/gba_gpu_drawer.vhd",
+  "instance": "ilinebuffer_obj_settings",
+  "inputs": {
+    "src/rtl/gba-core/rtl/gba_gpu_drawer.vhd": "4a9376843c87691bc28e7131f28f271155c0c9f92d4d281786e2b5c57f219cd9",
+    "src/rtl/gba-core/rtl/SyncRamDual.vhd": "126a9e71eace640ba6ca0957397617399421e1e25258b2fb1bac069205bd3f32"
+  },
+  "checkpoint": "vivado/gba-zynq7020.runs/impl_1/zynq_gba_system_wrapper_postroute_physopt.dcp",
+  "checkpoint_sha256": "dcd4e37571ffa63aa2ec7870b3d1f14fe78fc9ce61d43f234ec5d251b78d610c",
+  "physical_bits": 18432,
+  "tile_equivalent": 0.5,
+  "port_bindings": {
+    "clk": "clk100",
+    "addr_a": "pixel_x_obj",
+    "datain_a": "pixeldata_obj_settings",
+    "dataout_a": "open",
+    "we_a": "pixel_we_obj_settings",
+    "re_a": "'0'",
+    "addr_b": "linebuffer_addr",
+    "we_b": "'0'",
+    "re_b": "'1'",
+    "dataout_b": "linebuffer_obj_setting"
+  },
+  "proposed_mapping": "Evaluate a single-write single-read memory on clk100 with a registered one-cycle read.",
+  "obligations": [
+    "Prove concurrent A-write/B-read to the same address is unreachable or the result is unobservable. Otherwise verify the vendor collision contract.",
+    "Preserve one-cycle latency, read enable, initialization and reset behavior with the selected primitive and write mode.",
+    "Compare address wrap and line/frame boundaries using matching inputs and pixel traces.",
+    "Audit LUTRAM, SLICEM, placement pressure and timing margins in all modes before adopting any alternative."
+  ]
+}

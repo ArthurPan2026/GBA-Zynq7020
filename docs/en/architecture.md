@@ -18,7 +18,7 @@ The AXI4-Lite base is `0x43020000`. Run `audio status` for rate, route, source o
 
 `gba_pcm_audio_axis.CLEAN=1` enables `ea_held_pcm` with about 2.35 dB of headroom and 128 frames of onset buffering. Isolated sounds shorter than 100 valid samples after silence may be suppressed. Resynthesize with 0 for the original left-aligned pass-through path. The 24-bit format retains filter precision. Source resolution depends on the game and core.
 
-EmbeddedAudioIP 1.0.1 (core revision 3) uses TX, RX and monitor depths of 32, 16 and 32 frames. Playback enables TX only, starts at 24 frames and protects the DAC at 16. The SSM2603 warms up muted. Normal volume changes keep headphone analog code 121 and cap J5 digital gain at −4 dB. Gain changes use 256 frames, or 512 when the difference exceeds 16384 Q15 units (5.33 or 10.67 ms). A separate low-water response fades from the actual gain within eight frames.
+EmbeddedAudioIP 1.1.0 (core revision 4) uses TX, RX and monitor depths of 32, 16 and 32 frames. Playback enables TX only, starts at 24 frames and protects the DAC at 16. The SSM2603 warms up muted. Normal volume changes keep headphone analog code 121 and cap J5 digital gain at −4 dB. Gain changes use 256 frames, or 512 when the difference exceeds 16384 Q15 units (5.33 or 10.67 ms). A separate low-water response fades from the actual gain within eight frames.
 
 When open, user mute and zero volume enter HOLD with the output biased. Shutdown requires two complete valid zero-gain frames before P18 goes low, then waits at least 10 ms. The PS checks the command tag and EPOCH for up to 400 polls spaced 100 µs apart. A timeout inhibits output until reconfiguration. HDMI receives the consumed PCM before gain. In `audio status`, check build 65537, out and fault on the `[AUDIO_GUARD]` line. The low three bits of out report closed (0), playing (3), holding (6) or fault (7). Rail counts in a meter block do not establish analog clipping.
 
@@ -52,7 +52,7 @@ The PL initializes from [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem).
 
 ## Build and observation
 
-Open `vivado/gba-zynq7020.xpr`. FPGAFlow builds hardware, platform, app and boot, reusing hash-matched inputs. Use sibling repositories and `fpga-workspace.toml` for IP updates. Runs live in `build/fpga-flow/runs/`. EmbeddedVideoIP is pinned to 2.1.0, coreRevision 6, `ArthurPanFPGA:video:embedded_video_ip:2.1`. CPU Turbo defaults off.
+Open `vivado/gba-zynq7020.xpr`. FPGAFlow builds hardware, platform, app and boot, reusing hash-matched inputs. Use sibling repositories and `fpga-workspace.toml` for IP updates. Runs live in `build/fpga-flow/runs/`. EmbeddedVideoIP is pinned to 2.1.1, coreRevision 7, `ArthurPanFPGA:video:embedded_video_ip:2.1`. CPU Turbo defaults off.
 
 For EWRAM writes, `gba_memorymux` aligns data and `ddram_mux` places the four byte enables in the appropriate half of the 64-bit bus. Direct and queued requests retain the mask. Other targets retain read-modify-write. ROM, working RAM and saves use distinct access semantics.
 
@@ -85,3 +85,7 @@ With GPIO reads disabled, cartridge instructions remain visible at the port addr
 **Exact-match memory corrections**　One translated A7KJ image leaves an invalid callback on entry. Restoring a single setup instruction skips its translation intro. Two translated U3IJ images place a routine at the GPIO addresses. While the sensor owns the ports, the CPU can fetch sensor data there. The loader relocates the three entry instructions to verified aligned padding and preserves the target and return addresses, leaving the light sensor and RTC enabled.
 
 Both rules check length, game code, entry signature and full SHA-256. They edit only the DDR copy. Save and RTC identities refer to the original bytes. Define `PS_CART_STARTUP_FIXES=0` to disable both. [Replay procedure and model limits](../../tests/compat/README.md)
+
+## Built-in BIOS decompression guard
+
+SWI 0x11 and 0x12 return before reading a length from a source below 0x02000000. This prevents a null resource pointer from treating the reset vector as a length and overwriting EWRAM. External BIOS images supply their own handlers.

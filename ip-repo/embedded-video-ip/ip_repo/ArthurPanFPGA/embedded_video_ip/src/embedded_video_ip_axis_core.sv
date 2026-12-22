@@ -96,23 +96,27 @@ module embedded_video_ip_axis_core #(
   logic stream_fire;
   logic [31:0] status_value;
 
+  // Compute all allowable modes on the size write. A subsequent control
+  // write only selects a bit, even if its W beat arrived before AW.
+  function automatic logic [8:0] matching_modes(input logic [31:0] size);
+    evip_modes::raster_t r;
+    for (int i = 0; i < 9; i++) begin
+      r = evip_modes::timing(i[3:0]);
+      matching_modes[i] = OUTPUT_MODE_MASK[i] &&
+          (r.width <= MAX_INPUT_WIDTH) && (r.height <= MAX_INPUT_HEIGHT) &&
+          (size == {4'b0, r.height, 4'b0, r.width});
+    end
+  endfunction
+
+  logic [8:0] size_modes;
   function automatic logic candidate_valid(
     input logic [31:0] candidate_control,
-    input logic [31:0] candidate_size
+    input logic [8:0] modes
   );
     logic [3:0] mode_value;
-    logic [15:0] width_value, height_value;
-    evip_modes::raster_t r;
     begin
       mode_value = candidate_control[12:9];
-      r = evip_modes::timing(mode_value);
-      width_value = candidate_size[15:0];
-      height_value = candidate_size[31:16];
-      candidate_valid = (mode_value < 9) && OUTPUT_MODE_MASK[mode_value] &&
-                        (width_value == {4'd0, r.width}) &&
-                        (height_value == {4'd0, r.height}) &&
-                        (width_value <= MAX_INPUT_WIDTH) &&
-                        (height_value <= MAX_INPUT_HEIGHT) &&
+      candidate_valid = (mode_value < 9) && modes[mode_value] &&
                         !(DVI_ONLY && (candidate_control[3] ||
                                        candidate_control[4] ||
                                        candidate_control[5])) &&
@@ -144,7 +148,7 @@ module embedded_video_ip_axis_core #(
       (input_size_reg[15:0] <= MAX_INPUT_WIDTH) &&
       (input_size_reg[31:16] <= MAX_INPUT_HEIGHT);
   wire current_config_valid = candidate_dimensions_valid &&
-                              candidate_valid(control_reg, input_size_reg);
+                              candidate_valid(control_reg, size_modes);
 
   always_comb begin
     s_axi_awready = !aw_saved && !s_axi_bvalid;
@@ -219,6 +223,7 @@ module embedded_video_ip_axis_core #(
     if (!aresetn) begin
       control_reg <= 32'd0;
       input_size_reg <= {16'd480, 16'd640};
+      size_modes <= matching_modes({16'd480, 16'd640});
       audio_gain_reg <= 17'd32768;
       audio_underflow_sticky <= 1'b0;
       audio_overflow_sticky <= 1'b0;
@@ -259,7 +264,7 @@ module embedded_video_ip_axis_core #(
             logic candidate_ok;
             config_fields_changed = (candidate_control[12:9] != control_reg[12:9]) ||
                                     (candidate_control[4:3] != control_reg[4:3]);
-            candidate_ok = candidate_valid(candidate_control, input_size_reg);
+            candidate_ok = candidate_valid(candidate_control, size_modes);
             if ((config_fields_changed && (video_mode_busy || !candidate_control[7])) ||
                 (candidate_control[7] && !candidate_ok) ||
                 (candidate_control[5] &&
@@ -284,6 +289,7 @@ module embedded_video_ip_axis_core #(
               bresp_reg <= 2'b10;
             end else begin
               input_size_reg <= merged_size;
+              size_modes <= matching_modes(merged_size);
             end
           end
           REG_AUDIO_GAIN_Q15: begin

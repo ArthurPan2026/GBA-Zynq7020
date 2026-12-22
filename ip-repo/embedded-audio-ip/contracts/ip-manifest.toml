@@ -1,11 +1,11 @@
 name = "EmbeddedAudioIP"
 repository = "ArthurPan2026/EmbeddedAudioIP"
-version = "1.0.1"
+version = "1.1.0"
 vivado = "2025.2.1"
 expected_vlnv = "ArthurPanFPGA:audio:embedded_audio_ip:1.0"
-expected_core_revision = 3
-ip_asset = "EmbeddedAudioIP-1.0.1-vivado-2025.2.1.zip"
-ps_asset = "EmbeddedAudioIP-PS-Zynq7000-1.0.1.zip"
+expected_core_revision = 4
+ip_asset = "EmbeddedAudioIP-1.1.0-vivado-2025.2.1.zip"
+ps_asset = "EmbeddedAudioIP-PS-Zynq7000-1.1.0.zip"
 ip_prefix = "embedded-audio-ip"
 ps_prefix = "embedded-audio-ip-ps-zynq7000/Audio/Lib"
 component_xml_path = "embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml"

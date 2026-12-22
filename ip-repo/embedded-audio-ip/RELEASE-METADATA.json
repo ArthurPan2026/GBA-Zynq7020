@@ -1,8 +1,8 @@
 {
-  "version": "1.0.1",
+  "version": "1.1.0",
   "vlnv": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
-  "core_revision": 3,
+  "core_revision": 4,
   "vivado_version": "2025.2.1",
-  "source_commit": "tree-sha256:fea3484605dfc506f78fba365fc446ec12e719c93c9867c3fdb62a5bd95604fd",
-  "canonical_source_sha256": "fea3484605dfc506f78fba365fc446ec12e719c93c9867c3fdb62a5bd95604fd"
+  "source_commit": "tree-sha256:9d945481be98ecb04fcd9f0720aa35bccd30204776b17b97aa74876828066a78",
+  "canonical_source_sha256": "9d945481be98ecb04fcd9f0720aa35bccd30204776b17b97aa74876828066a78"
 }

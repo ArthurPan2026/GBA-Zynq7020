@@ -2,6 +2,12 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.9 (2026-12-22)
+
+- Fixes the long pause and corrupted backgrounds when starting a new game in Yoshi’s Island. The embedded BIOS checks the source address before reading an LZ77 header. No ROM patch is needed.
+- Integrates EmbeddedAudioIP v1.1.0 and EmbeddedVideoIP v2.1.1. Adds focused validation and shared budgets for FPGAFlow v2.0.1.
+- JTAG testing used the same bitstream and the application before its version bump. The release application and boot image were rebuilt. Flash programming and cold boot of this image remain unverified. At 1080p60 there are nine serializer pulse-width exceptions, worst −0.320 ns.
+
 ## v1.1.8 (2026-12-18)
 
 - Start fresh by default with A in the library or `rom load` over UART. This fixes unexpected checkpoint restores in MechPlatoon and preserves cartridge saves and snapshots.

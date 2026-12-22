@@ -1,6 +1,8 @@
-@ TODO: check if source address is valid (>= 0x02000000)
+@ Ignore low source addresses before reading a length from the BIOS vectors.
 
 swi_LZ77UnCompWrite8bit:
+    cmp r0, #0x02000000
+    bxlo lr
     stmfd sp!, {r3 - r6}
 
     @ Read header word:
@@ -68,6 +70,8 @@ swi_LZ77UnCompWrite8bit:
     bx lr
 
 swi_LZ77UnCompWrite16bit:
+    cmp r0, #0x02000000
+    bxlo lr
     stmfd sp!, {r3 - r7}
 
     @ Read header word:

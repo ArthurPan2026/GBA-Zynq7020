@@ -2,6 +2,20 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.9 release verification
+
+A fresh FILE A reached the first Chinese dialogue. All 38,400 native pixels matched the offline reference at RGB5 precision. HDMI frame errors, DMA errors and audio underruns were zero. The four-mode rates are historical. The resource chart compares v1.1.8 and v1.1.9 after routing.
+
+JTAG testing used the same bitstream and the application before its version bump. The release application and boot image were rebuilt. Flash programming and cold boot of this image remain unverified. At 1080p60 there are nine serializer pulse-width exceptions, worst −0.320 ns.
+
+WNS +0.508 ns · WHS +0.234 ns · TNS/THS 0 · BOOT.BIN 9,610,352 B
+
+| Artifact | Run | SHA-256 |
+|---|---|---|
+| bitstream.bit | 20261222T002945Z-0ae95598af | `e062631fa7ee7671b73a3d9168245d9fbbc34e513ce31ffd96415cee46a408f8` |
+| app.elf | 20261222T025122Z-9dead72971 | `c46fc998e2d83667ac34828765ab38d4f709a526ba6acb582cf145d0475ec0f8` |
+| BOOT.BIN | 20261222T025147Z-b32a8d5b86 | `8b0209c3a813d2b93bd75877e889742f1e6b4051ea22c0b6092a70f0037dfd32` |
+
 ## v1.1.8 release verification
 
 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.8/BOOT.BIN) contains 9,607,664 bytes. SHA-256 is `584d3ad9d2c91b8b0304adbd617c11428d9e61043164a5a7a0af079f6bd42ed0`. Application run `20261218T101304Z-9748d1fc11` and boot run `20261218T101321Z-1d307d03f1` reuse the v1.1.7 bitstream and FSBL.

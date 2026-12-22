@@ -150,13 +150,18 @@ module ea_engine #(
  assign fault={error_sync[1],ENABLE_MONITOR && tx_commit && !tap_room,
                rx_in && !rx_space,observe && played[49]};
  reg [15:0] watchdog;
- reg primed;
+ reg primed,watchdog_expired;
  always @(posedge aclk or negedge up)
-   if(!up) begin watchdog<=0; primed<=0; end
+   if(!up) begin watchdog<=0; primed<=0; watchdog_expired<=0; end
    else begin
-     if(observe) watchdog<=0;
-     else if(!(&watchdog)) watchdog<=watchdog+1'b1;
-     if(!tx_run || (&watchdog)) primed<=0;
+     // Register the terminal predicate in parallel with the counter.
+     // Match its original assertion edge and saturate until observation.
+     if(observe) begin watchdog<=0; watchdog_expired<=0; end
+     else if(!watchdog_expired) begin
+       watchdog<=watchdog+1'b1;
+       watchdog_expired<=watchdog==16'hfffe;
+     end
+     if(!tx_run || (watchdog_expired)) primed<=0;
      else if(observe) primed<=played[48];
    end
  wire allow=control[3] && !control[2];
@@ -167,7 +172,7 @@ module ea_engine #(
    else if(allow) speaker<=1;
    else if(quiet) speaker<=0;
  ea_output_ctrl #(RATE) outputs(aclk,up,managed,tx_run && safe,allow,filled,low,primed,
-    observe,played[50],error_sync[1],&watchdog,ramp==0,{4'b0,out_cfg[5:2]},
+    observe,played[50],error_sync[1],watchdog_expired,ramp==0,{4'b0,out_cfg[5:2]},
     out_cmd,out_submit,out_valid,audible,managed_pin,out_status,out_fault);
  assign codec_muten=up && lock_seen && (managed ? managed_pin :
     ((safe?speaker:allow) && tx_run && primed && !error_sync[1]));

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "project": "gba-zynq7020",
+  "part": "xc7z020clg400-1",
+  "top": "zynq_gba_system_wrapper",
+  "stage": "hardware",
+  "policy": "scripts/flow/qor_policy.toml",
+  "scenario_script": "scripts/vivado/profile_timing_scenarios.tcl",
+  "static_mmcm": {
+    "multiplier": 54,
+    "generated_clock_prefix": "evip_",
+    "clock_group": "evip_runtime_modes",
+    "remove_clocks": 20,
+    "mmcm": "serializer_mmcm",
+    "selector": "video_output/clocks/low_reference",
+    "pins": [
+      "video_output/clocks/u_tmds_bufio/O",
+      "video_output/clocks/u_serdes_bufr/O",
+      "video_output/clocks/logic_pixel_buffer/O",
+      "video_output/clocks/serial_monitor_buffer/O"
+    ]
+  }
+}

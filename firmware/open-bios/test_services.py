@@ -68,6 +68,11 @@ identity=struct.pack('<hhhh',256,0,0,256)
 assert run(14,SRC,DST,1,data=bytes(12)+struct.pack('<hhI',256,256,0))[0].mem_read(DST,8)==identity
 assert run(15,SRC,DST,1,2,data=struct.pack('<hhI',256,256,0))[0].mem_read(DST,8)==identity
 literal = bytes([16,8,0,0,0])+b'ABCDEFGH'
+for n in (17,18):
+    for source in (0, 4, 0x3ffc, 0x01000000, 0x01fffffc):
+        u,writes = run(n,source,DST)
+        assert u.mem_read(DST,64) == b'Z'*64 and not writes
+print('LZ77 low-address guards: 10 cases passed')
 assert run(17,SRC,DST,data=literal)[0].mem_read(DST,8)==b'ABCDEFGH'
 assert run(18,SRC,DST,data=literal)[1] == [
     (DST+2*i, v) for i,v in enumerate(struct.unpack('<4H', b'ABCDEFGH'))]

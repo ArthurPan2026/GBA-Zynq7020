@@ -1,0 +1,360 @@
+{
+  "version": 1,
+  "explicit_suites": [],
+  "stages": {
+    "focus_policy": {
+      "action": "host",
+      "contract": "f0d89bc1255a2990763d23aa0c0f6e928c83e77484051f2eb3723679870a270e",
+      "reserve_mib": 512,
+      "cold_seconds": 8,
+      "covers": ["flow.metadata", "workspace.sequence", "obj.model", "impl.scope"],
+      "scripts": {
+        "scripts/flow/check_policy.py": "e78ffe19e955c5e1a21ae160d442f83f93eeea968a4780471874edd04f992438",
+        "tests/flow/test_impl_scope.py": "aec6ff52803dfd67d33da8352c06b90cad4868d085592667df4df81a967d9b63",
+        "tests/flow/test_obj_settings_window.py": "8151afbf5c374a446eed3e2182f39a5b09d04f8a08324c041f2807ebb106e899",
+        "tests/flow/test_fpga_flow_integration.py": "bf25216469e046069205a31f3c89285eb2ee29d9cc7e339652f0fc079a4e26fc"
+      }
+    },
+    "focus_dispatch": {
+      "action": "host",
+      "contract": "213e2c27a0ac6463dc7adcc464ef224ca70a4ddc8c8bf3b2cc7c4c1f040e7519",
+      "reserve_mib": 256,
+      "cold_seconds": 5,
+      "covers": ["cpu.bench.selection", "cpu.output.isolation"],
+      "scripts": {
+        "scripts/flow/test_dispatch.py": "345f9792c93c6c684b61813c3a1137111162be18b3443cec7143f48e00f72eb8",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b",
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5"
+      }
+    },
+    "rtl_formal": {
+      "contract": "1c2dcfcd9a56de60e440bbbc6d4c06722619e74d7c84856441db16bdcf65e714",
+      "action": "formal",
+      "workers": 1,
+      "reserve_mib": 2048,
+      "scripts": {
+        "tests/formal/rtl/run_rtl_formal.py": "3139aea84044db387ca8c6829909ea75a60edb974efafeaa8bbcc4e82c338565"
+      },
+      "cold_seconds": 900,
+      "covers": [
+        "rtl.formal"
+      ]
+    },
+    "rtl_core_formal": {
+      "contract": "32f1fed5aabbc4e900933d2d7e72f080a3a8b92018217d32cc573cfe2faa9e5d",
+      "action": "formal",
+      "workers": 1,
+      "reserve_mib": 2048,
+      "scripts": {
+        "tests/formal/gba_core/run_gba_core_formal.py": "d0151361c2f98565dea63efb66f5951ee4c3fe915f5a8f0995643e4fbba0b4e7"
+      },
+      "cold_seconds": 900,
+      "covers": [
+        "core.formal"
+      ]
+    },
+    "ps_cts_formal": {
+      "contract": "6c970381d95837014cae0bf78cdd9961bbb92f3ce97be215157d33bbf508d960",
+      "action": "formal",
+      "workers": 1,
+      "reserve_mib": 2048,
+      "scripts": {
+        "tests/formal/verify_ps_cts_model.py": "56ba6438521003c00981e1d769eadbcde93d7ba570b53a882b91181609cada0f"
+      }
+    },
+    "host_regression": {
+      "contract": "d077ff65f39a3b0fd83ed5a2e81ef4ba622d5ccddc68cc1b26f8115f59d8bed2",
+      "action": "host",
+      "workers": 1,
+      "reserve_mib": 512,
+      "scripts": {
+        "scripts/flow/generate_hw_contract.py": "fbd3adc5d221c027c71b10f52aafde3c2ab93fc7af64d939b58dc6a76fbb2921",
+        "scripts/flow/run_host_regression.py": "7063b7356b380f57c7f327cebc8075e326da4604d4777ff61a3561d313bb2c17",
+        "tests/host/test_input_handoff.py": "7ec2ad2ffa94a147be6e2ae66b465596415cf47165344e1ae26e3a24d9cbf696"
+      },
+      "cold_seconds": 45,
+      "covers": [
+        "ps.host"
+      ]
+    },
+    "rtl_project": {
+      "contract": "5ada2aa56ad24b9d26d991f5aac5d0635d5072a110f77c6c144a6677aae40e55",
+      "action": "xsim",
+      "workers": 1,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/generate_hw_contract.py": "fbd3adc5d221c027c71b10f52aafde3c2ab93fc7af64d939b58dc6a76fbb2921",
+        "scripts/flow/rtl_project.py": "f8d658bee705714a684dd20393c5a14559a0791ad133f908a1fab3338ac9edca",
+        "scripts/vivado/bd_ip_maintenance.tcl": "5eebdc57f0735ad6d377c2b1b602afd017e90dd57357a6a69e940f20c6898e29",
+        "scripts/vivado/embedded_video_ip_bd.tcl": "dc55697fa61ec6fc0f0f0757e75739a508f1de348f60af1b1a457ac60caad6ce",
+        "scripts/vivado/embedded_video_ip_consumer.tcl": "7faaf4dfc186f737c218374cb4d914a440d8268dce9424e2c5cd5ed6db36a146",
+        "scripts/vivado/enable_bitstream_compression.tcl": "d2e72a55a1fde7484f39105cf1544ac6b9a729cd038059ae7996b2e9cbaca41b",
+        "scripts/vivado/rebuild_project.tcl": "0a9fb1d0fca061aa960d3ff842f7f1557bd9aab29b80d6fa8eab229674cd337d"
+      },
+      "cold_seconds": 150,
+      "covers": [
+        "xsim.project"
+      ]
+    },
+    "rtl_smoke": {
+      "contract": "7d2521b585f3be7881e9eec4fad6122e4ca79a24c79f6caa1350a941bf477f9a",
+      "action": "xsim",
+      "workers": 2,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 220,
+      "covers": [
+        "rtl.smoke"
+      ]
+    },
+    "rtl_top_smoke": {
+      "contract": "f20701ff1bb7342b578fb9f3d65c3c3ecb357fd8e137427f7f9678f258368b9a",
+      "action": "xsim",
+      "workers": 2,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 240,
+      "covers": [
+        "top.smoke"
+      ]
+    },
+    "rtl_memory": {
+      "contract": "14909e94ba5730e53be69203a5b7c5ab3402014af897892b9e8a28ab123b72f2",
+      "action": "xsim",
+      "workers": 2,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 600,
+      "covers": [
+        "memory"
+      ]
+    },
+    "rtl_cpu": {
+      "contract": "f84523b14db44f2b94c1d28f6aa03987b1d3163c159a26503036b6ff655a5918",
+      "action": "xsim",
+      "workers": 2,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 900,
+      "covers": [
+        "cpu.regression",
+        "dma",
+        "irq",
+        "state"
+      ]
+    },
+    "rtl_system": {
+      "contract": "8386da3d85e4a683716b32f322b1c75a2314cf90f6a80c614e479632939abffe",
+      "action": "xsim",
+      "workers": 2,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 960,
+      "covers": [
+        "boot.dma3",
+        "boot.thumb",
+        "boot.pc"
+      ]
+    },
+    "focus_bios": {
+      "contract": "18f3cd7dd8bee507354d45c875157d328e806db712e098211c2bd4c10f5f758b",
+      "action": "host",
+      "workers": 1,
+      "reserve_mib": 512,
+      "scripts": {
+        "scripts/flow/check_focus.py": "3bfeebb4eee2b47d9690a4369f33607d67efc996a285d424c2abf30bb68e2bc6",
+        "firmware/open-bios/build.py": "0dee1ce713074e4924d893a4acff27879d5247f5599cb5cfc2f9133501b2e405",
+        "firmware/open-bios/test_services.py": "e92bd8c68b8a2876183d1f9a27f31aeb54a838ab17af0514eccd683c62d24bce",
+        "firmware/open-bios/test_reset.py": "5e6ab5d60b0f8ab9c41157b4951a1bdc11984934e6ed4f4ad978e2ac648ddca7"
+      },
+      "cold_seconds": 12,
+      "covers": [
+        "bios.image",
+        "bios.swi11",
+        "bios.swi12",
+        "bios.reset"
+      ]
+    },
+    "focus_docs": {
+      "contract": "ba7587c9a782c22a54f12605e9339ed6b87c614c148432a30ed71171601f7692",
+      "action": "host",
+      "workers": 1,
+      "reserve_mib": 512,
+      "scripts": {
+        "scripts/flow/check_focus.py": "3bfeebb4eee2b47d9690a4369f33607d67efc996a285d424c2abf30bb68e2bc6",
+        "scripts/check_docs.py": "9bf6ef2432dcb496c2710af74eda53ed7815d8141767653bd6a51be05f5fbd7d"
+      },
+      "cold_seconds": 6,
+      "covers": [
+        "docs"
+      ]
+    },
+    "focus_interfaces": {
+      "contract": "903e331f311ceb6676ff83fa808bffb051dbdd23965eabdc44ff3c3c0a1f5819",
+      "action": "host",
+      "workers": 1,
+      "reserve_mib": 512,
+      "scripts": {
+        "scripts/flow/check_focus.py": "3bfeebb4eee2b47d9690a4369f33607d67efc996a285d424c2abf30bb68e2bc6",
+        "tests/flow/test_installed_interfaces.py": "e73434dac49e204d86dccafd84819254ba72225af4401b9f828f3ee677b424c6"
+      },
+      "cold_seconds": 5,
+      "covers": [
+        "ip.lock",
+        "bd.audio_monitor",
+        "bd.pcm"
+      ]
+    },
+    "focus_cart_probe": {
+      "contract": "0bb0ab1f2a8c85303f84655df0428636d83eb1bb60bf59af6d608d3dd4148708",
+      "action": "xsim",
+      "workers": 1,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 180,
+      "covers": [
+        "tb_cart_probe"
+      ]
+    },
+    "focus_state_commit": {
+      "contract": "d93275c9f791ccb8a1fec230d9b272b3007b4e3f432f60990f532c4f7e66f921",
+      "action": "xsim",
+      "workers": 1,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 180,
+      "covers": [
+        "tb_state_commit"
+      ]
+    },
+    "focus_snapshot_pacing": {
+      "contract": "2b7382118277dfa45cf51255bc62c5c568239694b9231566c19034ea4ff688e2",
+      "action": "xsim",
+      "workers": 1,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 180,
+      "covers": [
+        "tb_snapshot_pacing"
+      ]
+    },
+    "focus_gba_core_irq_bios_gpio": {
+      "contract": "df4a69b4173d8ce8afb65a9408a8252eb9dda54e79dfc78a38e78b00a1c64ccc",
+      "action": "xsim",
+      "workers": 1,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 180,
+      "covers": [
+        "tb_gba_core_irq_bios_gpio"
+      ]
+    },
+    "focus_gba_core_thumb_dma_timer_sound": {
+      "contract": "57aa8200a5664614309b9a37b15f1b163c1cd110819ca5b6a8cf1f3bd008f493",
+      "action": "xsim",
+      "workers": 1,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 180,
+      "covers": [
+        "tb_gba_core_thumb_dma_timer_sound"
+      ]
+    },
+    "focus_gba_core_save_gpu_golden": {
+      "contract": "e190d02d9e45b4636a1814745bae7d46ecfa1c76169a41118949a56993772709",
+      "action": "xsim",
+      "workers": 1,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 180,
+      "covers": [
+        "tb_gba_core_save_gpu_golden"
+      ]
+    },
+    "rtl_audio_profile": {
+      "contract": "3383f4311441e399f1b6527c23f2fe8d3ab9a74a96dd355b9bb8347756c7268e",
+      "action": "xsim",
+      "workers": 2,
+      "reserve_mib": 3072,
+      "scripts": {
+        "scripts/flow/rtl_manifest.py": "29978067216de8f92f4c535df176e225db676a24c6cce253bea9af822890e2e5",
+        "scripts/flow/run_rtl_manifest.py": "8c95911a3cc5b59c60cac8e726b3dc276d03ecd88c2614fdb80f9de64a08103b"
+      },
+      "cold_seconds": 155,
+      "covers": [
+        "hdmi.pcm.rates"
+      ]
+    }
+  },
+  "dispatch": {
+    "guard_stages": [
+      "rtl_formal",
+      "rtl_core_formal",
+      "rtl_project",
+      "rtl_smoke",
+      "rtl_top_smoke",
+      "rtl_memory",
+      "rtl_cpu",
+      "rtl_system",
+      "focus_cart_probe",
+      "focus_state_commit",
+      "focus_snapshot_pacing",
+      "focus_gba_core_irq_bios_gpio",
+      "focus_gba_core_thumb_dma_timer_sound",
+      "focus_gba_core_save_gpu_golden",
+      "rtl_audio_profile"
+    ],
+    "separate_builds": [
+      "hardware",
+      "platform",
+      "app"
+    ],
+    "focus_rules": [
+      "local_policy",
+      "runner_contract",
+      "bios_image",
+      "documentation",
+      "audio_integration",
+      "embedded_video_ip_rtl",
+      "bench_cart_probe",
+      "bench_state_commit",
+      "bench_snapshot_pacing",
+      "bench_gba_core_irq_bios_gpio",
+      "bench_gba_core_thumb_dma_timer_sound",
+      "bench_gba_core_save_gpu_golden"
+    ]
+  }
+}

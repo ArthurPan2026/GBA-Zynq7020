@@ -7,7 +7,11 @@ module ea_meter(
  output reg [23:0] peak_l,peak_r);
  reg pending;
  reg [9:0] n;
- reg [41:0] sum_l,sum_r;
+ // 1024 * (-32768)^2 = 2^40, including a full negative rail block.
+ reg [40:0] sum_l,sum_r;
+ function automatic [23:0] magnitude(input [23:0] x);
+   magnitude=(x ^ {24{x[23]}}) + {{23{1'b0}},x[23]};
+ endfunction
  reg [31:0] sq_l,sq_r;
  reg [23:0] mag_l,mag_r,max_l,max_r;
  wire signed [15:0] l=pcm[23:8],r=pcm[47:32];
@@ -21,8 +25,8 @@ module ea_meter(
      pending<=commit;
      if(commit) begin
        sq_l<=l*l;sq_r<=r*r;
-       mag_l<=pcm[23]?-pcm[23:0]:pcm[23:0];
-       mag_r<=pcm[47]?-pcm[47:24]:pcm[47:24];
+       mag_l<=magnitude(pcm[23:0]);
+       mag_r<=magnitude(pcm[47:24]);
        if(pcm[23:0]==24'h800000 || pcm[23:0]==24'h7fffff ||
           pcm[47:24]==24'h800000 || pcm[47:24]==24'h7fffff) rails<=rails+1'b1;
      end

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "suites": {
+    "pacing": {
+      "top": "tb_snapshot_pacing",
+      "sources": [
+        "src/rtl/gba-core/rtl/gba_statemanager.vhd",
+        "tests/rtl/tb_snapshot_pacing.vhd"
+      ],
+      "pass": "TEST_PASS: tb_snapshot_pacing",
+      "backends": [
+        "ghdl",
+        "xsim"
+      ],
+      "four_state": true,
+      "vendor": false,
+      "timeout": 180,
+      "design_sources": [
+        "src/rtl/gba-core/rtl/gba_statemanager.vhd"
+      ]
+    }
+  }
+}

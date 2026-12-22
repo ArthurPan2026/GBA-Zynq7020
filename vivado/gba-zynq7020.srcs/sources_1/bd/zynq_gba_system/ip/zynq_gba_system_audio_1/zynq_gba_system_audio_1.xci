@@ -4,7 +4,7 @@
     "xci_name": "zynq_gba_system_audio_1",
     "cell_name": "audio",
     "component_reference": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
-    "ip_revision": "3",
+    "ip_revision": "4",
     "gen_directory": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_audio_1",
     "parameters": {
       "component_parameters": {
@@ -47,7 +47,7 @@
       },
       "runtime_parameters": {
         "IPCONTEXT": [ { "value": "IP_Integrator" } ],
-        "IPREVISION": [ { "value": "3" } ],
+        "IPREVISION": [ { "value": "4" } ],
         "MANAGED": [ { "value": "TRUE" } ],
         "OUTPUTDIR": [ { "value": "../../../../../../gba-zynq7020.gen/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_audio_1" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
@@ -312,5 +312,5 @@
       }
     }
   },
-  "checksum": "544ffbf9"
+  "checksum": "8183ccc8"
 }

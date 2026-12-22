@@ -220,7 +220,7 @@ vivado = "2025.2.1"
 component_xml = "ip-repo/embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml"
 metadata = ["ip-repo/embedded-audio-ip/VERSION", "ip-repo/embedded-audio-ip/RELEASE-METADATA.json", "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "ip-repo/embedded-audio-ip"
-version = "1.0.1"
+version = "1.1.0"
 
 [dependencies.embedded_audio_ip_hardware.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -230,7 +230,7 @@ vivado = "2025.2.1"
 [dependencies.embedded_audio_ip_ps_zynq7000]
 metadata = ["ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"]
 package_dir = "src/ps/app/src/Audio/Lib"
-version = "1.0.1"
+version = "1.1.0"
 
 [dependencies.embedded_audio_ip_ps_zynq7000.provenance]
 lock_file = "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json"
@@ -240,7 +240,7 @@ platform = "zynq7000"
 component_xml = "ip-repo/embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/component.xml"
 metadata = ["ip-repo/embedded-video-ip/VERSION", "ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/PACKAGE_METADATA.json", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds.xml", "ip-repo/embedded-video-ip/ip_repo/if/tmds_v1_0/tmds_rtl.xml", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
 package_dir = "ip-repo/embedded-video-ip"
-version = "2.1.0"
+version = "2.1.1"
 
 [dependencies.embedded_video_ip_hardware.provenance]
 lock_file = "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"
@@ -251,7 +251,7 @@ vlnv = "ArthurPanFPGA:video:embedded_video_ip:2.1"
 [dependencies.embedded_video_ip_ps_zynq7000]
 metadata = ["ip-repo/embedded-video-ip/RELEASE-METADATA.json", "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"]
 package_dir = "src/ps/app/src/Video/Lib"
-version = "2.1.0"
+version = "2.1.1"
 
 [dependencies.embedded_video_ip_ps_zynq7000.provenance]
 lock_file = "ip-repo/embedded-video-ip-DEPENDENCY-LOCK.json"
@@ -271,10 +271,66 @@ vivado_project = "vivado/gba-zynq7020.xpr"
 default_mode = "fast"
 fast_suites = []
 
+[iteration.rules.bench_cart_probe]
+paths = ["tests/rtl/tb_cart_probe.vhd"]
+suites = ["focus-cart-probe"]
+functional = true
+
+[iteration.rules.bench_state_commit]
+paths = ["tests/rtl/tb_state_commit.vhd"]
+suites = ["focus-state-commit"]
+functional = true
+
+[iteration.rules.bench_snapshot_pacing]
+paths = ["tests/rtl/tb_snapshot_pacing.vhd"]
+suites = ["focus-snapshot-pacing"]
+functional = true
+
+[iteration.rules.bench_gba_core_irq_bios_gpio]
+paths = ["tests/rtl/tb_gba_core_irq_bios_gpio.vhd"]
+suites = ["focus-gba-core-irq-bios-gpio"]
+functional = true
+
+[iteration.rules.bench_gba_core_thumb_dma_timer_sound]
+paths = ["tests/rtl/tb_gba_core_thumb_dma_timer_sound.vhd"]
+suites = ["focus-gba-core-thumb-dma-timer-sound"]
+functional = true
+
+[iteration.rules.bench_gba_core_save_gpu_golden]
+paths = ["tests/rtl/tb_gba_core_save_gpu_golden.vhd"]
+suites = ["focus-gba-core-save-gpu-golden"]
+functional = true
+
+[iteration.rules.local_policy]
+paths = ["scripts/flow/check_policy.py", "tests/flow/test_impl_scope.py", "tests/flow/test_obj_settings_window.py", "verification.json", "candidates.json", "simulation.json", "timing-scenes.json", "fpga-workspace.toml"]
+suites = ["focus-policy"]
+functional = false
+
+[iteration.rules.runner_contract]
+paths = [".github/workflows/vivado-rtl.yml", "scripts/flow/run_rtl_manifest.py", "scripts/flow/test_dispatch.py", "scripts/flow/rtl_manifest.py"]
+suites = ["focus-dispatch"]
+functional = true
+
+[iteration.rules.bios_image]
+paths = ["firmware/open-bios/**", "src/rtl/gba-core/rtl/gba_bios.mem"]
+suites = ["focus-bios"]
+functional = true
+
+[iteration.rules.documentation]
+paths = ["README*.md", "docs/**"]
+suites = ["focus-docs"]
+functional = false
+
+[iteration.rules.audio_integration]
+paths = ["ip-repo/embedded-audio-ip/**", "ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json", "vivado/**/*.xci", "fpga-flow.lock", "fpga-ip.toml"]
+suites = ["focus-interfaces", "gba-audio-profile"]
+stages = ["hardware", "platform", "app"]
+functional = true
+
 [iteration.rules.embedded_video_ip_rtl]
 paths = ["ip-repo/embedded-video-ip/**", "src/rtl/video/**", "vivado/gba-zynq7020.xpr", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/zynq_gba_system.bd", "vivado/gba-zynq7020.srcs/sources_1/bd/zynq_gba_system/ip/zynq_gba_system_hdmi_video_pipeline_3/zynq_gba_system_hdmi_video_pipeline_3.xci"]
 stages = ["hardware", "platform", "app"]
-suites = ["host-regression"]
+suites = ["host-regression", "focus-interfaces"]
 functional = true
 
 [iteration.rules.gba_flow_hardware_adapter]
@@ -337,7 +393,9 @@ functional = true
 
 [iteration.rules.gba_core_vhdl]
 paths = [
-  "src/rtl/gba-core/rtl/**",
+  "src/rtl/gba-core/rtl/*.vhd", "src/rtl/gba-core/rtl/*.vhdl",
+  "src/rtl/gba-core/rtl/*.v", "src/rtl/gba-core/rtl/*.sv",
+  "src/rtl/gba-core/rtl/*.vh", "src/rtl/gba-core/rtl/*.svh",
   "tests/formal/gba_core/**"
 ]
 suites = ["rtl-core-formal", "rtl-cpu", "rtl-memory"]
@@ -359,7 +417,7 @@ description = "Migrated FPGA project"
 id = "gba-zynq7020"
 name = "GBA-Zynq7020"
 profile = "custom"
-version = "1.1.8"
+version = "1.1.9"
 
 [release]
 optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "rtl-legacy-unit", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]
@@ -1637,10 +1695,10 @@ xsa = "build/fpga-flow/artifacts/hardware.xsa"
 [workflow.bundle.dependencies]
 led_controller = "1.0.0"
 board_profile = "zybo_z7_20"
-embedded_audio_ip_hardware = "1.0.1"
-embedded_audio_ip_ps_zynq7000 = "1.0.1"
-embedded_video_ip_hardware = "2.1.0"
-embedded_video_ip_ps_zynq7000 = "2.1.0"
+embedded_audio_ip_hardware = "1.1.0"
+embedded_audio_ip_ps_zynq7000 = "1.1.0"
+embedded_video_ip_hardware = "2.1.1"
+embedded_video_ip_ps_zynq7000 = "2.1.1"
 
 [workflow.flow]
 default_target = "zybo_z7_20"
@@ -2427,6 +2485,111 @@ toolchains = ["python", "vivado", "vitis"]
 [workflow.stages.platform.env]
 FPGA_FLOW_VITIS_VERSION = "2025.2.1"
 
+[workflow.stages.focus_policy]
+kind = "test"
+command = ["python3.15", "scripts/flow/check_policy.py"]
+inputs = ["scripts/flow/check_policy.py", "tests/flow/test_impl_scope.py", "tests/flow/test_obj_settings_window.py", "tests/flow/test_fpga_flow_integration.py", "fpga-workspace.toml", "fpga-project.toml", "verification.json", "candidates.json", "simulation.json", "timing-scenes.json", "src/rtl/**", "scripts/vivado/build_bitstream.tcl", "scripts/flow/qor_policy.toml", "scripts/vivado/profile_timing_scenarios.tcl", "scripts/flow/*.py", "tests/rtl/tb_snapshot_pacing.vhd"]
+outputs = ["build/fpga-flow/tests/focus/policy.log"]
+success_markers = ["POLICY_PASS"]
+timeout_seconds = 60
+toolchains = ["python"]
+
+[workflow.stages.focus_dispatch]
+kind = "test"
+command = ["python3.15", "scripts/flow/test_dispatch.py"]
+inputs = [".github/workflows/vivado-rtl.yml", "fpga-project.toml", "scripts/flow/test_dispatch.py", "scripts/flow/run_rtl_manifest.py", "scripts/flow/rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/focus/dispatch.log"]
+success_markers = ["DISPATCH_PASS"]
+timeout_seconds = 30
+toolchains = ["python"]
+
+[workflow.stages.focus_bios]
+kind = "test"
+command = ["python3.15", "scripts/flow/check_focus.py", "bios"]
+inputs = ["scripts/flow/check_focus.py","firmware/open-bios/**","src/rtl/gba-core/rtl/gba_bios.mem"]
+outputs = ["build/fpga-flow/tests/focus/bios.log"]
+success_markers = ["FOCUS_PASS bios"]
+timeout_seconds = 90
+toolchains = ["python"]
+
+[workflow.stages.focus_interfaces]
+kind = "test"
+command = ["python3.15", "scripts/flow/check_focus.py", "interfaces"]
+inputs = ["scripts/flow/check_focus.py","tests/flow/test_installed_interfaces.py","ip-repo/**","fpga-flow.lock","fpga-ip.toml","config/ps-pl-contract.json","vivado/**/*.bd","vivado/**/*.xci","src/ps/app/src/Video/Lib/**"]
+outputs = ["build/fpga-flow/tests/focus/interfaces.log"]
+success_markers = ["FOCUS_PASS interfaces"]
+timeout_seconds = 90
+toolchains = ["python"]
+
+[workflow.stages.focus_docs]
+kind = "test"
+command = ["python3.15", "scripts/flow/check_focus.py", "docs"]
+inputs = ["scripts/flow/check_focus.py","scripts/check_docs.py","README*.md","docs/**"]
+outputs = ["build/fpga-flow/tests/focus/docs.log"]
+success_markers = ["FOCUS_PASS docs"]
+timeout_seconds = 90
+toolchains = ["python"]
+
+[workflow.stages.focus_cart_probe]
+kind = "test"
+needs = ["rtl_project"]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--bench", "tb_cart_probe", "--seed", "1", "--jobs=1", "--vivado", "vivado"]
+inputs = ["tests/rtl/tb_cart_probe.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/rtl/focus-tb_cart_probe/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 1800
+toolchains = ["python", "vivado"]
+
+[workflow.stages.focus_state_commit]
+kind = "test"
+needs = ["rtl_project"]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--bench", "tb_state_commit", "--seed", "1", "--jobs=1", "--vivado", "vivado"]
+inputs = ["tests/rtl/tb_state_commit.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/rtl/focus-tb_state_commit/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 1800
+toolchains = ["python", "vivado"]
+
+[workflow.stages.focus_snapshot_pacing]
+kind = "test"
+needs = ["rtl_project"]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--bench", "tb_snapshot_pacing", "--seed", "1", "--jobs=1", "--vivado", "vivado"]
+inputs = ["tests/rtl/tb_snapshot_pacing.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/rtl/focus-tb_snapshot_pacing/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 1800
+toolchains = ["python", "vivado"]
+
+[workflow.stages.focus_gba_core_irq_bios_gpio]
+kind = "test"
+needs = ["rtl_project"]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--bench", "tb_gba_core_irq_bios_gpio", "--seed", "1", "--jobs=1", "--vivado", "vivado"]
+inputs = ["tests/rtl/tb_gba_core_irq_bios_gpio.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/rtl/focus-tb_gba_core_irq_bios_gpio/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 1800
+toolchains = ["python", "vivado"]
+
+[workflow.stages.focus_gba_core_thumb_dma_timer_sound]
+kind = "test"
+needs = ["rtl_project"]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--bench", "tb_gba_core_thumb_dma_timer_sound", "--seed", "1", "--jobs=1", "--vivado", "vivado"]
+inputs = ["tests/rtl/tb_gba_core_thumb_dma_timer_sound.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/rtl/focus-tb_gba_core_thumb_dma_timer_sound/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 1800
+toolchains = ["python", "vivado"]
+
+[workflow.stages.focus_gba_core_save_gpu_golden]
+kind = "test"
+needs = ["rtl_project"]
+command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--bench", "tb_gba_core_save_gpu_golden", "--seed", "1", "--jobs=1", "--vivado", "vivado"]
+inputs = ["tests/rtl/tb_gba_core_save_gpu_golden.vhd", "scripts/flow/rtl_manifest.py", "scripts/flow/run_rtl_manifest.py"]
+outputs = ["build/fpga-flow/tests/rtl/focus-tb_gba_core_save_gpu_golden/seed-1/current/*/xsim.log"]
+success_markers = ["FPGA_FLOW_RTL_PASS"]
+timeout_seconds = 1800
+toolchains = ["python", "vivado"]
+
 [workflow.stages.rtl_cpu]
 command = ["python3.15", "scripts/flow/run_rtl_manifest.py", "--suite", "cpu", "--seed", "1", "--jobs", "2", "--vivado", "vivado"]
 inputs = [
@@ -3027,6 +3190,17 @@ send = "rom status"
 timeout_seconds = 5
 
 [workflow.suites]
+focus-policy = ["focus_policy"]
+focus-dispatch = ["focus_dispatch"]
+focus-bios = ["focus_bios"]
+focus-interfaces = ["focus_interfaces"]
+focus-docs = ["focus_docs"]
+focus-cart-probe = ["focus_cart_probe"]
+focus-state-commit = ["focus_state_commit"]
+focus-snapshot-pacing = ["focus_snapshot_pacing"]
+focus-gba-core-irq-bios-gpio = ["focus_gba_core_irq_bios_gpio"]
+focus-gba-core-thumb-dma-timer-sound = ["focus_gba_core_thumb_dma_timer_sound"]
+focus-gba-core-save-gpu-golden = ["focus_gba_core_save_gpu_golden"]
 ps-cts-formal = ["ps_cts_formal"]
 rtl-core-formal = ["rtl_core_formal"]
 rtl-formal = ["rtl_formal"]

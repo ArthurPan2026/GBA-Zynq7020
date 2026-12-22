@@ -16,7 +16,7 @@ Compile Video/Lib/Src/video_rx.c. Call evip_rx_read for locked dimensions, frame
 
 Verify both hardware and driver archives with `sha256sum -c SHA256SUMS` before extraction.
 
-1. Add `embedded-video-ip/ip_repo` containing `ArthurPanFPGA/embedded_video_ip/component.xml`. Instantiate `ArthurPanFPGA:video:embedded_video_ip:2.1`, coreRevision 6.
+1. Add `embedded-video-ip/ip_repo` containing `ArthurPanFPGA/embedded_video_ip/component.xml`. Instantiate `ArthurPanFPGA:video:embedded_video_ip:2.1`, coreRevision 7.
 2. DIRECTION=0, SUPPORTED_VICS=511. Keep VIC 1. Disable ENABLE_HDMI_AUDIO for bring-up. Keep DVI_ONLY=0 to retain HDMI for later.
 3. Connect s_axi to the processor interconnect and assign a base address. Share aclk and active-low aresetn with video. Supply 50 MHz on hdmi_ref_clk and constrain tmds_tx data and clock pairs per schematic.
 4. Drive s_axis_video with one active pixel per beat. Pack R in [23:16], B in [15:8], G in [7:0]. Red, green and blue are 0xFF0000, 0x0000FF and 0x00FF00 respectively.

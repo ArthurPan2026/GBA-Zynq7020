@@ -2,9 +2,21 @@
 
 [English](../en/build-and-test.md) · **简体中文** · [首页](../../README.zh-CN.md)
 
+## 调试时按影响选测
+
+先用同一预算编号预览和执行。示例编号仅供演示，每个新任务分配自己的编号。BIOS 检查需要 ARM GNU 汇编器、objcopy 和 uv 的离线 Unicorn 2.1.4 缓存。
+
+```sh
+fpga-flow fast-plan --changed src/rtl/gba-core/rtl/gba_bios.mem --budget-id debug01 --jobs 2 --json
+fpga-flow validate --suite focus-bios --budget-id debug01
+fpga-flow validate --suite focus-interfaces --budget-id debug01
+```
+
+单改内置镜像时检查重汇编结果、SWI 和复位。CPU 用例可单独选取，例如 `focus-cart-probe`。运行器自检 `focus-dispatch` 只检查选择和输出路径。双 IP 改动保留接口和相关配置检查，构建与实板验证单独排期。预算不足时查看延期项，不能据此签核。下文的完整回归命令仅在确有全量需求时运行。
+
 ## 重建内置 BIOS
 
-[汇编源](../../firmware/open-bios/upstream/)取自 [Cult-of-GBA/BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57)，保留 MIT 许可。仅修改了 `bios_calls/register_ram_reset.s`。从仓库根目录使用 Python 3、GNU Arm binutils（Ubuntu 包 `binutils-arm-none-eabi`）执行以下命令。重建本身无需联网、商业 ROM 或原机 BIOS。
+[汇编源](../../firmware/open-bios/upstream/)取自 [Cult-of-GBA/BIOS 61158c3](https://github.com/Cult-of-GBA/BIOS/tree/61158c3ca38e5742425c65ae3d7080c02f59df57)，保留 MIT 许可。本地修改了 `bios_calls/register_ram_reset.s` 和 `bios_calls/decompression/lz77.s`。后者在读取长度前拒绝低地址，测试覆盖两个 LZ77 入口、空指针和 0x02000000 边界。从仓库根目录使用 Python 3、GNU Arm binutils（Ubuntu 包 `binutils-arm-none-eabi`）执行以下命令。重建本身无需联网、商业 ROM 或原机 BIOS。
 
 ```sh
 python firmware/open-bios/build.py --check --binary bios-test.bin
@@ -19,7 +31,7 @@ python firmware/open-bios/test_services.py bios-test.bin
 
 ## FPGAFlow 构建
 
-安装 FPGAFlow 1.5.0 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
+安装 FPGAFlow 2.0.1 和 Vivado/Vitis 2025.2.1，在仓库外的本地配置中设置工具路径、硬件服务器与串口。
 
 ```sh
 fpga-flow --project fpga-project.toml doctor --stage hardware
@@ -44,7 +56,7 @@ fpga-flow --project fpga-project.toml build --stage app --with-deps
 
 ### 音频依赖核验
 
-单工程构建可直接使用仓库自带的 IP 与驱动。复查归档时，从 [EmbeddedAudioIP v1.0.1](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.0.1) 下载两个 ZIP 及 SHA256SUMS，在独立目录运行 `sha256sum -c SHA256SUMS`。再与 `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json` 对照。硬件 ZIP 摘要为 `e54922471e442fb5891b41711781d8382312d8922885c46d87292516af76c402`，驱动为 `670f6efe306170c3741c4610637001d48e70afc5fda9e5043fa7801a94759b1b`。工作区要求版本 1.0.1、核修订 3。Vivado 重新打包会写入创建时间，复现已发布的压缩包哈希时请直接取用发布附件。
+单工程构建可直接使用仓库自带的 IP 与驱动。复查归档时，从 [EmbeddedAudioIP v1.1.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.1.0) 下载两个 ZIP 及 SHA256SUMS，在独立目录运行 `sha256sum -c SHA256SUMS`。再与 `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json` 对照。硬件 ZIP 摘要为 `72f8fc62f4269c9f09917d34eb4f666474421cec29393c28d601e86d54e93246`，驱动为 `4e4694874addc0a81b0c0c5140bc6637b7eee0f6904d655ae57f0c2349bc89db`。工作区要求版本 1.1.0、核修订 4。Vivado 重新打包会写入创建时间，复现已发布的压缩包哈希时请直接取用发布附件。
 
 ## Vivado/Vitis GUI
 
@@ -76,6 +88,12 @@ Vivado 在放置阶段使用额外的 setup 目标裕量，在布线阶段使用
 
 门禁通过后，Vivado 从同一份 DCP 直接生成 bitstream。FPGAFlow 核对 XSA 内的 bitstream 与单独发布的文件一致。
 
+## 限制综合和实现范围
+
+脚本变更可能让外层硬件阶段缓存失效，同时设计指纹与两个检查点仍然匹配。时序复验前，先按设计清单和恢复记录核对综合与布线后 DCP。仅对当次进程设置 `ZYNQ_GBA_ROUTED_ONLY=1` 可禁止未命中时启动综合或实现。后端仍可能打开 Vivado、局部优化保持裕量、执行签核并重新导出产物。只想读取已有报告时，可使用支持 `timing-review` 的 FPGAFlow 版本查询历史运行。
+
+需要重新实现且显式指定了 `ZYNQ_GBA_INCREMENTAL_DCP` 时，脚本在重置实现前留存参考文件，文件缺失则停止。旧版把报告异常和时序失败也交给同一错误处理分支，可能清空实现并自动重跑。现在候选失败时保留原始错误并输出 `FPGA_FLOW_IMPL_STOP` 和 `retry=none`。应先检查第一次失败的原因，再决定是否单独执行全量实现。`tests/flow/test_impl_scope.py` 通过 Tcl 故障注入检查尝试次数、参考文件留存和检查点保护。
+
 ## QSPI
 
 v1.1.8 的 QSPI 写入记录见[验证矩阵](verification.md)。使用 `deploy_qspi` 进行普通写入，需要读回校验时使用 `deploy_qspi_release`。下载后可用 `sha256sum -c SHA256SUMS` 核对全部发布附件。
@@ -96,8 +114,7 @@ Flash 型号为 `w25q128jv-qspi-x4-single`，容量 16 MiB，offset 为 0，blan
 
 ```sh
 fpga-flow --project fpga-project.toml validate --suite host-regression
-fpga-flow --project fpga-project.toml validate --suite rtl-project --target zybo_z7_20
-fpga-flow --project fpga-project.toml validate --suite rtl-cpu --target zybo_z7_20
+fpga-flow --project fpga-project.toml validate --suite rtl-cpu --target zybo_z7_20 --full-reason "CPU regression"
 python3 tests/formal/rtl/run_rtl_formal.py
 python3 tests/formal/gba_core/run_gba_core_formal.py
 fpga-flow --project fpga-project.toml validate --suite board-smoke --target zybo_z7_20 --allow-side-effects

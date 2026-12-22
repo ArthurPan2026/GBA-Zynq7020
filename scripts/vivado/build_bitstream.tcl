@@ -20,6 +20,18 @@ if {[info exists ::env(ZYNQ_GBA_PROJECT_DIR)] && $::env(ZYNQ_GBA_PROJECT_DIR) ne
     set project_dir [file normalize $::env(ZYNQ_GBA_PROJECT_DIR)]
     set project_copy_mode 1
 }
+set routed_only 0
+if {[info exists ::env(ZYNQ_GBA_ROUTED_ONLY)]} {
+    set routed_only $::env(ZYNQ_GBA_ROUTED_ONLY)
+    if {$routed_only ni {0 1}} {error "ZYNQ_GBA_ROUTED_ONLY expects 0 or 1"}
+}
+if {$routed_only && $project_copy_mode} {
+    error "GBA_ROUTED_ONLY_MISS: copying the project would discard implementation results"
+}
+if {$project_copy_mode && [info exists ::env(ZYNQ_GBA_INCREMENTAL_DCP)] &&
+    $::env(ZYNQ_GBA_INCREMENTAL_DCP) ne {}} {
+    error "GBA_INCREMENTAL_MISS: project copy mode excludes incremental implementation"
+}
 file mkdir $out_root
 file mkdir [file dirname $project_dir]
 
@@ -401,34 +413,25 @@ proc launch_impl_and_gate {repo_root python_cmd cache_script use_incremental} {
     if {$use_incremental} {
         set_property AUTO_INCREMENTAL_CHECKPOINT 0 $run
         set_property INCREMENTAL_CHECKPOINT $::incremental_dcp $run
-        log_step "Implementation uses recent compatible DCP: $::incremental_dcp"
+        log_step "Implementation uses requested DCP: $::incremental_dcp"
     } else {
         catch {reset_property INCREMENTAL_CHECKPOINT $run}
         catch {set_property AUTO_INCREMENTAL_CHECKPOINT 0 $run}
         log_step "Implementation uses clean placement and routing"
     }
 
-    set first_error [catch {
+    # A candidate includes hold repair, profile reports and the signoff gate.
+    # A checker error must never start another placement or erase its DCP.
+    set mode [expr {$use_incremental ? "incremental" : "clean"}]
+    puts "FPGA_FLOW_IMPL_BEGIN mode=$mode"
+    if {[catch {
         run_impl_candidate $repo_root $python_cmd $cache_script $experiment_1080p60
-    } first_result first_options]
-    if {!$first_error} {
-        return $first_result
+    } checkpoint options]} {
+        puts stderr "FPGA_FLOW_IMPL_STOP mode=$mode retry=none"
+        return -options $options $checkpoint
     }
-    if {!$use_incremental} {
-        return -options $first_options $first_result
-    }
-
-    log_step "Incremental implementation failed; retrying from a clean placement and routing run"
-    catch {reset_property INCREMENTAL_CHECKPOINT $run}
-    catch {set_property AUTO_INCREMENTAL_CHECKPOINT 0 $run}
-    reset_run impl_1
-    set retry_error [catch {
-        run_impl_candidate $repo_root $python_cmd $cache_script $experiment_1080p60
-    } retry_result retry_options]
-    if {$retry_error} {
-        return -options $retry_options "Clean implementation retry failed: $retry_result"
-    }
-    return $retry_result
+    puts "FPGA_FLOW_IMPL_PASS mode=$mode"
+    return $checkpoint
 }
 
 #-----------------------------------------------------------------------------
@@ -513,6 +516,26 @@ if {$project_copy_mode} {
 }
 if {$routed_resume_ok && !$synth_resume_ok} {
     set routed_resume_ok 0
+}
+if {$routed_only && !$routed_resume_ok} {
+    error "GBA_ROUTED_ONLY_MISS: no matching routed checkpoint; synthesis and implementation are forbidden"
+}
+# The reference may live inside impl_1. Retain it before any run reset.
+set incremental_dcp {}
+if {!$routed_resume_ok && [info exists ::env(ZYNQ_GBA_INCREMENTAL_DCP)] &&
+    $::env(ZYNQ_GBA_INCREMENTAL_DCP) ne {}} {
+    set incremental_dcp [file normalize $::env(ZYNQ_GBA_INCREMENTAL_DCP)]
+    if {![file isfile $incremental_dcp] || ![string equal -nocase [file extension $incremental_dcp] ".dcp"]} {
+        error "GBA_INCREMENTAL_MISS: requested reference DCP is unavailable"
+    }
+    set incremental_cache_dir [file join $out_root flow incremental_dcp]
+    file mkdir $incremental_cache_dir
+    set retained_dcp [file join $incremental_cache_dir last_good_routed.dcp]
+    if {$incremental_dcp ne [file normalize $retained_dcp]} {
+        file copy -force $incremental_dcp $retained_dcp
+    }
+    set incremental_dcp [file normalize $retained_dcp]
+    log_step "Retained requested incremental DCP: $incremental_dcp"
 }
 if {$synth_resume_ok} {
     log_step "Hardware source fingerprint and synthesis checkpoint match; skip Block Design regeneration"
@@ -622,24 +645,6 @@ if {!$synth_resume_ok} {
     log_step "Synthesis checkpoint matches; reset implementation for the changed or unrecorded route result"
     reset_run impl_1
 }
-set need_full_rebuild 0
-
-set incremental_dcp {}
-if {!$project_copy_mode && [info exists ::env(ZYNQ_GBA_INCREMENTAL_DCP)] &&
-    $::env(ZYNQ_GBA_INCREMENTAL_DCP) ne {} &&
-    [file isfile $::env(ZYNQ_GBA_INCREMENTAL_DCP)]} {
-    set incremental_dcp [file normalize $::env(ZYNQ_GBA_INCREMENTAL_DCP)]
-    set incremental_cache_dir [file join $out_root flow incremental_dcp]
-    file mkdir $incremental_cache_dir
-    set retained_dcp [file join $incremental_cache_dir last_good_routed.dcp]
-    if {[file normalize $incremental_dcp] ne [file normalize $retained_dcp]} {
-        file copy -force $incremental_dcp $retained_dcp
-    }
-    set incremental_dcp [file normalize $retained_dcp]
-    log_step "Implementation may reuse verified DCP: $incremental_dcp"
-} else {
-    log_step "Implementation starts without an incremental DCP"
-}
 
 #-----------------------------------------------------------------------------
 # Stage 2 — Synthesis (incremental when possible)
@@ -689,6 +694,7 @@ if {[llength $synth_run] > 0} {
 }
 
 if {!$synth_complete} {
+    if {$routed_only} {error "GBA_ROUTED_ONLY_MISS: synthesis is not complete"}
     if {[info exists ::env(ZYNQ_GBA_EXPERIMENT_1080P60)] &&
         $::env(ZYNQ_GBA_EXPERIMENT_1080P60) eq "1"} {
         set synth_run [get_runs synth_1]

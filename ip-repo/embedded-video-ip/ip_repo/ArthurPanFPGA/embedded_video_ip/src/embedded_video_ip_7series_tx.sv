@@ -53,7 +53,9 @@ module embedded_video_ip_7series_tx #(
 );
   localparam integer VIDEO_LOOKAHEAD_CYCLES = 10;
   localparam integer VIDEO_PIPE_STAGES = VIDEO_LOOKAHEAD_CYCLES + 1;
-  localparam integer HORIZONTAL_COUNT_WIDTH = (USE_RUNTIME_VIDEO_PROFILE != 0) ? 16 : 32;
+  // Runtime geometry comes from evip_modes::raster_t (12-bit counts).
+  // The independent static parameter interface keeps its full width.
+  localparam integer HORIZONTAL_COUNT_WIDTH = (USE_RUNTIME_VIDEO_PROFILE != 0) ? 12 : 32;
   localparam logic [9:0] TMDS_CLOCK_SYMBOL = 10'b1111100000;
 
   logic pixel_aresetn, audio_pcm_aresetn;
@@ -285,7 +287,8 @@ module embedded_video_ip_7series_tx #(
 
   hdmi_line_slot_scheduler #(
     .VIDEO_LOOKAHEAD_CYCLES(VIDEO_LOOKAHEAD_CYCLES),
-    .H_COUNT_WIDTH(HORIZONTAL_COUNT_WIDTH)
+    .H_COUNT_WIDTH(HORIZONTAL_COUNT_WIDTH),
+    .TABLE_GEOMETRY(USE_RUNTIME_VIDEO_PROFILE != 0)
   ) u_line_slot_scheduler (
     .pixel_clk(pixel_clk), .aresetn(pixel_aresetn),
     .h_total(active_h_total[HORIZONTAL_COUNT_WIDTH-1:0]),

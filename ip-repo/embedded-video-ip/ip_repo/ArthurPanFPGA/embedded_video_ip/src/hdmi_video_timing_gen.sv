@@ -25,7 +25,12 @@ module hdmi_video_timing_gen (
   logic [3:0] profile_meta, profile_sync, profile_active;
   logic [11:0] h_count, v_count;
   evip_modes::raster_t raster;
-  assign raster = evip_modes::timing(profile_active);
+  // Decode from the same synchronized sample that becomes profile_active.
+  // Mode changes still restart both counters on that exact edge.
+  always_ff @(posedge pixel_clk or negedge resetn) begin
+    if (!resetn) raster <= evip_modes::timing(4'd0);
+    else         raster <= evip_modes::timing(profile_sync);
+  end
   wire profile_valid = |raster.ht;
   wire [11:0] h_total_cfg = raster.ht;
   wire [11:0] v_total_cfg = raster.vt;

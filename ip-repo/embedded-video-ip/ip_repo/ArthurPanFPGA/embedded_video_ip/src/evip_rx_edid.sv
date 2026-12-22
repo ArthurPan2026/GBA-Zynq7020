@@ -40,12 +40,16 @@ module evip_rx_edid #(parameter AUDIO=1,YCC=1,HPD_CYCLES=12000000)(
  reg [7:0] idx,sum;
  reg [31:0] holdoff;
  reg [7:0] ptr;
- wire [7:0] probe=bank?bank0[idx]:bank1[idx];
+ // The cable reader and checksum logic always own opposite banks.
+ // Keep the CPU ports independent, share one other read port per bank.
+ wire [7:0] side0=bank0[bank ? idx : ptr];
+ wire [7:0] side1=bank1[bank ? ptr : idx];
+ wire [7:0] probe=bank ? side0 : side1;
  assign active_byte=bank?bank1[rd_addr]:bank0[rd_addr];
  assign shadow_byte=bank?bank0[rd_addr]:bank1[rd_addr];
  assign busy=checking||holdoff!=0;
  assign hpd=aresetn&&!disable_hpd&&holdoff==0;
- wire [7:0] tx=bank?bank1[ptr]:bank0[ptr];
+ wire [7:0] tx=bank ? side1 : side0;
  localparam IDLE=0,ADDR=1,OFFSET=2,SEGMENT=3,ACK=4,SEND=5,REPLY=6,WAIT_STOP=7;
  reg [2:0] state,next_state,bits;
  reg [7:0] shift;

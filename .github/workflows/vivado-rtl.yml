@@ -20,7 +20,7 @@ jobs:
           command -v fpga-flow
           test -x /tools/AMDDesignTools/2025.2.1/Vivado/bin/vivado
       - name: Run RTL suites
-        run: fpga-flow validate --project fpga-project.toml --suite rtl --target zybo_z7_20
+        run: fpga-flow --project fpga-project.toml validate --suite rtl --target zybo_z7_20 --full-reason "Scheduled or manually requested full RTL regression"
       - name: Upload simulation records
         if: always()
         uses: actions/upload-artifact@v7
