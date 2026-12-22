@@ -14,8 +14,11 @@ Same Zybo Z7-20, C1-1 capture device, SD settings and v1.1.9 PL bitstream. Use a
 
 Repeat 480p60, switch to 720p60 and back. All three checks reported enabled TX and zero frame errors. In the following 3 s menu window EVIP received 59.67 frames/s with no DMA errors. The UI deadline counter rose from 0 to 3 across hotplug and to 7 across mode changes, then stayed at 7. Check the captured image as well as counters. No error flags were cleared to pass the test.
 
-The host regression includes disabled VGA and mismatched protocol cases. The board runtime check rejects zero frames, disabled TX and missing commits. The frame boundary test covered 150,003 phases. The application was tested over JTAG. QSPI programming and power-on boot were not tested for this build.
+The host regression includes disabled VGA and mismatched protocol cases. The board runtime check rejects zero frames, disabled TX and missing commits. The frame boundary test covered 150,003 phases. The application was tested over JTAG. The same BOOT.BIN was programmed at offset 0 on a W25Q128JV. Erase, blank check and programming succeeded. No post-write verification or cold boot was performed.
 
+- PL `20261222T002945Z-0ae95598af` · SHA-256 `e062631fa7ee7671b73a3d9168245d9fbbc34e513ce31ffd96415cee46a408f8`
+- PS `build/v1114/rc2/backend/app.json` · `build/v1114/rc2/backend/boot.json`
+- QSPI `build/v1114/rc2/qspi-20261222-184711.log`
 - app.elf SHA-256 `cfafd0dee506a9310cf7afd777e0ae8baf18d8476685604e3114d69cabd46393`
 - BOOT.BIN (9,184,944 bytes) SHA-256 `e23b1aff912524c8c29bf6aba864367413ac0bbea7b262fa9938c9b2a1589e87`
 
