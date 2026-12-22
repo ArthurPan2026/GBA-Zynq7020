@@ -187,7 +187,34 @@ static void test_evip_mode_commit_contract(void) {
     assert(fake.writes == 0U);
 }
 
+static void test_same_mode_disconnect(void) {
+    VideoOutStatus s = {0};
+    const u8 vga = PS_APP_VIDEO_MODE_VGA480;
+    s.config_ready = 1U;
+    /* Cold boot / HPD low leaves the VGA index intact with TX disabled. */
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_HDMI, 0));
+    s.hdmi_link_mode = 1U;
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_HDMI, 1));
+    s.enabled = 1U;
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_HDMI, 0));
+    assert(PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_HDMI, 1));
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_DVI, 1));
+    s.hdmi_link_mode = 0U;
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_HDMI, 1));
+    assert(PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_DVI, 1));
+    assert(!PsAppVideoMode_OutputMatches(&s, 1, VIDEO_EDID_LINK_DVI, 1));
+    s.mode_busy = 1U;
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_DVI, 1));
+    s.mode_busy = 0U;
+    s.mode_error = 1U;
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_DVI, 1));
+    s.mode_error = 0U;
+    s.config_ready = 0U;
+    assert(!PsAppVideoMode_OutputMatches(&s, vga, VIDEO_EDID_LINK_DVI, 1));
+}
+
 int main(void) {
+    test_same_mode_disconnect();
     FakeVideoOut hardware = {0};
     VideoOutIo io = {.context=&hardware, .read_reg=fake_read, .write_reg=fake_write};
     VideoOutBuildCapabilities caps;

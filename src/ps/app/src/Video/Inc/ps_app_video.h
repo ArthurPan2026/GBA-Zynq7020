@@ -39,6 +39,7 @@ XStatus PsAppVideo_InitDisplay(PsAppVideoContext *ctx,
                                u32 width,
                                u32 height,
                                u32 bytes_per_pixel);
+XStatus PsAppVideo_DisconnectOutput(PsAppVideoContext *ctx);
 XStatus PsAppVideo_ApplyOutputMode(PsAppVideoContext *ctx,
                                    const PsAppVideoModeProfile *profile,
                                    const VideoEdidSelection *selection);

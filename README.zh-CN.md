@@ -2,7 +2,9 @@
 
 [English](README.md) · **简体中文**
 
-在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.13 默认使用英文，可在系统设置中切换为简体中文。
+在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。界面默认使用英文，可在系统设置中切换为简体中文。
+
+**v1.1.14** 修复以 640×480 启动或同模式重连时可能出现的黑屏。固件会检查输出链路，等到新帧到达再显示菜单。[更新日志](CHANGELOG.zh-CN.md)
 
 **v1.1.13** 游戏库按需读取卡带信息，39 款游戏的刷新中位数从 993.5 ms 降至 132 ms。按 LB/RB 翻页，按右方向键查看启动选项和完整文件名。720p 菜单使用整数放大的 Fusion Pixel 字体。ROM 加载时同步计算 CRC32，保留原有存档身份。[实板数据与已知限制](docs/zh-CN/performance.md)
 

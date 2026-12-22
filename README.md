@@ -2,7 +2,9 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The v1.1.13 interface defaults to English and offers Simplified Chinese.
+An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The interface defaults to English and offers Simplified Chinese.
+
+**v1.1.14** fixes a black screen when the display starts in 640×480 or reconnects in the same mode. Firmware checks the active link and waits for a new frame before showing the menu. [Change log](CHANGELOG.md)
 
 **v1.1.13** loads cartridge previews on demand. Median refresh time for 39 games fell from 993.5 ms to 132 ms. Page with LB/RB and press Right for launch options and full filenames. The 720p menu uses integer-scaled Fusion Pixel text. ROM loading computes CRC32 as it reads, preserving save identities. [Measurements and limitations](docs/en/performance.md)
 

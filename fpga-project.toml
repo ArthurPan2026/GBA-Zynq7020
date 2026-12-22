@@ -417,7 +417,7 @@ description = "Migrated FPGA project"
 id = "gba-zynq7020"
 name = "GBA-Zynq7020"
 profile = "custom"
-version = "1.1.13"
+version = "1.1.14"
 
 [release]
 optional_suites = ["board-cold-boot", "board-runtime", "board-smoke", "gameplay-audio-signal", "gameplay-measure-running", "gameplay-press-start", "gameplay-return-to-menu", "gameplay-start", "menu-health", "rtl-legacy-unit", "video-mode-1080p30", "video-mode-1080p60", "video-mode-480p60", "video-mode-720p60"]
@@ -1301,7 +1301,7 @@ protocol = "transaction-v1"
 timeout_seconds = 4.0
 
 [[validation.stages.runtime_health.options.steps]]
-expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "audio_status=0x0000000[01]"]
+expect = ["HDMI-MODE] enabled=1 busy=0 error=0", "HDMI-AXIS] input=[0-9]+x[0-9]+ frames=[1-9][0-9]*", "request_written=1", "pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "audio_status=0x0000000[01]"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 
@@ -2832,7 +2832,7 @@ protocol = "transaction-v1"
 timeout_seconds = 4.0
 
 [[workflow.stages.runtime_health.options.steps]]
-expect = ["pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "audio_status=0x0000000[01]"]
+expect = ["HDMI-MODE] enabled=1 busy=0 error=0", "HDMI-AXIS] input=[0-9]+x[0-9]+ frames=[1-9][0-9]*", "request_written=1", "pixel_reset_released=1", "serial_seen=1", "vsync_seen=1", "mmcm_locked=1", "pixel_clk_seen=1", "frame_errors=0x00000000", "audio_status=0x0000000[01]"]
 send = "hdmi diag"
 timeout_seconds = 5.0
 

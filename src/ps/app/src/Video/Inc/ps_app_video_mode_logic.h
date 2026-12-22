@@ -27,11 +27,10 @@ typedef struct {
     u16 y_offset;
 } PsAppVideoModeProfile;
 
-typedef struct {
-    u8 active_mode;
-    u8 busy;
-    u8 error;
-} PsAppVideoModeStatus;
+typedef VideoOutStatus PsAppVideoModeStatus;
+
+u8 PsAppVideoMode_OutputMatches(const VideoOutStatus *status, u8 mode,
+                                VideoEdidLinkProtocol protocol, u8 streaming);
 
 typedef enum {
     PS_APP_VIDEO_MODE_OK = 0,

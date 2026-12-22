@@ -6,6 +6,16 @@
 #define VIDEO_OUT_GBA_WIDTH 240U
 #define VIDEO_OUT_GBA_HEIGHT 160U
 
+u8 PsAppVideoMode_OutputMatches(const VideoOutStatus *status, u8 mode,
+                                VideoEdidLinkProtocol protocol, u8 streaming) {
+    /* The mode index survives disconnect and is VGA even before first enable. */
+    return status && streaming && status->enabled && status->config_ready &&
+           mode < PS_APP_VIDEO_MODE_COUNT && status->active_mode == mode &&
+           (protocol == VIDEO_EDID_LINK_HDMI || protocol == VIDEO_EDID_LINK_DVI) &&
+           status->hdmi_link_mode == (protocol == VIDEO_EDID_LINK_HDMI) &&
+           !status->mode_busy && !status->mode_error;
+}
+
 static const struct {
     u16 width;
     u16 height;

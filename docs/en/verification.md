@@ -2,6 +2,23 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.14 HDMI regression
+
+Same Zybo Z7-20, C1-1 capture device, SD settings and v1.1.9 PL bitstream. Use a saved 640×480 preference. After JTAG startup, inspect `hdmi diag` twice and capture the menu **before** any mode command. A mode switch can hide the original fault.
+
+| JTAG application | Observation |
+|---|---|
+| v1.1.13 | HPD and EDID valid, TX disabled, no link commit, frame count 0 → 0, black capture |
+| First fix | Startup worked. After unplug and reconnect, only changed widgets appeared. Frame errors 0x3 indicated wrong line length and frame height. |
+| v1.1.14 | Startup 376 → 472 frames. Physical unplug and reconnect 1 → 0 → 1 on HPD. After reconnect 2372 → 2468 frames with a complete menu, zero frame errors. |
+
+Repeat 480p60, switch to 720p60 and back. All three checks reported enabled TX and zero frame errors. In the following 3 s menu window EVIP received 59.67 frames/s with no DMA errors. The UI deadline counter rose from 0 to 3 across hotplug and to 7 across mode changes, then stayed at 7. Check the captured image as well as counters. No error flags were cleared to pass the test.
+
+The host regression includes disabled VGA and mismatched protocol cases. The board runtime check rejects zero frames, disabled TX and missing commits. The frame boundary test covered 150,003 phases. The application was tested over JTAG. QSPI programming and power-on boot were not tested for this build.
+
+- app.elf SHA-256 `cfafd0dee506a9310cf7afd777e0ae8baf18d8476685604e3114d69cabd46393`
+- BOOT.BIN (9,184,944 bytes) SHA-256 `e23b1aff912524c8c29bf6aba864367413ac0bbea7b262fa9938c9b2a1589e87`
+
 ## v1.1.13 release verification
 
 JTAG used the application and bitstream below on a Zybo Z7-20. At 1080p60 all 18 serial launches presented frames and matched the instrumented v1.1.12 baseline on CRC32 and cartridge probes. Yoshi’s Island also launched and exited via the library. The 16 host checks and 10 targeted tests passed. See [library, ROM and RTC measurements](performance.md).

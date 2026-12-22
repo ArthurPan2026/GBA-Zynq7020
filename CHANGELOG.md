@@ -2,6 +2,13 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.14 (2026-12-22)
+
+- Fix a black screen when the initial or reconnected display selects the same mode that the disabled transmitter reports, especially 640×480. Check stream enable, configuration readiness and HDMI/DVI framing before reusing a mode.
+- Wait for a new input frame before releasing presentation. A stalled counter uses the existing bounded retry and fallback path. The board runtime check now rejects disabled output, missing link commits and zero frames.
+- Drain the video route at a complete frame boundary before disconnect. Keep the menu buffers intact and redraw the full LVGL screen once per new connection.
+- PS firmware only. Reuses the v1.1.9 bitstream.
+
 ## v1.1.13 (2026-12-22)
 
 Includes the menu and loading changes from v1.1.10 through v1.1.12. Median refresh time for 39 games dropped from 993.5 ms to 132 ms. Occasional slow RTC writes can still delay exit.

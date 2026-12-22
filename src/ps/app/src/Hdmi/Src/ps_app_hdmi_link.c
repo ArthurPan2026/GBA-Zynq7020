@@ -545,37 +545,26 @@ static void PsAppHdmiLink_QueueVideoProfileAtEdge(PsAppHdmiLinkContext *ctx,
         state->present_enable = 0U;
         return;
     }
-    state->video_mode_request_generation = state->sink_generation;
-    state->video_mode_request_hpd_edge_generation = hpd_edge_generation;
     if ((state->dvi_recovery_latched != 0U) &&
         (state->dvi_recovery_preview == 0U)) {
         return;
     }
     state->video_mode_present_after = (present_after != 0U) ? 1U : 0U;
 
-    if ((state->video_mode_apply_pending != 0U) &&
-        (state->video_mode_request == profile->mode_id)) {
-        state->selected_vic = profile->vic;
-        return;
-    }
+    /* A matching live stream can skip MMCM/VDMA programming, but must
+     * still pass the same fresh-frame check as a newly committed mode. */
+    u8 reuse = 0U;
     if ((state->video_mode_apply_pending == 0U) &&
+        (state->link_mode_request_written != 0U) &&
+        (state->video_mode_request_generation == state->sink_generation) &&
+        (state->video_mode_request_hpd_edge_generation == hpd_edge_generation) &&
         (state->video_mode_active == profile->mode_id)) {
         PsAppVideoModeStatus hardware_mode;
-        /* A failed transition can leave the last active mode unchanged while
-         * holding the pixel domain in reset. Confirm hardware before skipping
-         * a same-mode request, including the VGA recovery request. */
         if ((PsHdmiVdma_ReadOutputModeStatus(ctx->vdma, &hardware_mode) == XST_SUCCESS) &&
-            (hardware_mode.active_mode == profile->mode_id) &&
-            (hardware_mode.busy == 0U) && (hardware_mode.error == 0U)) {
-            if ((hpd_edge_generation != state->hpd_edge_generation) ||
-                (state->hpd_low_seen != 0U) || (state->hpd_pending != 0U)) {
-                state->present_enable = 0U;
-                return;
-            }
-            state->video_mode_request = profile->mode_id;
-            state->selected_vic = profile->vic;
-            state->present_enable = state->video_mode_present_after;
-            return;
+            PsAppVideoMode_OutputMatches(&hardware_mode, profile->mode_id,
+                state->video_selection.link_protocol, ctx->vdma->stream_enabled)) {
+            reuse = 1U;
+            state->video_frame_baseline = hardware_mode.frame_count;
         }
     }
 
@@ -584,7 +573,9 @@ static void PsAppHdmiLink_QueueVideoProfileAtEdge(PsAppHdmiLinkContext *ctx,
     state->video_mode_request_generation = state->sink_generation;
     state->video_mode_request_hpd_edge_generation = hpd_edge_generation;
     state->video_mode_apply_pending = 1U;
-    state->video_mode_commit_sent = 0U;
+    state->video_mode_commit_sent = reuse;
+    state->video_frame_sampled = reuse;
+    state->link_mode_request_written = reuse;
     state->video_mode_fallback_attempted = 0U;
     state->video_mode_request_tick = now_tick;
     state->present_enable = 0U;
@@ -758,7 +749,7 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
     state->video_mode_active = mode_status.active_mode;
 
     if (state->video_mode_commit_sent == 0U) {
-        if (mode_status.busy != 0U) {
+        if (mode_status.mode_busy != 0U) {
             if (elapsed >= timeout_ticks) {
                 PsAppHdmiLink_FailVideoModeRequest(ctx, now_tick);
             }
@@ -786,6 +777,7 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
                                          &state->video_selection);
         if (status == XST_SUCCESS) {
             state->video_mode_commit_sent = 1U;
+            state->video_frame_sampled = 0U;
             state->link_mode_request_written = 1U;
             state->video_mode_request_tick = now_tick;
             return;
@@ -800,9 +792,22 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
         return;
     }
 
-    if ((mode_status.busy == 0U) &&
-        (mode_status.active_mode == state->video_mode_request) &&
-        (mode_status.error == 0U)) {
+    if (PsAppVideoMode_OutputMatches(&mode_status, state->video_mode_request,
+            state->video_selection.link_protocol, ctx->vdma->stream_enabled)) {
+        /* Sample only after the target link is live. Never accept an old
+         * nonzero counter as proof. The existing timeout bounds both paths. */
+        if (!state->video_frame_sampled) {
+            state->video_frame_baseline = mode_status.frame_count;
+            state->video_frame_sampled = 1U;
+        }
+        if (mode_status.frame_count == state->video_frame_baseline) {
+            if (elapsed >= timeout_ticks) {
+                PsLog_Event("hdmi", PS_LOG_WARN, "[HDMI] no fresh frame after mode %u\r\n",
+                            (unsigned int)state->video_mode_request);
+                PsAppHdmiLink_FailVideoModeRequest(ctx, now_tick);
+            }
+            return;
+        }
         if (PsAppHdmiHpd_ModeRequestCurrent(
                 state->video_mode_request_generation, state->sink_generation,
                 state->video_mode_request_hpd_edge_generation,
@@ -828,7 +833,8 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
         return;
     }
 
-    if ((mode_status.busy == 0U) && (mode_status.error != 0U) &&
+    state->video_frame_sampled = 0U;
+    if ((mode_status.mode_busy == 0U) && (mode_status.mode_error != 0U) &&
         (elapsed >= error_grace_ticks)) {
         PsAppHdmiLink_FailVideoModeRequest(ctx, now_tick);
     } else if (elapsed >= timeout_ticks) {
@@ -1074,6 +1080,11 @@ static void PsAppHdmiLink_HandleEdidFailure(PsAppHdmiLinkContext *ctx,
                (unsigned int)state->edid_read_fail_count);
 }
 
+static XStatus DisconnectOutput(PsAppHdmiLinkContext *ctx) {
+    return ctx->video_ctx ? PsAppVideo_DisconnectOutput(ctx->video_ctx)
+                          : PsHdmiVdma_Disconnect(ctx->vdma);
+}
+
 void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
     PsAppHdmiLinkState *state;
     u8 hpd_now;
@@ -1141,7 +1152,7 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
         PsAppHdmiLink_ResetEdidState(state, 1U);
         state->edid_refresh_pending = 0U;
         state->present_enable = 0U;
-        state->blank_frame_pending = 1U;
+        /* TX is gated below. Preserve the LVGL canvas across hotplug. */
         state->video_mode_apply_pending = 0U;
         state->video_mode_commit_sent = 0U;
         state->video_mode_present_after = 0U;
@@ -1153,7 +1164,7 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
         state->dvi_recovery_latched = 0U;
         state->dvi_recovery_preview = 0U;
         state->dvi_recovery_failed = 0U;
-        status = PsHdmiVdma_Disconnect(ctx->vdma);
+        status = DisconnectOutput(ctx);
         if (status != XST_SUCCESS) {
             state->last_error = PS_APP_HDMI_ERR_LINK_MODE_FAILED;
         }
@@ -1177,7 +1188,6 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
         PsAppHdmiLink_ResetEdidState(state, 1U);
         state->edid_refresh_pending = 1U;
         state->present_enable = 0U;
-        state->blank_frame_pending = 1U;
         state->hpd_rise_count++;
         state->video_mode_confirmed = PS_APP_VIDEO_MODE_COUNT;
         state->video_mode_confirmed_generation = 0U;
@@ -1344,7 +1354,7 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
         memset(&state->video_selection, 0, sizeof(state->video_selection));
         state->link_mode_requested = (u8)PS_APP_HDMI_SINK_DVI;
         state->link_mode_request_written =
-            (PsHdmiVdma_Disconnect(ctx->vdma) == XST_SUCCESS) ? 1U : 0U;
+            (DisconnectOutput(ctx) == XST_SUCCESS) ? 1U : 0U;
         PsLog_Event("hdmi", PS_LOG_ERROR, "[HDMI] valid EDID has no common Sink/TX/PHY mode; output held blank\r\n");
         return;
     }
@@ -1522,7 +1532,7 @@ void PsAppHdmiLink_CancelModePreview(PsAppHdmiLinkContext *ctx) {
     now_tick = PsAppHdmiLink_GetTick();
     if ((state->hpd_level == 0U) || (state->hpd_low_seen != 0U) ||
         (state->hpd_pending != 0U)) {
-        (void)PsHdmiVdma_Disconnect(ctx->vdma);
+        (void)DisconnectOutput(ctx);
         state->present_enable = 0U;
         state->dvi_recovery_latched = 0U;
         state->dvi_recovery_preview = 0U;

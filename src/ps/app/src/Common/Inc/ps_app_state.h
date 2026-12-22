@@ -239,7 +239,8 @@ typedef struct {
     u8 dvi_recovery_latched;
     u8 dvi_recovery_preview;
     u8 dvi_recovery_failed;
-    u8 reserved_video_mode;
+    u8 video_frame_sampled;
+    u32 video_frame_baseline;
     u32 video_mode_request_tick;
     u32 video_mode_request_generation;
     u32 video_mode_confirmed_generation;

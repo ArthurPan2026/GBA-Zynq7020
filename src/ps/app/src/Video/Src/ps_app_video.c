@@ -739,6 +739,18 @@ XStatus PsAppVideo_InitDisplay(PsAppVideoContext *ctx,
     PsAppVideo_GiveVdmaOwnerLock();
     return status;
 }
+XStatus PsAppVideo_DisconnectOutput(PsAppVideoContext *ctx) {
+    if (!ctx || !ctx->vdma) return XST_INVALID_PARAM;
+    XStatus status = PsAppVideo_TakeVdmaOwnerLock();
+    if (status != XST_SUCCESS) return status;
+    /* HPD loss does not stop the local pixel clock. Drain the route before
+     * gating TX so the next SOF cannot terminate a partial line/frame. */
+    XStatus drain = PsAppVideo_StopAtFrameBoundaryLocked(ctx);
+    status = PsHdmiVdma_Disconnect(ctx->vdma);
+    PsAppVideo_GiveVdmaOwnerLock();
+    return status == XST_SUCCESS ? drain : status;
+}
+
 XStatus PsAppVideo_ApplyOutputMode(PsAppVideoContext *ctx,
                                     const PsAppVideoModeProfile *profile,
                                     const VideoEdidSelection *selection) {
@@ -938,6 +950,8 @@ static void PsAppVideo_AttemptRecoverLocked(PsAppVideoContext *ctx,
     }
 
     is_halted = (vdma_status & XAXIVDMA_SR_HALTED_MASK) ? 1U : 0U;
+    /* A drained stream remains parked until the next mode commit. */
+    if (!ctx->vdma->stream_enabled && !vdma_errs) return;
     if ((vdma_errs == 0U) && (is_halted == 0U)) {
         return;
     }

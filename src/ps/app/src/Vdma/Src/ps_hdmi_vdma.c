@@ -459,17 +459,12 @@ XStatus PsHdmiVdma_SetSourceMode(PsHdmiVdma *ctx, u8 source_mode) {
 XStatus PsHdmiVdma_ReadOutputModeStatus(PsHdmiVdma *ctx,
                                         PsAppVideoModeStatus *status) {
     VideoOutIo video_io;
-    VideoOutStatus hardware_status;
 
     if ((ctx == NULL) || (ctx->is_ready == 0U) || (status == NULL)) {
         return XST_FAILURE;
     }
     video_io = VideoOutXilinx_GetIo(&ctx->video_out);
-    if (VideoOut_GetStatus(&video_io, &hardware_status) != 0) return XST_FAILURE;
-    status->active_mode = hardware_status.active_mode;
-    status->busy = hardware_status.mode_busy;
-    status->error = hardware_status.mode_error;
-    return XST_SUCCESS;
+    return VideoOut_GetStatus(&video_io, status) == 0 ? XST_SUCCESS : XST_FAILURE;
 }
 
 XStatus PsHdmiVdma_GetBuildCapabilities(PsHdmiVdma *ctx,

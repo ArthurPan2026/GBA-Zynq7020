@@ -197,6 +197,7 @@ typedef struct {
     u8 blink_phase;
     u8 about_visible;
     u8 ui_video_mode;
+    u32 ui_sink_generation;
     lv_coord_t ui_canvas_width;
     lv_coord_t detail_title_width;
     lv_coord_t detail_tags_width;
@@ -4177,6 +4178,11 @@ static void PsAppUi_SyncOutputModeLayout(PsAppUiContext *ctx) {
     u8 chinese = (u8)(PsSettings_Language() == 1U);
     u8 language_changed = chinese != s_ps_app_ui_runtime.chinese;
     u8 mode_changed = mode != s_ps_app_ui_runtime.ui_video_mode;
+    if (link->state->present_enable &&
+        s_ps_app_ui_runtime.ui_sink_generation != link->state->sink_generation) {
+        s_ps_app_ui_runtime.ui_sink_generation = link->state->sink_generation;
+        if (!mode_changed && !language_changed) PsAppUi_ForceFullRedraw();
+    }
     if (!mode_changed && !language_changed) {
         return;
     }
