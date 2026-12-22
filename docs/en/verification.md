@@ -2,6 +2,18 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.13 release verification
+
+JTAG used the application and bitstream below on a Zybo Z7-20. At 1080p60 all 18 serial launches presented frames and matched the instrumented v1.1.12 baseline on CRC32 and cartridge probes. Yoshi’s Island also launched and exited via the library. The 16 host checks and 10 targeted tests passed. See [library, ROM and RTC measurements](performance.md).
+
+The same 9,184,368-byte BOOT.BIN was programmed to W25Q128JV at offset 0. Erase, blank check and programming succeeded. No post-write readback or power-cycle test was performed. The v1.1.9 bitstream and routed results carry forward, including nine serializer pulse-width exceptions at 1080p60, worst −0.320 ns. Application and boot records use local build paths.
+
+| Artifact | Run or build record | SHA-256 |
+|---|---|---|
+| bitstream.bit | 20261222T002945Z-0ae95598af | `e062631fa7ee7671b73a3d9168245d9fbbc34e513ce31ffd96415cee46a408f8` |
+| app.elf | build/v1113/final/backend/app.json | `d2fc16854fdab37c156b67bcf309e6f03cd9a2a41cb91219428f588bd1b188a0` |
+| BOOT.BIN | build/v1113/final/backend/boot.json | `ff401a54467cfb0cfa4c455f17b6801d37f8b7107f91667a3c1b40c52ce87114` |
+
 ## v1.1.9 release verification
 
 A fresh FILE A reached the first Chinese dialogue. All 38,400 native pixels matched the offline reference at RGB5 precision. HDMI frame errors, DMA errors and audio underruns were zero. The four-mode rates are historical. The resource chart compares v1.1.8 and v1.1.9 after routing.

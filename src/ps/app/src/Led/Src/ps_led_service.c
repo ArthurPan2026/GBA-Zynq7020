@@ -45,7 +45,10 @@ void PsHud_Game(uint32_t *frame,unsigned stride_bytes) {
     TickType_t now=xTaskGetTickCount();
     unsigned age=PsAppTime_TicksToMsFloor(now-hud_tick);
     if(age>=1000) hud_active=0;
-    unsigned progress=(now-exit_tick)<PsAppTime_MsToTicksCeil(180)?exit_progress:0;
+    /* At the hold threshold the UI task waits for safe unload. Keep the
+     * completed hold visible until the task clears it, including on error. */
+    unsigned progress=(exit_progress == 100 ||
+                       (now-exit_tick)<PsAppTime_MsToTicksCeil(180)) ? exit_progress : 0;
     unsigned active=hud_active,level=hud_volume;
     if(progress) ++hud_exit_frames;
     else if(active) ++hud_volume_frames;

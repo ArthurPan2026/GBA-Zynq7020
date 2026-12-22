@@ -515,16 +515,8 @@ static u32 PsAppRuntimeFeature_Crc32(const u8 *data, u32 bytes) {
     return ~crc;
 }
 
-void PsAppRuntimeFeature_PrepareRomId(PsAppRuntimeContext *ctx, u32 rom_bytes) {
-    const u8 *rom_ptr;
-    u32 crc32;
-
-    if ((ctx == NULL) || (ctx->feature == NULL) || (ctx->rom == NULL)) {
-        return;
-    }
-
-    rom_ptr = (const u8 *)PS_APP_GBA_ROM_REGION_BASE_ADDR;
-    crc32 = PsAppRuntimeFeature_Crc32(rom_ptr, rom_bytes);
+void PsAppRuntimeFeature_BindRomId(PsAppRuntimeContext *ctx, u32 crc32) {
+    if (ctx == NULL || ctx->feature == NULL || ctx->rom == NULL) return;
     ctx->feature->rom_crc32 = crc32;
 
     (void)PsAppRuntimeFeature_FormatPath(ctx->feature->rom_id,
@@ -1129,7 +1121,7 @@ XStatus PsAppRuntimeFeature_ManageState(PsAppRuntimeContext *ctx, const char *pa
         if (ch && !(ch>='A' && ch<='Z') && !(ch>='a' && ch<='z') &&
             !(ch>='0' && ch<='9') && ch!='_') return XST_INVALID_PARAM;
     }
-    PsAppRuntimeFeature_PrepareRomId(&view, read.bytes_loaded);
+    PsAppRuntimeFeature_BindRomId(&view, PsAppRuntimeFeature_Crc32(rom, read.bytes_loaded));
     if (StageChoice(&view, policy, file) != XST_SUCCESS) {
         /* Distinguish an empty slot from a damaged image or SD failure.
          * The latest committed checkpoint can have holes, so its lookup
@@ -1888,6 +1880,7 @@ XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx) {
         ctx->feature->rumble_state = 0U;
     }
 
+    u32 before_save = PsAppRuntimeFeature_NowMs();
     /* ROM 卸载前必须优先冲刷 save 脏页：
      * 后续加载新 ROM 会重建窗口与上下文，若这里漏刷，旧游戏存档会直接丢失。 */
     if ((ctx->save_ctx != NULL) &&
@@ -1897,8 +1890,17 @@ XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx) {
     }
 
     /* save 冲刷之后再持久化 RTC，避免与 save/rom 链路争用锁时打乱关键顺序。 */
-    (void)PsAppRuntimeFeature_PersistRtcOut(ctx);
-    (void)PsAppRuntimeFeature_PersistRtcGlobal(ctx);
+    u32 before_rtc = PsAppRuntimeFeature_NowMs();
+    XStatus game_status = PsAppRuntimeFeature_PersistRtcOut(ctx);
+    u32 before_global = PsAppRuntimeFeature_NowMs();
+    XStatus global_status = PsAppRuntimeFeature_PersistRtcGlobal(ctx);
+    u32 end = PsAppRuntimeFeature_NowMs();
+    if (game_status != XST_SUCCESS || global_status != XST_SUCCESS)
+        PsLog_Event("rtc", PS_LOG_ERROR, "[RTC] exit persistence failed game=%d global=%d\r\n",
+                    (int)game_status, (int)global_status);
+    PsLog_Event("rom", PS_LOG_INFO, "[ROMEXIT] save=%u rtc=%u global=%u ms\r\n",
+                (unsigned)(before_rtc - before_save), (unsigned)(before_global - before_rtc),
+                (unsigned)(end - before_global));
     return XST_SUCCESS;
 }
 

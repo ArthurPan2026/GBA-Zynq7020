@@ -12,6 +12,8 @@ OUTPUT_DIR = Path(os.environ.get("FPGA_FLOW_OUTPUT_DIR", str(ROOT / "build/fpga-
 HOST_CFLAGS = ("-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic")
 LVGL_VENDOR_REL = Path("src/ps/app/src/third-party/lvgl")
 HOST_TESTS = [
+    ("ui-library", "tests/host/ps/test_ui_library.c", ()),
+    ("rom-scan", "tests/host/ps/test_rom_scan.c", ()),
     ("cart-state", "tests/host/ps/test_cart_state.c", ()),
     ("led-policy", "tests/host/ps/test_led_policy.c", ("src/ps/app/src/Led/Src/ps_led_policy.c",)),
     ("console-line-utf8", "tests/host/ps/test_console_line_utf8.c", ("src/ps/app/src/App/Src/ps_app_console_line.c",)),
@@ -33,7 +35,10 @@ LVGL_SOURCES = tuple(
 HOST_TESTS.append((
     "lvgl96-runtime",
     "tests/host/ps/test_lvgl96_runtime.c",
-    (*LVGL_SOURCES, "src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_12.c"),
+    (*LVGL_SOURCES, "src/ps/app/src/Ui/Src/ps_app_ui_theme.c",
+     "src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_12.c",
+     "src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_20.c",
+     "src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_24.c"),
 ))
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))

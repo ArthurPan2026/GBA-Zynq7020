@@ -1,6 +1,9 @@
 #include <lvgl/lvgl.h>
 #include <lvgl/stdlib/lv_mem.h>
 #include "Ui/Assets/Fonts/ps_ui_font_fusion_12.h"
+#include "Ui/Inc/ps_app_ui_theme.h"
+LV_FONT_DECLARE(ps_ui_font_fusion_20);
+LV_FONT_DECLARE(ps_ui_font_fusion_24);
 
 #include <stdio.h>
 #include <string.h>
@@ -62,6 +65,25 @@ int main(void)
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, test_flush_cb);
 
+    lv_display_set_resolution(display, 1280, 720);
+    const lv_font_t *native = PsAppUiTheme_FontBody();
+    lv_font_glyph_dsc_t glyph;
+    TEST_REQUIRE(native == &ps_ui_font_fusion_20 && PsAppUiTheme_FontTitle() == native,
+                 "720p selects 2x Fusion Pixel for body and title");
+    TEST_REQUIRE(lv_font_get_glyph_dsc(native, &glyph, 0x663E, 0) &&
+                 glyph.resolved_font == native && glyph.adv_w == 20 &&
+                 glyph.box_h == 18 && native->line_height == 34 &&
+                 native->line_height - native->base_line - glyph.box_h - glyph.ofs_y == 8,
+                 "Chinese cell vertically centered");
+    lv_text_get_size(&text_size, "显示输出 720p60", native, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    TEST_REQUIRE(text_size.x == 150 && text_size.y == 34, "720p mixed label metrics");
+    TEST_REQUIRE(lv_font_get_glyph_dsc(native, &glyph, 0x4E12, 0) &&
+                 glyph.resolved_font == &ps_ui_font_fusion_24, "rare title glyph fallback");
+    lv_display_set_resolution(display, 1920, 1080);
+    TEST_REQUIRE(PsAppUiTheme_FontBody() == &ps_ui_font_fusion_24, "1080p unchanged");
+    lv_display_set_resolution(display, TEST_WIDTH, TEST_HEIGHT);
+    TEST_REQUIRE(PsAppUiTheme_FontBody() == &ps_ui_font_fusion_12, "480p unchanged");
+
     screen = lv_display_get_screen_active(display);
     TEST_REQUIRE(screen != NULL, "active screen");
     lv_obj_remove_style_all(screen);
@@ -110,9 +132,9 @@ int main(void)
         lv_obj_set_style_border_side(row, LV_BORDER_SIDE_FULL, 0);
         lv_obj_set_style_border_width(row, 1, 0);
         lv_obj_set_style_pad_left(row, 14, 0);
-        lv_label_set_text_static(row, name);
-        TEST_REQUIRE(strcmp(lv_label_get_text(row), name) == 0,
-                     "list display must retain full source name");
+        lv_label_set_text(row, name);
+        TEST_REQUIRE(lv_label_get_text(row) != name,
+                     "ellipsis must operate on an owned copy");
     }
 
     detail_title = lv_label_create(screen);

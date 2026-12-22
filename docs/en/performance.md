@@ -2,6 +2,52 @@
 
 **English** · [简体中文](../zh-CN/performance.md) · [Home](../../README.md)
 
+## Library and storage in v1.1.13
+
+Zybo Z7-20, 1080p60, 39 games. Instrumented v1.1.12 and v1.1.13 used the same bitstream and SD card. Three measurements from serial X injection to receipt of the scan completion log were 993.5, 992.1, 1086.7 ms and 144.9, 132.0, 115.1 ms respectively. This includes the visible preview and excludes final screen refresh.
+
+Refresh rescans the directory and restores selection by path. Other headers are read on first selection, at most once per entry per scan. Press X after replacement or a failed preview. Previews do not determine launch or save identity.
+
+Both builds presented frames on 18 serial launches with identical CRC32 and cartridge probe results per pair. `[SDMODE]` showed four-bit high-speed mode with a divider corresponding to 50 MHz, 64 sectors of 512 bytes per cluster, and TRIM disabled. Application reads remain at 128 KiB.
+
+Each build had 17 game switches. Combined median RTC time in `[ROMEXIT]` fell from 160 to 140 ms, with maxima of 1230 and 1210 ms. Only the redundant cleanup of three files already confirmed absent by the same storage owner is skipped. Temporary file sync, ready marker, backup, replacement and recovery remain in place.
+
+For successful RTC transactions taking at least 120 ms, `[RTCIO]` logs phase times in microseconds. One global RTC update took about 1150 ms, including 334 ms for marker sync and close, 209 ms for backup, 237 ms for publication and 327 ms for marker removal. These intervals include scheduling. The underlying device cause remains unknown and occasional long waits remain.
+
+## ROM loading in v1.1.12
+
+The board, bitstream, SD card, 1080p60 mode, internal BIOS and five-game sequence match the next section. Compare the archived v1.1.11 serial log with three passes on v1.1.12. Median runtime load times exclude first-frame wait. All 15 launches presented frames and matched baseline CRC32, save signatures and ROM probes.
+
+| MiB | v1.1.11 (ms) | v1.1.12 (ms) | Δ (ms) | v1.1.12 callback (ms) |
+|---:|---:|---:|---:|---:|
+| 4 | 780 | 730 | −50 | 62 |
+| 5 | 880 | 810 | −70 | 81 |
+| 8 | 1180 | 1090 | −90 | 106 |
+| 16 | 1950 | 1750 | −200 | 235 |
+| 32 | 3490 | 3060 | −430 | 460 |
+
+Slicing-by-8 CRC32 uses 8 KiB of read-only tables, up from 1 KiB. A word filter locates possible signature endings before exact matching. For 32 MiB, median SD read time rose from 2198 to 2258 ms while callback time fell from 949 to 460 ms.
+
+A test image rotated through 64, 128, 256 and 512 KiB reads, three loads per size and title. Median file times were 806, 811, 811 and 795 ms for 8 MiB and 2834, 2787, 2788 and 2735 ms for 32 MiB. The 512 KiB gain was under 2% with less frequent progress updates. Keep 128 KiB. FatFs splits reads at cluster boundaries.
+
+One simulated A-button launch per title from an idle library took 620 ms for 5 MiB and 2960 ms for 32 MiB. First-frame logs followed about 220 ms later. Game switches also include prior game cleanup. `[ROMEXIT]` measures save flush, game RTC and global RTC in 10 ms ticks. RTC operations typically took 150–160 ms combined. One 32 MiB game exit took 1160 and 70 ms respectively. The specific filesystem operation is unresolved. Sync and recovery behavior remains unchanged.
+
+## ROM loading in v1.1.11
+
+Both builds ran on a Zybo Z7-20 at 1080p60 with the same bitstream, SD card, internal BIOS and 128 KiB reads. The baseline used an instrumented v1.1.10 development build. Each build ran three passes of fresh launches via serial `rom index` in the order below. The indices are local to this library. Times are medians.
+
+| MiB | index | CRC32 | v1.1.10 (ms) | v1.1.11 (ms) | × |
+|---:|---:|---|---:|---:|---:|
+| 4 | 35 | BCDB7875 | 1580 | 780 | 2.03 |
+| 5 | 36 | E81C3CE5 | 1850 | 880 | 2.10 |
+| 8 | 26 | 22EFD2B9 | 2900 | 1180 | 2.46 |
+| 16 | 34 | BA222877 | 5170 | 1950 | 2.65 |
+| 32 | 32 | 99538D0F | 8930 | 3490 | 2.56 |
+
+`[ROMPERF]` reports microseconds. The total runs from runtime task entry through post-launch feature setup. The cumulative release time ends at core reset release. Neither includes queueing, first-frame wait or the game's intro. All 30 launches presented a frame. Each pair matched on CRC32, signature offsets and ROM probe output.
+
+The file interval includes read, cache and callback. The new callback scans for four signatures and updates CRC32. The id step binds the result. For the 32 MiB sample, median callback time fell from 4240 to 949 ms and id from 2282 ms to about 5 µs. Read time changed from 2070 to 2198 ms. CPU savings account for the improvement. The prep phase can vary with the previous game, save state and storage speed.
+
 ## Four display modes in v1.1.7
 
 In separate 10 s intro windows with MechPlatoon, misses were 197–198 ppm and the longest burst was nine cycles. Maximum capture and submission gaps were both 20 ms. At 1080p30 the core still generated about 59 fps while the video input accepted about 30 fps. See [raw counts and run IDs](verification.md).

@@ -13,7 +13,7 @@ static inline void PsHud_Paint(uint32_t *dst,unsigned stride,unsigned level,
     if(alpha>16) alpha=16;
     static const uint8_t icons[][8]={
         {16,50,241,245,245,241,50,16}, {16,48,240,240,240,240,48,16},
-        {32,64,254,65,33,1,1,126}
+        {32,64,254,65,33,1,1,126}, {254,171,171,131,189,165,165,255}
     };
     static const uint16_t glyphs[]={
         075557,026227,071747,071717,055711,074717,074757,071111,075757,075717
@@ -26,7 +26,8 @@ static inline void PsHud_Paint(uint32_t *dst,unsigned stride,unsigned level,
             unsigned c=0x14221b;
             if(!x || !y || x==79 || y==13) c=0x314d3a;
             else if(x>=3 && x<11 && y>=3 && y<11) {
-                if(icons[returning?2:level?0:1][y-3]&(128u>>(x-3))) c=returning?color:white;
+                unsigned icon = returning ? (level == 100 ? 3 : 2) : (level ? 0 : 1);
+                if(icons[icon][y-3]&(128u>>(x-3))) c=returning?color:white;
                 if(!level && !returning && x>=8 && (y==x-3 || y==15-x)) c=0xe05a4f;
             } else if(x>=14 && x<54 && y>=4 && y<=9) {
                 if(!(x&1)) c=(x-14)/2<segments?color:0x314d3a;

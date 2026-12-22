@@ -6,6 +6,9 @@
 #include "semphr.h"
 #include "task.h"
 #include "xil_cache.h"
+#include "xiltimer.h"
+#include "xil_io.h"
+#include "xsdps_hw.h"
 #include "ps_log.h"
 #include "diskio.h"
 
@@ -94,8 +97,25 @@ static void PsFatFsStorage_YieldAfterWriteChunk(void);
 static FRESULT PsFatFsStorage_Mount(void);
 static FRESULT PsFatFsStorage_GetPathPresence(const char *path, u8 *exists_out);
 static FRESULT PsFatFsStorage_UnlinkIfPresent(const char *path);
-static FRESULT PsFatFsStorage_WriteReadyMarker(const char *path, u32 bytes, u32 crc32);
+/* Only the storage owner touches FatFs. Keep timing local to the transaction,
+ * and never print inside a filesystem operation. */
+typedef struct {
+    XTime last;
+    u32 us[13];
+} RtcWriteTrace;
+
+static void RtcMark(RtcWriteTrace *trace, unsigned step) {
+    if (!trace) return;
+    XTime now;
+    XTime_GetTime(&now);
+    trace->us[step] = (u32)((now - trace->last) * 1000000ULL / (u64)(COUNTS_PER_SECOND));
+    trace->last = now;
+}
+
+static FRESULT PsFatFsStorage_WriteReadyMarker(const char *path, u32 bytes, u32 crc32,
+                                               RtcWriteTrace *trace);
 static FRESULT PsFatFsStorage_RecoverPath(const char *path);
+static FRESULT PsFatFsStorage_RecoverChecked(const char *path, u8 *already_clean);
 static XStatus PsFatFsStorage_WriteMemoryToFileImpl(const char *path,
                                                      UINTPTR src_addr,
                                                      u32 bytes_to_write,
@@ -145,18 +165,31 @@ static XStatus PsFatFsStorage_WriteMemoryToFileImpl(const char *path,
                   path,
                   (unsigned int)bytes_to_write);
 
+    RtcWriteTrace timing = {0};
+    RtcWriteTrace *trace = strncmp(path, PS_APP_RTC_SD_DIR "/", sizeof(PS_APP_RTC_SD_DIR)) == 0 ?
+                           &timing : NULL;
+    if (trace) XTime_GetTime(&trace->last);
     fs_result = PsFatFsStorage_Mount();
+    RtcMark(trace, 0);
     if (fs_result != FR_OK) goto finish;
-    fs_result = PsFatFsStorage_RecoverPath(path);
+    u8 already_clean = 0U;
+    fs_result = PsFatFsStorage_RecoverChecked(path, trace ? &already_clean : NULL);
+    RtcMark(trace, 1);
     if (fs_result != FR_OK) goto finish;
-    fs_result = PsFatFsStorage_UnlinkIfPresent(temporary_path);
-    if (fs_result != FR_OK) goto finish;
-    fs_result = PsFatFsStorage_UnlinkIfPresent(backup_path);
-    if (fs_result != FR_OK) goto finish;
-    fs_result = PsFatFsStorage_UnlinkIfPresent(ready_path);
+    /* The same storage owner just checked all three names. Retain the
+     * original cleanup after any recovery or for non-RTC writes. */
+    if (!already_clean) {
+        fs_result = PsFatFsStorage_UnlinkIfPresent(temporary_path);
+        if (fs_result != FR_OK) goto finish;
+        fs_result = PsFatFsStorage_UnlinkIfPresent(backup_path);
+        if (fs_result != FR_OK) goto finish;
+        fs_result = PsFatFsStorage_UnlinkIfPresent(ready_path);
+    }
+    RtcMark(trace, 2);
     if (fs_result != FR_OK) goto finish;
 
     fs_result = f_open(&file, temporary_path, FA_CREATE_ALWAYS | FA_WRITE);
+    RtcMark(trace, 3);
     if (fs_result != FR_OK) goto finish;
     Xil_DCacheFlushRange((INTPTR)src_addr, bytes_to_write);
     while (offset < bytes_to_write) {
@@ -174,17 +207,20 @@ static XStatus PsFatFsStorage_WriteMemoryToFileImpl(const char *path,
         chunk_index++;
         PsFatFsStorage_YieldAfterWriteChunk();
     }
+    RtcMark(trace, 4);
     if (fs_result == FR_OK) {
         fs_result = f_sync(&file);
     }
+    RtcMark(trace, 5);
     close_result = f_close(&file);
+    RtcMark(trace, 6);
     if ((fs_result == FR_OK) && (close_result != FR_OK)) {
         fs_result = close_result;
     }
     if (fs_result != FR_OK) goto finish;
 
     crc32 = PsFatFsTxn_Crc32(src_ptr, bytes_to_write);
-    fs_result = PsFatFsStorage_WriteReadyMarker(ready_path, bytes_to_write, crc32);
+    fs_result = PsFatFsStorage_WriteReadyMarker(ready_path, bytes_to_write, crc32, trace);
     if (fs_result != FR_OK) goto finish;
 
     fs_result = PsFatFsStorage_GetPathPresence(path, &primary_exists);
@@ -194,15 +230,28 @@ static XStatus PsFatFsStorage_WriteMemoryToFileImpl(const char *path,
         if (fs_result != FR_OK) goto finish;
     }
 
+    RtcMark(trace, 9);
     fs_result = f_rename(temporary_path, path);
+    RtcMark(trace, 10);
     /* A failed rename may already have published a second directory entry.
      * Recheck allocation before any further rename or unlink. */
     if (fs_result != FR_OK) goto finish;
 
     /* The primary path now contains the complete raw file. Sidecar cleanup is
      * recoverable: a later read removes leftovers while keeping the primary. */
-    if (PsFatFsStorage_UnlinkIfPresent(ready_path) != FR_OK ||
-        PsFatFsStorage_UnlinkIfPresent(backup_path) != FR_OK) s_ps_volume_checked = 0U;
+    FRESULT cleanup = PsFatFsStorage_UnlinkIfPresent(ready_path);
+    RtcMark(trace, 11);
+    if (cleanup != FR_OK || PsFatFsStorage_UnlinkIfPresent(backup_path) != FR_OK)
+        s_ps_volume_checked = 0U;
+    RtcMark(trace, 12);
+    if (trace) {
+        const u32 *t = trace->us;
+        u32 total = 0;
+        for (unsigned k = 0; k < 13; ++k) total += t[k];
+        if (total >= 120000U) PsLog_Event("storage", PS_LOG_WARN,
+            "[RTCIO] us mount=%u recover=%u clean=%u open=%u data=%u sync=%u close=%u mark=%u msync=%u backup=%u publish=%u rmmark=%u rmbak=%u\r\n",
+            t[0],t[1],t[2],t[3],t[4],t[5],t[6],t[7],t[8],t[9],t[10],t[11],t[12]);
+    }
     if (result_out != NULL) {
         result_out->bytes_written = bytes_to_write;
         result_out->fs_result = FR_OK;
@@ -311,7 +360,7 @@ static FRESULT PsFatFsStorage_UnlinkIfPresent(const char *path) {
 
 static FRESULT PsFatFsStorage_WriteReadyMarker(const char *path,
                                               u32 bytes,
-                                              u32 crc32) {
+                                              u32 crc32, RtcWriteTrace *trace) {
     FIL marker_file;
     u8 marker[PS_FATFS_TXN_READY_MARKER_BYTES];
     UINT bytes_written;
@@ -329,10 +378,12 @@ static FRESULT PsFatFsStorage_WriteReadyMarker(const char *path,
     if ((fs_result == FR_OK) && (bytes_written != sizeof(marker))) {
         fs_result = FR_DISK_ERR;
     }
+    RtcMark(trace, 7);
     if (fs_result == FR_OK) {
         fs_result = f_sync(&marker_file);
     }
     close_result = f_close(&marker_file);
+    RtcMark(trace, 8);
     if ((fs_result == FR_OK) && (close_result != FR_OK)) {
         fs_result = close_result;
     }
@@ -439,6 +490,10 @@ static FRESULT PsFatFsStorage_ValidateReadyMarker(const char *temporary_path,
 }
 
 static FRESULT PsFatFsStorage_RecoverPath(const char *path) {
+    return PsFatFsStorage_RecoverChecked(path, NULL);
+}
+
+static FRESULT PsFatFsStorage_RecoverChecked(const char *path, u8 *already_clean) {
     char temporary_path[PS_APP_ROM_PATH_MAX_CHARS];
     char backup_path[PS_APP_ROM_PATH_MAX_CHARS];
     char ready_path[PS_APP_ROM_PATH_MAX_CHARS];
@@ -467,6 +522,8 @@ static FRESULT PsFatFsStorage_RecoverPath(const char *path) {
     if (fs_result != FR_OK) return fs_result;
     fs_result = PsFatFsStorage_GetPathPresence(ready_path, &ready_exists);
     if (fs_result != FR_OK) return fs_result;
+    if (already_clean != NULL)
+        *already_clean = (u8)(!temporary_exists && !backup_exists && !ready_exists);
 
     ready_valid = 0U;
     if ((ready_exists != 0U) && (temporary_exists != 0U)) {
@@ -1050,6 +1107,17 @@ static XStatus PsFatFsStorage_ReadFileToMemoryExImpl(const char *path,
         goto cleanup;
     }
 
+    if (chunk_callback && dst_addr == PS_APP_GBA_ROM_REGION_BASE_ADDR) {
+        const UINTPTR base = XPAR_XSDPS_0_BASEADDR;
+        const u32 hc = Xil_In8(base + XSDPS_HOST_CTRL1_OFFSET);
+        const u32 clk = Xil_In16(base + XSDPS_CLK_CTRL_OFFSET);
+        const u32 div = (clk >> 8) | ((clk & 0xc0U) << 2);
+        PsLog_Event("storage", PS_LOG_INFO,
+            "[SDMODE] hc=%x clk=%x bits=%u hs=%u hz=%u cluster_sectors=%u trim=%u\r\n",
+            hc, clk, (hc & XSDPS_HC_WIDTH_MASK) ? 4U : 1U,
+            !!(hc & XSDPS_HC_SPEED_MASK), XPAR_XSDPS_0_SDIO_CLK_FREQ_HZ / (div ? 2U*div : 1U),
+            (unsigned)file.obj.fs->csize, (unsigned)FF_USE_TRIM);
+    }
     while (offset < (u32)file_size) {
         u32 chunk_bytes;
 
@@ -1059,7 +1127,10 @@ static XStatus PsFatFsStorage_ReadFileToMemoryExImpl(const char *path,
         }
 
         bytes_read = 0U;
+        XTime start, read_end, cache_end, end;
+        XTime_GetTime(&start);
         fs_result = f_read(&file, &dst_ptr[offset], chunk_bytes, &bytes_read);
+        XTime_GetTime(&read_end);
         if (result_out != NULL) {
             result_out->fs_result = fs_result;
         }
@@ -1071,12 +1142,19 @@ static XStatus PsFatFsStorage_ReadFileToMemoryExImpl(const char *path,
         }
 
         Xil_DCacheFlushRange((INTPTR)&dst_ptr[offset], bytes_read);
+        XTime_GetTime(&cache_end);
         if (chunk_callback != NULL) {
             chunk_callback(&dst_ptr[offset],
                            offset,
                            bytes_read,
                            (u32)file_size,
                            user_ctx);
+        }
+        XTime_GetTime(&end);
+        if (result_out != NULL) {
+            result_out->read_ticks += read_end - start;
+            result_out->cache_ticks += cache_end - read_end;
+            result_out->callback_ticks += end - cache_end;
         }
         offset += bytes_read;
     }

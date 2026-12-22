@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the LVGL C font for the PIXEL GBA UI.
 
-The source font is TakWolf's Fusion Pixel Font zh_hans 12px monospaced TTF.
+Use TakWolf's Fusion Pixel Font zh_hans 10px for 720p and 12px otherwise.
 This script enumerates the font cmap and asks lv_font_conv to include every
 Unicode codepoint the TTF actually provides. Nearby ranges are merged to keep
 the Windows command line short while still producing a full Simplified Chinese
@@ -11,7 +11,6 @@ pixel font.
 from __future__ import annotations
 
 import argparse
-import datetime as _dt
 import shutil
 import subprocess
 import sys
@@ -65,7 +64,6 @@ def _format_range(range_pair: tuple[int, int]) -> str:
 
 def _write_header(output: Path, args: argparse.Namespace, glyph_count: int, range_count: int) -> None:
     text = output.read_text(encoding="utf-8")
-    generated_at = _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     try:
         font_label = args.font.relative_to(REPO_ROOT).as_posix()
     except ValueError:
@@ -78,7 +76,6 @@ def _write_header(output: Path, args: argparse.Namespace, glyph_count: int, rang
         " * Font license: SIL Open Font License 1.1\n"
         f" * Glyph codepoints: {glyph_count}\n"
         f" * Merged lv_font_conv ranges: {range_count}\n"
-        f" * Generated: {generated_at}\n"
         f" * Options: --size {args.size} --bpp 1 --format lvgl --no-kerning --no-compress --lv-include lvgl.h\n"
         " ******************************************************************************/\n"
     )
@@ -87,6 +84,17 @@ def _write_header(output: Path, args: argparse.Namespace, glyph_count: int, rang
         if end >= 0:
             end = text.find("\n", end)
             text = text[end + 1 :]
+    if args.lv_font_name == "ps_ui_font_fusion_20":
+        # Retain the 720p 34px line box. Chinese ink occupies rows 8..25.
+        # Leave uncommon ROM names readable via the larger 12px-source set.
+        for old, new in (
+            (".line_height = 36,", ".line_height = 34,"),
+            (".fallback = NULL,", ".fallback = &ps_ui_font_fusion_24,"),
+            ("#if PS_UI_FONT_FUSION_20\n", "#if PS_UI_FONT_FUSION_20\nLV_FONT_DECLARE(ps_ui_font_fusion_24);\n"),
+        ):
+            if text.count(old) != 1 or ".base_line = 10," not in text:
+                raise ValueError("Unexpected 720p metrics or format, check lv_font_conv 1.5.3")
+            text = text.replace(old, new)
     output.write_text(header + text, encoding="utf-8", newline="\n")
 
 
@@ -99,6 +107,10 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--size", type=int, default=12)
     args = parser.parse_args()
+    if args.lv_font_name == "ps_ui_font_fusion_20" and (
+        args.size != 20 or args.font.name != "fusion-pixel-10px-monospaced-zh_hans.ttf"
+    ):
+        parser.error("720p requires 10px Fusion Pixel at 2x")
 
     args.font = args.font.resolve()
     args.output = args.output.resolve()

@@ -15,6 +15,8 @@ typedef void (*PsRomLoaderProgressCallback)(u32 bytes_done,
 
 typedef struct {
     u32 generation;
+    u32 original_crc32;
+    u64 read_ticks, cache_ticks, callback_ticks;
     u32 bytes_loaded;
     u32 bytes_aligned;
     u32 max_pak_addr;

@@ -13,6 +13,7 @@ typedef struct {
     u32 bytes_loaded;
     UINTPTR dst_addr;
     FRESULT fs_result;
+    u64 read_ticks, cache_ticks, callback_ticks;
 } PsFatFsStorageReadResult;
 
 /* Invoked by the storage owner task while a read request is active. Keep the

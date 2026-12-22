@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "sleep.h"
+#include "xiltimer.h"
 #include "ps_log.h"
 
 #include "Diagnostics/Inc/ps_app_diag.h"
@@ -527,7 +528,14 @@ static int PsAppRuntime_ResolveRomPath(const char *input,
     return 0;
 }
 
+static unsigned RomUs(u64 ticks) {
+    /* BSP timer frequency may expand to an unparenthesized division. */
+    return (unsigned)(ticks * 1000000ULL / (u64)(COUNTS_PER_SECOND));
+}
+
 static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const char *requested_path, u32 policy) {
+    XTime begin, open, loaded, bios, detect, id, release, done;
+    XTime_GetTime(&begin);
     PsRomLoadResult load_result;
     char resolved_path[PS_APP_ROM_PATH_MAX_CHARS];
     XStatus status;
@@ -623,6 +631,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     PsLog_Event("rom", PS_LOG_INFO, "[ROM] target addr=0x%08x limit=%u\r\n",
                (unsigned int)PS_APP_GBA_ROM_REGION_BASE_ADDR,
                (unsigned int)PS_APP_GBA_ROM_REGION_MAX_BYTES);
+    XTime_GetTime(&open);
     status = PsRomLoader_LoadSdFile(ctx->rom->path,
                                     (UINTPTR)PS_APP_GBA_ROM_REGION_BASE_ADDR,
                                     PS_APP_GBA_ROM_REGION_MAX_BYTES,
@@ -651,6 +660,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
 
     PsAppRomLoadProgress_SetPhase(ctx->rom,
                                   PS_APP_ROM_LOAD_PHASE_FINALIZING);
+    XTime_GetTime(&loaded);
     status = PsAppRuntime_PrepareBiosForRom(ctx);
     if (status != XST_SUCCESS) {
         ctx->config->ctrl &= ~(GBA_CTRL_CORE_ON | GBA_CTRL_ROM_LOADING);
@@ -666,10 +676,13 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         return status;
     }
 
+    XTime_GetTime(&bios);
     PsAppRuntime_ApplyRomDetection(ctx, &load_result);
+    XTime_GetTime(&detect);
     /* Bind saves, RTC and cheats to the unmodified file. Keep the core in
      * reset and its memory interface quiescent until the DDR edit is visible. */
-    PsAppRuntimeFeature_PrepareRomId(ctx, load_result.bytes_loaded);
+    PsAppRuntimeFeature_BindRomId(ctx, load_result.original_crc32);
+    XTime_GetTime(&id);
     if (ctx->feature != NULL) {
         PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] original_crc32=%08x bytes=%u\r\n",
                     (unsigned)ctx->feature->rom_crc32, (unsigned)load_result.bytes_loaded);
@@ -761,6 +774,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     usleep(2000U);
     PsAppInput_BeginGame(ctx->input_ctx);
     PsGbaRegs_SetSwReset(ctx->regs, 0U);
+    XTime_GetTime(&release);
     usleep(2000U);
     PsAppDiag_PrintConfigReadback(ctx->diag_ctx, "reset-release");
     usleep(2000U);
@@ -784,6 +798,12 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     }
     ctx->rom->is_loading = 0U;
 
+    XTime_GetTime(&done);
+    PsLog_Event("rom", PS_LOG_INFO, "[ROMPERF] bytes=%u prep=%u file=%u read=%u cache=%u callback=%u bios=%u detect=%u id=%u launch=%u release=%u total=%u us\r\n",
+                (unsigned)load_result.bytes_loaded, RomUs(open-begin), RomUs(loaded-open),
+                RomUs(load_result.read_ticks), RomUs(load_result.cache_ticks),
+                RomUs(load_result.callback_ticks), RomUs(bios-loaded), RomUs(detect-bios),
+                RomUs(id-detect), RomUs(release-id), RomUs(release-begin), RomUs(done-begin));
     PsLog_Event("rom", PS_LOG_INFO, "[ROM] ready bytes=%u aligned=%u maxpak=0x%08x addr=0x%08x\r\n",
                (unsigned int)ctx->rom->size_bytes,
                (unsigned int)ctx->rom->size_aligned,

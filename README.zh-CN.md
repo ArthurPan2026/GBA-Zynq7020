@@ -2,11 +2,11 @@
 
 [English](README.md) · **简体中文**
 
-在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.9 默认使用英文，可在系统设置中切换为简体中文。
+在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。v1.1.13 默认使用英文，可在系统设置中切换为简体中文。
 
-**v1.1.9** 修复《耀西岛》新游戏转场长时间黑屏和背景错乱。内置 BIOS 在读取 LZ77 压缩头之前检查源地址。游戏文件无需修改。 集成 EmbeddedAudioIP v1.1.0 和 EmbeddedVideoIP v2.1.1，新增 FPGAFlow v2.0.1 定向验证与共享预算配置。
+**v1.1.13** 游戏库按需读取卡带信息，39 款游戏的刷新中位数从 993.5 ms 降至 132 ms。按 LB/RB 翻页，按右方向键查看启动选项和完整文件名。720p 菜单使用整数放大的 Fusion Pixel 字体。ROM 加载时同步计算 CRC32，保留原有存档身份。[实板数据与已知限制](docs/zh-CN/performance.md)
 
-[下载 v1.1.9](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.9) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
+[下载 v1.1.13](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.13) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
 
 **v1.1.4**　修复即时存档与游戏数据重叠的问题，改进卡带 GPIO、Flash 和实时时钟识别。自动模式仍优先选择 1080p60。20 份重点样本均在实板按键后进入后续画面，其中 4 份在 v1.1.3 上曾受阻。[存档迁移与兼容性](docs/zh-CN/architecture.md#即时存档与卡带兼容性) · [手柄设置](docs/zh-CN/input.md)
 
@@ -30,7 +30,7 @@
 
 ## 性能实测
 
-下表为 v1.1.7 四模式历史实测。v1.1.9 的验证范围见[版本记录](docs/zh-CN/verification.md)。
+下表为 v1.1.7 四模式历史实测。v1.1.13 的验证范围见[版本记录](docs/zh-CN/verification.md)。
 
 **表 1　v1.1.7 在 Zybo Z7-20 上的四档实测。** 每档用 `rom fresh` 从头载入 MechPlatoon 后独立测量 10 秒。输入列按 EmbeddedVideoIP 接收的帧起始事件统计。
 
@@ -45,7 +45,7 @@
 
 ## 快速开始
 
-备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.9/BOOT.BIN) 或从 v1.1.9 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝不兼容的快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
+备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.13/BOOT.BIN) 或从 v1.1.13 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝不兼容的快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
 
 ## 源码构建
 

@@ -2,6 +2,30 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.13 (2026-12-22)
+
+Includes the menu and loading changes from v1.1.10 through v1.1.12. Median refresh time for 39 games dropped from 993.5 ms to 132 ms. Occasional slow RTC writes can still delay exit.
+
+- Read the selected ROM header on demand. Refresh still scans the directory, clears previews and restores selection by path. Keep exit feedback active during safe unload.
+- Avoid redundant cleanup of absent RTC transaction files. Add SD mode and slow write diagnostics. See [storage measurements](docs/en/performance.md).
+
+**v1.1.12 (development build, no separate release)**
+
+- Process eight ROM bytes per CRC32 update and filter candidate save signatures by word. Keep the 128 KiB read size after [board trials](docs/en/performance.md).
+- Report cartridge flush and RTC times in `[ROMEXIT]`. The load timer still includes these operations.
+
+**v1.1.11 (development build, no separate release)**
+
+- Scan all four save signatures and update CRC32 in one pass during ROM loading. Game IDs, 128 KiB reads and cache maintenance remain unchanged.
+- Add serial `[ROMPERF]` timing and tests for split signatures, duplicate matches and CRC32. See [board measurements](docs/en/performance.md).
+
+**v1.1.10 (menu development build, no separate release)**
+
+- Fit six, seven or eight rows at 480p, 720p and 1080p. Use LB/RB to page and hold Up/Down to browse. Dialogs have their own hints and selection highlight.
+- Keep original file paths for launch and saves. Separate recognized filename tags, disambiguate duplicate titles and show the original path under Right → Game details.
+- Double the 10 px Fusion Pixel font to 20 px for the 720p menu. Keep line spacing and the 480p and 1080p fonts. Rare characters fall back to the 24 px font.
+- Correct the audio and video IP versions in About. Add a host check for font selection and mixed text metrics.
+
 ## v1.1.9 (2026-12-22)
 
 - Fixes the long pause and corrupted backgrounds when starting a new game in Yoshi’s Island. The embedded BIOS checks the source address before reading an LZ77 header. No ROM patch is needed.

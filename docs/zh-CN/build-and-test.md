@@ -160,11 +160,21 @@ Flow 的输入锁与短索引保存在仓库外。完整命令、输入哈希、
 
 ## 中文字体
 
-菜单使用 Fusion Pixel Font 的 12、18 和 24 像素字库。字体来源与 SIL OFL 1.1 位于 `src/ps/app/src/third-party/fonts/fusion-pixel-font/`，生成的 C 源码保留字体归属。准备 `fonttools` 和 `lv_font_conv` 后运行以下命令。
+480p 使用 12 像素 Fusion Pixel，两种 1080p 模式使用 24 像素 Fusion Pixel。源文件与许可证位于 `src/ps/app/src/third-party/fonts/fusion-pixel-font/`。重新生成 Fusion Pixel 需要 `fonttools` 和 `lv_font_conv`。
+
+720p 使用 [Fusion Pixel 10 像素简体中文等宽版](https://github.com/TakWolf/fusion-pixel-font/releases/tag/v2026.11.10)，整数放大两倍到 20 像素。行高保留 34 像素，缺字回退到现有 24 像素 Fusion Pixel。源字体和许可说明保存在同一目录。重新生成请使用 lv_font_conv 1.5.3。常规构建直接使用仓库内的 C 文件，无需联网。
 
 ```sh
-python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 18 --lv-font-name ps_ui_font_fusion_18 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_18.c
+python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --font src/ps/app/src/third-party/fonts/fusion-pixel-font/fusion-pixel-10px-monospaced-zh_hans.ttf --size 20 --lv-font-name ps_ui_font_fusion_20 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_20.c
 python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 24 --lv-font-name ps_ui_font_fusion_24 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_24.c
 ```
 
-源字库完整字符集参与生成，C 文件随应用编译。调整字号时同步检查 LVGL 配置、菜单布局和链接内存。
+切换模式后检查中英文混排、长标题滚动与字库选择。对比画面时请按各模式的原始分辨率采集并关闭预览缩放。
+
+## 游戏显示名与文件身份
+
+在游戏库按右方向键，选择“游戏信息”，按 A 可查看原始路径、卡带编号、容量以及 CRC 和 BIOS 信息。长路径用上下键翻页。CRC 在启动时读取，浏览列表不会触发整份 ROM 校验。按 B 返回。启动选项和存档管理顶部显示当前列表序号及游戏名。槽位数字表示当前配置，不代表已有有效快照。
+
+列表以原始文件名去掉最后的 `.gba` 作为排序键。仅当末尾同时出现已知地区和与文件字节数一致的容量时，才把这些后缀及可选语言标签分开显示。例如 5 MiB 的 `Example v2(简)(US)(40Mb).gba` 显示为 `Example v2`，标签为 `(简)(US)(40Mb)`。Mb 表示兆比特，此处按 1 Mb 等于 131072 字节计算。标签仅来自文件名，不能证明语言、地区或版本。
+
+不熟悉的后缀、汉化组、修订号和标题内的括号照原样保留。缩短后重名的条目恢复完整文件名主体并显示序号。列表中可能被截短的名称也显示序号。序号只在当前列表中有效。刷新后优先按完整路径恢复选择。启动、存档和即时存档操作都不会把显示名或列表序号当作文件路径。

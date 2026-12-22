@@ -71,8 +71,12 @@ class LvglMigrationTests(unittest.TestCase):
             self.assertNotIn(obsolete, ui)
         self.assertIn("LV_FLEX_FLOW_COLUMN", ui)
         self.assertIn("lv_label_set_max_lines(row, 1)", ui)
-        self.assertIn("lv_label_set_text_static(row, s_ps_app_ui_runtime.games[idx].name)", ui)
-        self.assertIn("PsAppUi_SetDetailTitleText(s_ps_app_ui_runtime.games[state->selected_index].name)", ui)
+        self.assertIn("const char *title = PsAppUi_Title(idx)", ui)
+        self.assertIn("lv_label_set_text(row, title)", ui)
+        self.assertIn("PsAppUi_SetDetailTitleText(PsAppUi_Title(state->selected_index))", ui)
+        self.assertIn("games[state->launch_index].path", ui)
+        self.assertIn("strcmp(ui->option_path, ui->games[state->selected_index].path)", ui)
+        self.assertNotIn("lv_label_set_text_static(row,", ui)
         self.assertIn("LV_LABEL_LONG_MODE_SCROLL_CIRCULAR", ui)
 
     def test_host_scene_exercises_full_list_scroll_long_names_and_heap(self) -> None:

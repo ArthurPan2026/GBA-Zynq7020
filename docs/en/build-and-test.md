@@ -137,11 +137,21 @@ Locks and short indexes live outside the repository. Use commands, hashes and re
 
 ## Menu fonts
 
-Fusion Pixel Font sizes are 12, 18 and 24 pixels. Sources and SIL OFL 1.1 are under `src/ps/app/src/third-party/fonts/fusion-pixel-font/`. Install fonttools and lv_font_conv.
+480p uses Fusion Pixel 12 px and both 1080p modes use Fusion Pixel 24 px. The source and license are under `src/ps/app/src/third-party/fonts/fusion-pixel-font/`. Rebuilding Fusion Pixel requires fonttools and lv_font_conv.
+
+720p doubles the 10 px [Fusion Pixel monospaced Simplified Chinese source](https://github.com/TakWolf/fusion-pixel-font/releases/tag/v2026.11.10) to 20 px. Its 34 px line box keeps the previous spacing. Characters absent from the 10 px set use the existing 24 px Fusion Pixel font. All sources and notices ship in the same directory. Use lv_font_conv 1.5.3 when regenerating. Normal builds use the checked-in C files offline.
 
 ```sh
-python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 18 --lv-font-name ps_ui_font_fusion_18 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_18.c
+python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --font src/ps/app/src/third-party/fonts/fusion-pixel-font/fusion-pixel-10px-monospaced-zh_hans.ttf --size 20 --lv-font-name ps_ui_font_fusion_20 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_20.c
 python scripts/maintenance/fonts/gen_lvgl_fusion_font.py --size 24 --lv-font-name ps_ui_font_fusion_24 --output src/ps/app/src/Ui/Assets/Fonts/ps_ui_font_fusion_24.c
 ```
 
-Generated C includes attribution and the complete source character set. Check LVGL configuration, layout and link memory when resizing.
+Check mixed Chinese and Latin text, long titles and font selection after switching modes. Compare native-resolution captures with scaling disabled.
+
+## Display names and file identity
+
+Press Right in the library, select Game details and press A to check the original path, cartridge code, size, CRC and BIOS information. Use Up/Down for long paths and B to return. CRC is read at launch. Browsing does not checksum the ROM. Launch options and snapshot management identify the game by its list position and title. The slot number indicates the configured slot without implying that a valid snapshot exists.
+
+Sorting uses the original filename without the final `.gba`. Only a recognized region followed by a size that matches the file length qualifies for separation, together with an optional language marker. A 5 MiB file named `Example v2(简)(US)(40Mb).gba` displays as `Example v2` with tags `(简)(US)(40Mb)`. Here 1 Mb means 131072 bytes. The tags describe the filename and cannot establish the actual language, region or revision.
+
+Unknown suffixes, translation credits, revisions and parentheses within the title stay intact. Colliding short titles revert to the original stems with a list number. Long rows that may be abbreviated also show a number. Numbers are local to the current list. Refresh restores selection by full path when available. Launch, cartridge saves and snapshots never use a display name or list number as a path.
