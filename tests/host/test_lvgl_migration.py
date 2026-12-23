@@ -72,7 +72,11 @@ class LvglMigrationTests(unittest.TestCase):
         self.assertIn("LV_FLEX_FLOW_COLUMN", ui)
         self.assertIn("lv_label_set_max_lines(row, 1)", ui)
         self.assertIn("const char *title = PsAppUi_Title(idx)", ui)
-        self.assertIn("lv_label_set_text(row, title)", ui)
+        # Both paths must give LVGL its own formatted copy. The favorite
+        # marker belongs to the row, never to the title or launch path.
+        self.assertIn('PsLibrary_Rank(UI_GAME(idx).path,LIB_STAR) ? "* " : ""', ui)
+        self.assertIn('lv_label_set_text_fmt(row,"%s%s",prefix,title)', ui)
+        self.assertIn('lv_label_set_text_fmt(row, "%s#%03u %s", prefix,(unsigned)idx + 1U, title)', ui)
         self.assertIn("PsAppUi_SetDetailTitleText(PsAppUi_Title(state->selected_index))", ui)
         self.assertIn("UI_GAME(state->launch_index).path", ui)
         self.assertIn("strcmp(ui->option_path, UI_GAME(state->selected_index).path)", ui)

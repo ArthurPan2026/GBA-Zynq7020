@@ -76,6 +76,8 @@ static XStatus PsAppRuntimeCommand_Execute(PsAppRuntimeContext *ctx,
             return PsAppRuntime_SetAudioVolume(ctx, value);
         case PS_APP_RUNTIME_COMMAND_AUDIO_TARGET:
             return PsAppRuntime_SetAudioTarget(ctx, (u8)value);
+        case PS_APP_RUNTIME_COMMAND_AUDIO_EDIT_ENDPOINT:
+            return PsAppRuntime_EditEndpoint(ctx, (u8)(value >> 16), (u8)(value >> 8), (u8)value);
         case PS_APP_RUNTIME_COMMAND_AUDIO_GUARD:
             return PsAppRuntime_SetAudioGuard(ctx, (u8)value);
         case PS_APP_RUNTIME_COMMAND_AUDIO_SET_MUTE:

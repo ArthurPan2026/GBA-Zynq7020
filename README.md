@@ -4,11 +4,11 @@
 
 An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The interface defaults to English and offers Simplified Chinese.
 
-**v2.0.0**　Rename a game or move it into a subfolder and pick up where you left off. Each game supports four independent profiles with separate cartridge saves, snapshots and exit states. [Library and save guide](docs/en/v2-preview.md)
+**v2.0.1**　Adjust headphone and HDMI volume and mute separately. Choose which output the volume keys control. Press SELECT to mark a favorite and Left twice from All games to see favorites. [Controls](docs/en/input.md) · [Library and save guide](docs/en/v2-preview.md)
 
 > **Back up the entire SD card before upgrading.** v2.0.0 changes the hardware interface, save format and directory layout. Use the complete new image. The firmware does not import v1.x saves, snapshots or settings automatically.
 
-[Download v2.0.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v2.0.0) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md) · [Changelog](CHANGELOG.md)
+[Download v2.0.1](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v2.0.1) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md) · [Changelog](CHANGELOG.md)
 
 Play through HDMI and headphones together with independent volume and mute. We recommend **720p60**. [Controllers](docs/en/input.md)
 
@@ -47,7 +47,7 @@ All four modes stayed below 600 ppm with zero DMA errors or faults. [Methods](do
 
 ## Quick start
 
-**SD boot**　Put [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v2.0.0/BOOT.BIN) at the root of the first FAT32 partition and legally obtained `.gba` files under `games/`. With power off, select SD boot and connect HDMI, then power on.
+**SD boot**　Put [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v2.0.1/BOOT.BIN) at the root of the first FAT32 partition and legally obtained `.gba` files under `games/`. With power off, select SD boot and connect HDMI, then power on.
 
 **QSPI boot**　Program the same image into onboard flash and select QSPI with power off. Start without a card or use FAT32 or exFAT for data. A single exFAT partition cannot boot Zynq-7000 directly.
 

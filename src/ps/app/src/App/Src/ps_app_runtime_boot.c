@@ -191,10 +191,8 @@ static void LoadAudioTarget(PsAppAudioState *a,u8 path) {
     a->mute=(u8)PsSettings_Mute(path);
 }
 
-static XStatus ApplyEndpoint(PsAppRuntimeContext *ctx,u8 route,u8 path) {
+static XStatus ProgramEndpoint(PsAppRuntimeContext *ctx,u8 route,u8 path,u8 level,u8 muted) {
     PsAppAudioState *a=ctx->audio;
-    u8 level=path==a->target ? a->volume : (u8)PsSettings_Volume(path);
-    u8 muted=path==a->target ? a->mute : (u8)PsSettings_Mute(path);
     u8 on=route==path || route==PS_APP_AUDIO_PATH_BOTH;
     muted=muted || !level || a->boot_hold || a->guard_hold || a->pause_hold || !on;
     if (path==PS_APP_AUDIO_PATH_I2S_CODEC) {
@@ -218,6 +216,40 @@ static XStatus ApplyEndpoint(PsAppRuntimeContext *ctx,u8 route,u8 path) {
     if (PsHdmiVdma_SetAudioMute(ctx->vdma,muted)!=XST_SUCCESS) return XST_FAILURE;
     a->hdmi_live=1U;
     return XST_SUCCESS;
+}
+
+static XStatus ApplyEndpoint(PsAppRuntimeContext *ctx,u8 route,u8 path) {
+    PsAppAudioState *a=ctx->audio;
+    return ProgramEndpoint(ctx,route,path,
+        path==a->target ? a->volume : (u8)PsSettings_Volume(path),
+        path==a->target ? a->mute : (u8)PsSettings_Mute(path));
+}
+
+/* An editor command names its output even if the shortcut target changes
+ * before the audio owner dequeues it. Commit only after programming succeeds. */
+XStatus PsAppRuntime_EditEndpoint(PsAppRuntimeContext *ctx,u8 path,u8 edit_mute,u8 value) {
+    if (!ctx || !ctx->audio || path>1U || edit_mute>1U || value>(edit_mute?1U:100U))
+        return XST_INVALID_PARAM;
+    if (!PsAppRuntime_IsAudioOwner())
+        return PsAppRuntimeCommand_Submit(ctx,PS_APP_RUNTIME_COMMAND_AUDIO_EDIT_ENDPOINT,
+            NULL,((u32)path<<16) | ((u32)edit_mute<<8) | value);
+    PsAppAudioState *a=ctx->audio;
+    u8 route=a->route.active_path;
+    if (a->route.status!=PS_APP_AUDIO_ROUTE_IDLE ||
+        (route!=PS_APP_AUDIO_PATH_BOTH && path!=route)) return XST_DEVICE_BUSY;
+    if (path==a->target)
+        return edit_mute ? PsAppRuntime_SetAudioMute(ctx,value) : PsAppRuntime_SetAudioVolume(ctx,value);
+    u8 level=edit_mute ? (u8)PsSettings_Volume(path) : value;
+    u8 muted=edit_mute ? value : (u8)PsSettings_Mute(path);
+    XStatus status=ProgramEndpoint(ctx,route,path,level,muted);
+    if (status!=XST_SUCCESS) {
+        (void)ApplyEndpoint(ctx,route,path);
+    } else if (edit_mute) PsSettings_SetMute(path,muted);
+    else {
+        PsSettings_SetVolume(path,level);
+        PsLed_ShowVolume(level);
+    }
+    return status;
 }
 
 static int ChangeEndpoint(void *context,uint8_t route,uint8_t path) {

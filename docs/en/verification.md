@@ -2,6 +2,18 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v2.0.1 · Zybo Z7-20
+
+JTAG checks covered the menus at 480p60, 720p60 and 1080p60. Serial telemetry confirmed independent levels, mute flags and shortcut selection. With 19 games, favorites went from zero to one and back to zero via launch options. Returning to All games worked. Analog loudness and favorite persistence across power cycles were not measured.
+
+The v2.0.0 bitstream retains the timing limitations below. Prefer 720p60. The image is 9,269,296 bytes. QSPI programming uses a pre-write blank check without post-write verification. No cold boot was recorded.
+
+| Artifact | Build run | SHA-256 |
+|---|---|---|
+| bitstream.bit | `20261223T034809Z-2518d299c5` | `dfc45237ccb3b06f3065bc9701f72076fa35b634bbb1d73d5a75744585819b42` |
+| app.elf | `20261223T095521Z-47267d092f` | `2089afe461da1da5a9a859b728ea027fda6ee5576d9a754f3a56c5c5b8a8f205` |
+| BOOT.BIN | `20261223T100401Z-1c9c76848d` | `8b856e6baa7cec5e5ab26c543983ea034a791b2778247b246bdd4305e3ad62b2` |
+
 ## v2.0.0 · Zybo Z7-20
 
 Zybo Z7-20 JTAG checks covered four display modes and pause recovery. Inserting an exFAT card exposed 39 games. Manual slot restore, exit snapshot write and resume succeeded. The same ROM loaded distinct P2 and P1 EEPROM files. A snapshot converted offline restored on hardware. The firmware has no legacy importer.

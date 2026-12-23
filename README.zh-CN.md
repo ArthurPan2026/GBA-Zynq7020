@@ -4,11 +4,11 @@
 
 在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。界面默认使用英文，可在系统设置中切换为简体中文。
 
-**v2.0.0**　把游戏移进子目录，改成喜欢的名字，再次打开时仍能接着玩。同一份游戏支持四个独立档案，每个档案都有自己的卡带进度、即时存档和退出现场。 [游戏库与存档指南](docs/zh-CN/v2-preview.md)
+**v2.0.1**　耳机和 HDMI 可分别调节音量与静音，快捷键控制哪一路由你决定。在游戏库按 SELECT 收藏，按两次左键从全部游戏进入收藏。 [手柄操作](docs/zh-CN/input.md) · [游戏库与存档指南](docs/zh-CN/v2-preview.md)
 
 > **升级前请完整备份 SD 卡。** v2.0.0 更改了硬件接口、存档格式和目录结构。请使用整套新版镜像。固件不会自动导入 v1.x 存档、即时存档或设置。
 
-[下载 v2.0.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v2.0.0) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md) · [更新日志](CHANGELOG.zh-CN.md)
+[下载 v2.0.1](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v2.0.1) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md) · [更新日志](CHANGELOG.zh-CN.md)
 
 HDMI 和耳机可同时播放，音量和静音独立控制。游戏时建议使用 **720p60**。 [手柄设置](docs/zh-CN/input.md)
 
@@ -47,7 +47,7 @@ HDMI 和耳机可同时播放，音量和静音独立控制。游戏时建议使
 
 ## 快速开始
 
-**从 SD 启动**　将 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v2.0.0/BOOT.BIN) 放在第一个 FAT32 分区的根目录，将自行合法取得的 `.gba` 放在 `games/` 下。断电选择 SD 启动，连接 HDMI 后上电。
+**从 SD 启动**　将 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v2.0.1/BOOT.BIN) 放在第一个 FAT32 分区的根目录，将自行合法取得的 `.gba` 放在 `games/` 下。断电选择 SD 启动，连接 HDMI 后上电。
 
 **从 QSPI 启动**　先将同一镜像写入板载 Flash，断电选择 QSPI。系统可无卡启动，也能使用 FAT32 或 exFAT 数据卡。单分区 exFAT 卡无法直接引导 Zynq-7000。
 

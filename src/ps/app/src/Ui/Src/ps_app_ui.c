@@ -943,7 +943,8 @@ static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
         lv_obj_invalidate(s_ps_app_ui_runtime.volume_image);
     }
     if (s_ps_app_ui_runtime.about_visible && s_ps_app_ui_runtime.system_page==2U &&
-        (s_ps_app_ui_runtime.audio_last_live!=ctx->runtime->audio->hdmi_live ||
+        (s_ps_app_ui_runtime.last_audio_route.active_path!=route.active_path ||
+         s_ps_app_ui_runtime.audio_last_live!=ctx->runtime->audio->hdmi_live ||
          s_ps_app_ui_runtime.audio_last_target!=ctx->runtime->audio->target ||
          s_ps_app_ui_runtime.audio_last_level!=ctx->runtime->audio->volume ||
          s_ps_app_ui_runtime.audio_last_mute!=ctx->runtime->audio->mute))
@@ -1440,13 +1441,15 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
 
         PsAppUi_SetDetailTitleText(UI_TEXT("No game selected", "未选择游戏"));
         PsAppUi_SetDetailTags("--");
-        lv_label_set_text(s_ps_app_ui_runtime.detail_slot_label, UI_TEXT("Empty library", "游戏库为空"));
+        lv_label_set_text(s_ps_app_ui_runtime.detail_slot_label, library_count ?
+            UI_TEXT("Empty view", "此视图为空") : UI_TEXT("Empty library", "游戏库为空"));
         lv_label_set_text(s_ps_app_ui_runtime.detail_size_value_label, "--");
         lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, "--");
         lv_label_set_text(s_ps_app_ui_runtime.detail_resume_value_label, "--");
         lv_label_set_text(s_ps_app_ui_runtime.detail_slot_id_label, "--");
         lv_label_set_text(s_ps_app_ui_runtime.detail_save_value_label, UI_TEXT("No game", "暂无游戏"));
-        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, UI_TEXT("X  Refresh", "X  刷新列表"));
+        lv_label_set_text(s_ps_app_ui_runtime.detail_hint_label, library_count ?
+            UI_TEXT("Left  View", "左  切换视图") : UI_TEXT("X  Refresh", "X  刷新列表"));
         return;
     }
 
@@ -1533,6 +1536,9 @@ static void PsAppUi_RebuildList(PsAppUiContext *ctx) {
     }
 
     state = ctx->state;
+    static const char *const en[]={"All games","Folders","Favorites","Recent","Search"};
+    static const char *const zh[]={"全部游戏","文件夹","收藏","最近游戏","搜索"};
+    lv_label_set_text(s_ps_app_ui_runtime.title_label,UI_TEXT(en[library_view],zh[library_view]));
     /* 每次重建列表都先清空容器，再重新登记按钮指针数组。
      * 这样 UpdateListVisuals 只会命中“本次创建”的有效按钮对象。 */
     lv_obj_clean(s_ps_app_ui_runtime.list);
@@ -1569,12 +1575,13 @@ static void PsAppUi_RebuildList(PsAppUiContext *ctx) {
             /* Keep even identical ellipsized prefixes distinguishable. LVGL
              * owns a copy, so its ellipsis never edits our original stem. */
             const char *title = PsAppUi_Title(idx);
+            const char *prefix=PsLibrary_Rank(UI_GAME(idx).path,LIB_STAR) ? "* " : "";
             lv_point_t measured;
             lv_text_get_size(&measured, title, PsAppUi_Font(), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
             if (!UI_GAME(idx).distinguish && !PsLibrary_Alias(UI_GAME(idx).path) &&
-                measured.x > row_width) {
-                lv_label_set_text_fmt(row, "#%03u %s", (unsigned)idx + 1U, title);
-            } else lv_label_set_text(row, title);
+                measured.x > row_width-(*prefix ? PsAppUi_Px(14) : 0)) {
+                lv_label_set_text_fmt(row, "%s#%03u %s", prefix,(unsigned)idx + 1U, title);
+            } else lv_label_set_text_fmt(row,"%s%s",prefix,title);
             s_ps_app_ui_runtime.game_buttons[idx] = row;
             s_ps_app_ui_runtime.game_button_count = (u16)(idx + 1U);
         }
@@ -1610,13 +1617,28 @@ static void LibraryView(PsAppUiContext *ctx,unsigned view) {
     if (view==VIEW_FOLDER) qsort(pending_order,n,sizeof pending_order[0],CompareFolder);
     ctx->state->game_count=0;
     memcpy(order,pending_order,n*sizeof order[0]);
+    unsigned old=ctx->state->selected_index;
+    ctx->state->selected_index=(library_view==view && view==VIEW_FAVORITES && old<n) ? old : 0;
     library_view=view;
-    ctx->state->selected_index=0;
     ctx->state->game_count=n;
     const char *label=UI_TEXT(en[view],zh[view]);
     PsAppUi_SetStatus(ctx,label);
-    if (!n) PsAppUi_SetEmptyListText(UI_TEXT("Empty view. Left: change view","此视图为空，按左切换"));
+    if (!n) PsAppUi_SetEmptyListText(view==VIEW_FAVORITES ?
+        UI_TEXT("No favorites yet.\nLeft: change view\nSELECT: add a game","还没有收藏游戏\n按左切换视图，选中游戏后按 SELECT 收藏") :
+        UI_TEXT("Empty view. Left: change view","此视图为空，按左切换"));
     PsAppUi_RebuildList(ctx);
+}
+
+static void ToggleFavorite(PsAppUiContext *ctx) {
+    unsigned index=ctx->state->selected_index;
+    if (index>=ctx->state->game_count || ctx->state->refresh_requested) return;
+    int mark=PsLibrary_Mark(UI_GAME(index).path,LIB_STAR);
+    if (library_view==VIEW_FAVORITES && mark==0) {
+        if (index && index+1==ctx->state->game_count) ctx->state->selected_index--;
+        LibraryView(ctx,VIEW_FAVORITES);
+    } else if (mark>=0) PsAppUi_RebuildList(ctx);
+    PsAppUi_SetStatus(ctx,mark<0 ? UI_TEXT("Favorites unavailable","收藏不可用") :
+        mark ? UI_TEXT("Added to favorites","已收藏") : UI_TEXT("Removed from favorites","已取消收藏"));
 }
 
 static u8 PsAppUi_ListDirectoryCallback(const char *name,
@@ -2141,9 +2163,10 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
                 sel==4 ? UI_TEXT("All games\nSave on exit\nResume on A", "全局设置\n退出时保存\n按 A 自动续玩") :
                          UI_TEXT("Full path, CRC\nand BIOS", "原始路径、CRC\n与 BIOS");
             snprintf(side, sizeof(side), "%s", msg);
-            snprintf(hint, sizeof(hint), "%s", sel == 2U ?
-                UI_TEXT("Left/Right Slot   A Load   B Back", "左右选槽   A 读取   B 返回") :
-                UI_TEXT("Up/Down Select   A Confirm   B Back", "上下选择   A 确认   B 返回"));
+            snprintf(hint,sizeof hint,"%s   SELECT %s   %s",
+                sel==2U ? UI_TEXT("L/R Slot  A Load","左右选槽  A 读取") : UI_TEXT("A Confirm","A 确认"),
+                PsLibrary_Rank(UI_GAME(ui->option_index).path,LIB_STAR) ?
+                    UI_TEXT("Remove","取消收藏") : UI_TEXT("Favorite","收藏"),UI_TEXT("B Back","B 返回"));
         }
     } else if (s_ps_app_ui_runtime.system_page == 0U) {
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label, UI_TEXT("System settings", "系统设置"));
@@ -2209,20 +2232,29 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
         const char *device=PsAppUi_AudioPath(route.active_path);
         const char *keys=PsAppUi_AudioPath(ctx->runtime->audio->target);
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label,UI_TEXT("Audio settings","音频设置"));
-        (void)snprintf(body,sizeof(body),UI_TEXT("%c Output  %s\n%c %s    < %u%% >\n%c Mute    %s",
+        if (route.active_path==PS_APP_AUDIO_PATH_BOTH) {
+            snprintf(body,sizeof body,UI_TEXT(
+                "%c Output      %s\n%c Jack volume  < %u%% >\n%c Jack mute    %s\n%c HDMI volume  < %u%% >\n%c HDMI mute    %s\n%c Y + Up/Down  < %s >",
+                "%c 输出设备    %s\n%c 耳机 音量   < %u%% >\n%c 耳机 静音   %s\n%c HDMI 音量   < %u%% >\n%c HDMI 静音   %s\n%c 音量快捷键  < %s >"),
+                row==0?'>':' ',device,row==1?'>':' ',PsSettings_Volume(0),
+                row==2?'>':' ',PsSettings_Mute(0)?UI_TEXT("On","开启"):UI_TEXT("Off","关闭"),
+                row==3?'>':' ',PsSettings_Volume(1),
+                row==4?'>':' ',PsSettings_Mute(1)?UI_TEXT("On","开启"):UI_TEXT("Off","关闭"),
+                row==5?'>':' ',keys);
+        } else (void)snprintf(body,sizeof(body),UI_TEXT("%c Output  %s\n%c %s    < %u%% >\n%c Mute    %s",
                     "%c 输出设备  %s\n%c %s 音量   < %u%% >\n%c 静音      %s"),
                     row==0?'>':' ',device,row==1?'>':' ',keys,level,row==2?'>':' ',
                     muted?UI_TEXT("On","开启"):UI_TEXT("Off","关闭"));
         (void)snprintf(side,sizeof(side),UI_TEXT("Keys   %s\nJack   %u%% %s\nHDMI   %u%% %s\n\n%s",
-            "调节   %s\n耳机   %u%% %s\nHDMI   %u%% %s\n\n%s"),keys,
+            "快捷键 %s\n耳机   %u%% %s\nHDMI   %u%% %s\n\n%s"),keys,
             PsSettings_Volume(0),PsSettings_Mute(0)?"[X]":"",
             PsSettings_Volume(1),PsSettings_Mute(1)?"[X]":"",
             route.active_path!=0 && !ctx->runtime->audio->hdmi_live ?
                 (ctx->runtime->hdmi && ctx->runtime->hdmi->hpd_level ?
                  UI_TEXT("Check 48k/24","检查 48k/24") : UI_TEXT("HDMI offline","HDMI 未连接")):"48 kHz  24 bit");
-        (void)snprintf(hint,sizeof(hint),"%s",route.active_path==PS_APP_AUDIO_PATH_BOTH ?
-            UI_TEXT("Volume: A switch keys   Left/Right adjust   B back","音量行 A 切换调节设备   左右调节   B 返回") :
-            UI_TEXT("Up/Down Select  Left/Right Adjust  A Set  B Back","上下选择   左右调节   A 切换   B 返回"));
+        snprintf(hint,sizeof hint,"%s",row==5 ?
+            UI_TEXT("Left/Right: Y + Up/Down target   B Back","左右选择 Y + 上下 的调节设备   B 返回") :
+            UI_TEXT("Up/Down Select  Left/Right Adjust  B Back","上下选择   左右调节   B 返回"));
         unsigned width=294U*level/100U;
         PsAppUi_Width(s_ps_app_ui_runtime.audio_fill,(lv_coord_t)(width?width:1));
         PsAppUi_Pos(s_ps_app_ui_runtime.audio_thumb,(lv_coord_t)(20+width),129);
@@ -2275,7 +2307,7 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
     {
         bool is_about = (s_ps_app_ui_runtime.system_page == 3U);
         bool is_disclaimer = (s_ps_app_ui_runtime.system_page == 4U);
-        bool audio = (s_ps_app_ui_runtime.system_page == 2U);
+        bool audio = ui->system_page==2U && route.active_path!=PS_APP_AUDIO_PATH_BOTH;
         lv_obj_set_hidden(s_ps_app_ui_runtime.audio_track,!audio);
         lv_obj_set_hidden(s_ps_app_ui_runtime.audio_thumb,!audio);
         PsAppUi_Pos(s_ps_app_ui_runtime.about_body_label, 18, is_about ? 136 : 50);
@@ -2600,6 +2632,12 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
             state->selected_index != ui->option_index ||
             strcmp(ui->option_path, UI_GAME(state->selected_index).path)) {
             PsAppUi_SetAboutVisible(ctx, 0U);
+        } else if (!ui->info && !ui->manage && edge==PS_XINPUT_BUTTON_MASK_BACK &&
+                   cur_buttons==edge) {
+            PsAppUi_SetAboutVisible(ctx,0U);
+            ToggleFavorite(ctx);
+            state->last_buttons=cur_buttons;
+            return;
         } else if (ui->info) {
             if (back) ui->info = 0U;
             else if (up && ui->info_page) --ui->info_page;
@@ -2730,25 +2768,33 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                     (PS_XINPUT_BUTTON_MASK_RIGHT|PS_XINPUT_BUTTON_MASK_LEFT);
             PsVolumeKeys *keys=&s_ps_app_ui_runtime.volume_repeat;
             int delta=0;
-            if (row==1U && !up && !down && !back && !accept) {
+            PsAppAudioRouteState active;
+            PsAppRuntime_GetAudioRouteSnapshot(runtime,&active);
+            unsigned count=active.active_path==PS_APP_AUDIO_PATH_BOTH ? 6U : 3U;
+            if (row>=count) row=s_ps_app_ui_runtime.audio_row=0;
+            u8 path=count==6U ? (row>=3U) : active.active_path;
+            bool volume=row==1U || row==3U;
+            if (volume && !up && !down && !back && !accept) {
                 delta=PsVolumeKeys_Poll(keys,mask,PsAppTime_GetNowMs());
             } else *keys=(PsVolumeKeys){0};
             if (back != 0U) {
                 s_ps_app_ui_runtime.system_page = 0U;
                 PsAppUi_UpdateSystemPanel(ctx);
             } else if (up || down) {
-                s_ps_app_ui_runtime.audio_row=(u8)((row+(up?2U:1U))%3U);
+                s_ps_app_ui_runtime.audio_row=(u8)((row+(up?count-1U:1U))%count);
                 PsAppUi_UpdateSystemPanel(ctx);
             } else if (delta) {
-                int next=(int)runtime->audio->volume + delta*(keys->repeating?5:1);
-                if (PsAppRuntime_SetAudioVolume(runtime,(u32)(next<0?0:next>100?100:next))!=XST_SUCCESS)
+                int next=(int)PsSettings_Volume(path) + delta*(keys->repeating?5:1);
+                if (PsAppRuntime_EditEndpoint(runtime,path,0,(u8)(next<0?0:next>100?100:next))!=XST_SUCCESS)
                     PsAppUi_SetStatus(ctx,UI_TEXT("Volume change failed","音量调节失败"));
-            } else if (row==1U && accept && runtime->audio->route.active_path==PS_APP_AUDIO_PATH_BOTH) {
+                PsAppUi_UpdateSystemPanel(ctx);
+            } else if (row==5U && (accept || (side_edge && mask!=3U))) {
                 if (PsAppRuntime_SetAudioTarget(runtime,!runtime->audio->target)!=XST_SUCCESS)
                     PsAppUi_SetStatus(ctx,UI_TEXT("Switching","切换中"));
                 PsAppUi_UpdateSystemPanel(ctx);
-            } else if ((row==1U && accept) || (row==2U && (accept || (side_edge && mask!=3U)))) {
-                if (PsAppRuntime_SetAudioMute(runtime,!runtime->audio->mute)!=XST_SUCCESS)
+            } else if ((volume && accept && count==3U) ||
+                       ((row==2U || row==4U) && (accept || (side_edge && mask!=3U)))) {
+                if (PsAppRuntime_EditEndpoint(runtime,path,1,!PsSettings_Mute(path))!=XST_SUCCESS)
                     PsAppUi_SetStatus(ctx,UI_TEXT("Mute change failed","静音切换失败"));
                 PsAppUi_UpdateSystemPanel(ctx);
             } else if (!row && (accept || (side_edge && mask!=3U))) {
@@ -2813,11 +2859,8 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
             state->last_buttons=cur_buttons;
             return;
         }
-        if (state->game_count && edge==PS_XINPUT_BUTTON_MASK_BACK) {
-            int mark=PsLibrary_Mark(UI_GAME(state->selected_index).path,LIB_STAR);
-            if (library_view==VIEW_FAVORITES && mark==0) LibraryView(ctx,VIEW_FAVORITES);
-            PsAppUi_SetStatus(ctx,mark<0 ? UI_TEXT("Favorites unavailable","收藏不可用") :
-                mark ? UI_TEXT("Added to favorites","已收藏") : UI_TEXT("Removed from favorites","已取消收藏"));
+        if (state->game_count && edge==PS_XINPUT_BUTTON_MASK_BACK && cur_buttons==edge) {
+            ToggleFavorite(ctx);
             state->last_buttons=cur_buttons;
             return;
         }
@@ -3432,8 +3475,7 @@ static void PsAppUi_UpdateAnimation(PsAppUiContext *ctx) {
     if (s_ps_app_ui_runtime.status_progress != NULL) {
         lv_obj_set_hidden(s_ps_app_ui_runtime.hint_label,
             s_ps_app_ui_runtime.about_visible || ctx->state->mode != PS_APP_UI_MODE_MENU ||
-            ctx->state->refresh_requested || ctx->state->game_count <=
-            PsUi_ListLayout(s_ps_app_ui_runtime.layout_height).rows);
+            ctx->state->refresh_requested || !library_count);
         if ((ctx->state->mode == (u8)PS_APP_UI_MODE_LOADING) ||
             (ctx->state->refresh_requested != 0U)) {
             lv_obj_set_hidden(s_ps_app_ui_runtime.status_progress, false);
@@ -3806,7 +3848,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     PsAppUi_Pos(s_ps_app_ui_runtime.title_label, 202, 1);
 
     subtitle_label = lv_label_create(s_ps_app_ui_runtime.header_panel);
-    lv_label_set_text(subtitle_label, UI_TEXT("FPGA cartridge system", "FPGA 卡带系统"));
+    lv_label_set_text(subtitle_label, UI_TEXT("Left: View  LB/RB: Page", "左 切换视图  LB/RB 翻页"));
     PsAppUi_SetTextStyle(subtitle_label, PS_APP_UI_COLOR_INK_MUTED);
     PsAppUi_Pos(subtitle_label, 202, 19);
 
@@ -4048,7 +4090,7 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
                                                                  0x9B967FU);
 
     s_ps_app_ui_runtime.status_label = lv_label_create(s_ps_app_ui_runtime.status_panel);
-    PsAppUi_Width(s_ps_app_ui_runtime.status_label, status_width - 168);
+    PsAppUi_Width(s_ps_app_ui_runtime.status_label, status_width - 210);
     lv_label_set_long_mode(s_ps_app_ui_runtime.status_label, LV_LABEL_LONG_MODE_DOTS);
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.status_label, PS_APP_UI_COLOR_INK);
     PsAppUi_Align(s_ps_app_ui_runtime.status_label, LV_ALIGN_LEFT_MID, 34, 0);
@@ -4070,8 +4112,8 @@ static void PsAppUi_BuildScreen(PsAppUiContext *ctx) {
     PsAppUi_ShowStatusIcon(PS_APP_UI_STATUS_ROLE_INFO);
 
     s_ps_app_ui_runtime.hint_label = lv_label_create(s_ps_app_ui_runtime.status_panel);
-    PsAppUi_Width(s_ps_app_ui_runtime.hint_label, 144);
-    lv_label_set_text(s_ps_app_ui_runtime.hint_label, UI_TEXT("LB/RB  Page", "LB/RB  翻页"));
+    PsAppUi_Width(s_ps_app_ui_runtime.hint_label, 160);
+    lv_label_set_text(s_ps_app_ui_runtime.hint_label, UI_TEXT("SELECT  Favorite", "SELECT  收藏/取消"));
     PsAppUi_SetTextStyle(s_ps_app_ui_runtime.hint_label, PS_APP_UI_COLOR_INK_MUTED);
     lv_obj_set_style_text_align(s_ps_app_ui_runtime.hint_label, LV_TEXT_ALIGN_RIGHT, 0);
     PsAppUi_Align(s_ps_app_ui_runtime.hint_label, LV_ALIGN_RIGHT_MID, -12, 0);

@@ -2,6 +2,12 @@
 
 **English** · [简体中文](../zh-CN/input.md) · [Home](../../README.md)
 
+## Favorites
+
+Highlight a game and press **SELECT** to mark it with `*`. Press SELECT again to remove the mark. **Left** cycles through All games, Folders, Favorites and Recent. Press Left twice from All games to see your favorites.
+
+Starting with v2.0.1, you can also press Right to open Launch options and use SELECT there. This returns you to the list. Favorites use file paths, so mark a game again after moving or renaming it. Removing a favorite leaves the game and saves intact.
+
 ## Library launch options in v1.1.13
 
 Page with LB/RB or hold Up/Down to scroll. The library can separate trailing region, optional language and matching size tags. Collisions retain the filename stem with a list number. Numbers can change after a refresh. Launch uses the original path. Saves are keyed by content and profile. Press X to rescan and clear previews.
@@ -81,8 +87,9 @@ In the library, press Y to open Settings, select the audio entry and press A. Vo
 | Row | Controls |
 | --- | --- |
 | Output | Use A or Left/Right in the library to select J5, HDMI or both. |
-| Volume | Tap Left/Right for 1% or hold for 5% per repeat. A changes the key target in dual mode and toggles mute in single mode. |
-| Mute | A or Left/Right toggles mute without changing the level. |
+| Volume | Tap Left/Right for 1% or hold for 5% per repeat. In v2.0.1 dual mode, select Jack volume or HDMI volume. In single mode, A also toggles mute. |
+| Mute | Select the output's mute row. Press A or Left/Right to toggle mute without changing the level. |
+| Y + Up/Down | In v2.0.1 dual mode, use Left/Right or A to choose the shortcut target. Editing either volume leaves this choice unchanged. In v2.0.0, press A on the volume row to switch outputs. |
 
 Each output remembers its level and mute. Volume keys follow a single active output. Dual mode defaults to headphones and remembers its target across mode changes and restarts. HDMI disconnects do not redirect volume commands. A zero level is silent.
 

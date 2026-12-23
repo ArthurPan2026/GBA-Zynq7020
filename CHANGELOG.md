@@ -2,6 +2,12 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v2.0.1 (2026-12-23)
+
+- Edit headphone and HDMI volume and mute independently. Choose the Y + Up/Down target separately.
+- See the active library view, SELECT hint and favorite marks. Toggle favorites from launch options and see instructions when the list is empty.
+- Reuse the v2.0.0 hardware. Board checks covered menus at 480p, 720p and 1080p and independent output controls.
+
 ## v2.0.0 (2026-12-23)
 
 **Back up the entire SD card before upgrading.** v2.0.0 changes the hardware interface, save format and directory layout. Use the complete new image. The firmware does not import v1.x saves, snapshots or settings automatically.
