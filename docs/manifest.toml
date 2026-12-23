@@ -4,7 +4,7 @@ version_key = "release"
 facts = "evidence/routed.json"
 approved = false
 languages = ["zh-CN","en"]
-pending = ["capture", "hardware photography", "technical and visual review", "rights review"]
+pending = ["hardware photography", "technical and visual review", "rights review"]
 
 [[books]]
 lang = "zh-CN"

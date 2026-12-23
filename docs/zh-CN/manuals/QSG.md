@@ -46,6 +46,8 @@ Get-FileHash .\BOOT.BIN -Algorithm SHA256
 
 # 03　第一次进入游戏库
 
+::figure captures/zh-library.png | 游戏库，720p60，PIXEL GBA v2.0.0
+
 关闭开发板电源。按板上启动选择丝印将启动跳线置于 SD，插入准备好的卡。确认 HDMI TX 和 USB Host 的接线后再上电。
 
 看到游戏库后，等待扫描完成。全新配置使用英文，已有设置可能不同。按 Y 打开设置，进入 Language，选择简体中文。若出现新手柄确认提示，先松开按键，再按界面提示完成确认。
@@ -65,6 +67,8 @@ Get-FileHash .\BOOT.BIN -Algorithm SHA256
 首次体验，选择游戏并按 A。下次想跳过退出现场时，按右，选择“从头启动”。卡带内的游戏进度仍会保留。
 
 # 04　画面与声音
+
+::figure captures/zh-system.png | 按 Y 进入系统设置
 
 ## 选择显示模式
 

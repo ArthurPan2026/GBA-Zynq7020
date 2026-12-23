@@ -31,6 +31,8 @@ Back up and remove any external boot.rom from the root for the built-in BIOS. Se
 
 # 03   Start a game
 
+::figure captures/en-library.png | Library at 720p60 on PIXEL GBA v2.0.0
+
 Power on and let the library scan finish. Release the controls before confirming any controller prompt. Press Y and choose Language to change the interface. Fresh settings start in English.
 
 | Control | Action |
@@ -46,6 +48,8 @@ Power on and let the library scan finish. Release the controls before confirming
 Select a game and press A. To skip a previous exit snapshot, choose Start fresh. The cartridge save remains available.
 
 # 04   Picture and sound
+
+::figure captures/en-system.png | Press Y in the library to open settings
 
 Start with automatic display selection. For manual output try 720p60. The 1080p60 implementation has a known serializer timing exception.
 

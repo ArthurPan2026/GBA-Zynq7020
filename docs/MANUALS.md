@@ -7,7 +7,7 @@
 在虚拟环境中安装 Python 3.12 或 3.15，准备 Microsoft YaHei 或 Noto Sans CJK SC。以下命令在工程根目录执行。构建器读取归档文件，不访问开发板。
 
 ```sh
-python -m pip install git+https://github.com/ArthurPan2026/FPGADocs.git@11b84b3
+python -m pip install git+https://github.com/ArthurPan2026/FPGADocs.git@5379420
 fpgadocs docs/manifest.toml --out build/manual-review
 ```
 
@@ -29,8 +29,12 @@ fpgadocs docs/manifest.toml --out build/manual-review
 python docs/review_evidence.py reports build/manual-review/GBA-Evidence-review.zip
 ```
 
-打包前逐项核对报告哈希。摘录保留原始数值。实板记录为发布版说明节选，不能充当串口原始日志。尚需补充实拍照片、同版固件的双语操作截图、案例及接口详图、正式英文审校、仿真与形式化证据筛选和素材授权检查。
+打包前逐项核对报告哈希。摘录保留原始数值。实板记录为发布版说明节选，不能充当串口原始日志。尚需补充开发板实物照片、案例及接口详图、正式英文审校、仿真与形式化证据筛选和素材授权检查。
+
+## 双语界面采集
+
+本轮采集 24 张系统界面原帧，见 [截图索引](captures/index.json)。通过“关于”页面识别运行版本，按串口状态核对语言、页面和输出尺寸，未读回 Flash。使用 C1-1 USB3 Video 的 YUYV422 模式，按板端输出选择 640 × 480、1280 × 720 或 1920 × 1080。切换后跳过采集初始化帧。中文和英文各有十张 720p60 页面以及两张其他尺寸的游戏库。系统菜单中的手柄页使用合成 XInput 报告，不代表对应设备的实物测试。未载入游戏、读取即时存档或更改档案。
 
 ## Review status
 
-The documents target firmware v2.0.0. Install the pinned builder above, then run the offline build from the project root. The manuals are review copies. Captures, attribution, selected raw evidence and editorial checks are pending. Do not treat this branch as a firmware release.
+The documents target firmware v2.0.0. Install the pinned builder above, then run the offline build from the project root. The 24 HDMI images show the system UI. The About screen identifies the reported version. Controller navigation uses synthetic XInput reports. Hardware photographs, attribution, selected raw evidence and editorial checks are pending. These manuals are review copies.

@@ -1,0 +1,152 @@
+{
+  "version": "v2.0.0",
+  "identity": "About screen, no flash readback",
+  "device": "Zybo Z7-20",
+  "capture": "C1-1 USB3 Video / YUYV422",
+  "images": {
+    "en-1080.png": {
+      "sha256": "7a678ffe3e54fb3898b4c8308bf56ba3f23bb683eaa487136715927ff4f29beb",
+      "native": "1920x1080",
+      "mode": "1080p60",
+      "panel": "0 page=0 row=5 language=en"
+    },
+    "en-480.png": {
+      "sha256": "09e9ab7f03647aeabfb810aca2508d5ad473519796c1aabad334dc354a57fbea",
+      "native": "640x480",
+      "mode": "480p60",
+      "panel": "0 page=0 row=4 language=en"
+    },
+    "en-about.png": {
+      "sha256": "0e18a0ddaf8202f2aad41b5b9fbe29b8ffa2e3630bda418686b482fc67abeeb9",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=3 row=2 language=en"
+    },
+    "en-audio.png": {
+      "sha256": "a682fc91377c6b1814e2981f316fcfaee22c4180c2e5005ed4ef16a4da261f9f",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=2 row=1 language=en"
+    },
+    "en-controller.png": {
+      "sha256": "480c81e6867f0950e01d7db1ee7f4411d41334d6538e2a2c98cd3daa49df8b7f",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=6 row=4 language=en"
+    },
+    "en-display.png": {
+      "sha256": "a4b9b46e3d46c14853727219310cac60d8682b7cf8f4e622ef6c1da661cf1f31",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=1 row=0 language=en"
+    },
+    "en-info.png": {
+      "sha256": "05d8f1fd1d5645005b2e4f27234768636b73976c60abcb62c2f3cd0dbfc6967c",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=7 row=5 language=en"
+    },
+    "en-led.png": {
+      "sha256": "b11e160aa8297f7a9fb75cba79cae626c5460aaba555f4ffabdb597bb4be5f47",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=5 row=3 language=en"
+    },
+    "en-library.png": {
+      "sha256": "ad9925cef0496fcceb3d2cc934ed313d8e5a801237160e4b77b4617061b95c54",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "0 page=0 row=5 language=en"
+    },
+    "en-manage.png": {
+      "sha256": "c9afe5c110e72ea869e85f1bfe4934fdf581a970ebf969c20e8f78c982b6ed15",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=7 row=0 language=en"
+    },
+    "en-options.png": {
+      "sha256": "f786907273cfe43c6085cd0e8d997e0eb4dfb7292c8c13a59f34a553dddb533d",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=7 row=0 language=en"
+    },
+    "en-system.png": {
+      "sha256": "f23bb1d8d6304a3fa8baa116fcce1639eae73e4ab813a813a100dcb74d857e6c",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=0 row=0 language=en"
+    },
+    "zh-1080.png": {
+      "sha256": "647d3f76834fdb8ef08f78fd58f6e86f1437d9d2cc09b056322059acdaf58345",
+      "native": "1920x1080",
+      "mode": "1080p60",
+      "panel": "0 page=0 row=5 language=zh"
+    },
+    "zh-480.png": {
+      "sha256": "17395bd22377b4541fb1a1dec215e1abdbd65ec879712d7008b8d423644cea47",
+      "native": "640x480",
+      "mode": "480p60",
+      "panel": "0 page=0 row=5 language=zh"
+    },
+    "zh-about.png": {
+      "sha256": "532f5439966fbd943e73eb911a5f0627c6baeb05be3958412dc7f30656c5f163",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=3 row=2 language=zh"
+    },
+    "zh-audio.png": {
+      "sha256": "fc81b25c8f63bef19a48d7df1d8dcf991609135a95ef5374a0ce76c241d98762",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=2 row=1 language=zh"
+    },
+    "zh-controller.png": {
+      "sha256": "e200f9a62bd490ea3aa52bae279a5b4d1cfe14c5a230fc0a6d2edd5b5f2765ae",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=6 row=4 language=zh"
+    },
+    "zh-display.png": {
+      "sha256": "e06be2c1dc8bf5ae897ebcf1a84b94656ccc4e2c2cb0a3d123d83835fa5c1be2",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=1 row=0 language=zh"
+    },
+    "zh-info.png": {
+      "sha256": "aad44e7b94aa50bd66f74a45aff1aa3db3238e598387de439e4fe05a64472c62",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=7 row=5 language=zh"
+    },
+    "zh-led.png": {
+      "sha256": "5fbe05828dc8e9c4f85bc896d09d2db796e0c19bd07e0a142e030893e27fefdd",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=5 row=3 language=zh"
+    },
+    "zh-library.png": {
+      "sha256": "70fc374e80ac3d5f480352d6e7accdb971a1830ce6d0ec7bfb4b965708cbc2e9",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "0 page=7 row=0 language=zh"
+    },
+    "zh-manage.png": {
+      "sha256": "b5511d790dcbbeb887a3453f9bc72ec7b2cb7c9d744a6057a2c852625b14351e",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=7 row=0 language=zh"
+    },
+    "zh-options.png": {
+      "sha256": "c01190d890f841fd69fcbe28a2871c0324f86d257063d27d7d82fb75de5c9ab4",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=7 row=0 language=zh"
+    },
+    "zh-system.png": {
+      "sha256": "7a6ec97b39cf158e962b318d0ffc97a8098d3b62881aaaaec387aeaebfd6788f",
+      "native": "1280x720",
+      "mode": "720p60",
+      "panel": "1 page=0 row=0 language=zh"
+    }
+  }
+}
