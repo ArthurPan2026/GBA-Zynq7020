@@ -52,7 +52,12 @@ typedef struct {
 typedef struct { u16 buttons; u8 lt; u32 device_generation,shortcut,shortcut_epoch; } TestInput;
 static unsigned progress;
 static void PsHud_Exit(unsigned p) {progress=p;}
-typedef struct { TestInput *input; } PsAppRuntimeContext;
+#include "App/Inc/ps_play_control.h"
+#define taskENTER_CRITICAL()
+#define taskEXIT_CRITICAL()
+#define PsAppTime_GetNowMs() ((u32)milliseconds)
+typedef struct { VirtualPad serial_pad; u32 serial_epoch; } Virtual;
+typedef struct { TestInput *input; Virtual *input_ctx; } PsAppRuntimeContext;
 typedef struct { PsAppRuntimeContext *runtime; PsAppUiState *state; } PsAppUiContext;
 
 static struct {
@@ -70,7 +75,8 @@ static const char *label;
 HOLD_TESTS = r"""
 int main(void) {
     TestInput input = {0};
-    PsAppRuntimeContext runtime = {&input};
+    Virtual serial={0};
+    PsAppRuntimeContext runtime = {&input,&serial};
     PsAppUiState state = {0};
     PsAppUiContext ctx = {&runtime, &state};
     u16 chord = PS_XINPUT_BUTTON_MASK_START | PS_XINPUT_BUTTON_MASK_BACK;
@@ -124,6 +130,17 @@ int main(void) {
     assert(exits == 2);
     TICK(1);
     assert(exits == 3 && !strcmp(label, "BTN4+BTN5 hold"));
+    board=0;
+    TICK(1);
+    serial.serial_pad=(VirtualPad){.session=1,.keys=12,.heartbeat=(u32)milliseconds};
+    TICK(1);
+    TICK(5000);
+    assert(exits==3); /* expired heartbeat cannot finish a hold */
+    for (unsigned i=0;i<=50;i++) {
+        serial.serial_pad.heartbeat=(u32)milliseconds;
+        TICK(100);
+    }
+    assert(exits==4);
     puts("EXIT_HOLD_PASS rollover release source-change device-change board");
     return 0;
 }

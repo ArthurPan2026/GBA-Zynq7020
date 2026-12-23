@@ -232,7 +232,8 @@ entity gba_snapshot_pacer is
       retired : in unsigned(7 downto 0);
       retired_valid : in std_logic;
       step, started, target, missing, save_ready : out std_logic := '0';
-      ahead : out natural range 0 to 524287
+      ahead : out natural range 0 to 524287;
+      freeze_time : in std_logic := '0'
    );
 end entity;
 
@@ -267,7 +268,7 @@ begin
                balance := balance + to_integer(retired);
                active <= '1';
             end if;
-            if active = '1' then
+            if active = '1' and freeze_time = '0' then
                if divider = DIVISOR-1 then
                   divider <= 0;
                   target <= '1';
@@ -332,3 +333,53 @@ end architecture;
 
 
 
+
+library IEEE;
+use IEEE.std_logic_1164.all;
+
+-- Acquire a snapshot-compatible boundary, then wait out outstanding memory.
+entity gba_pause_boundary is
+   port (
+      clk, enabled, request, boundary, dma, maintenance : in std_logic;
+      issue, completion, retired : in std_logic;
+      hold, acknowledged : out std_logic
+   );
+end entity;
+
+architecture rtl of gba_pause_boundary is
+   signal locked, outstanding : std_logic := '0';
+   signal quiet : natural range 0 to 100 := 0;
+begin
+   hold <= locked;
+   acknowledged <= '1' when quiet = 100 else '0';
+   process(clk)
+   begin
+      if rising_edge(clk) then
+         if enabled = '0' then
+            outstanding <= '0';
+         elsif issue = '1' then
+            outstanding <= '1';
+         elsif completion = '1' then
+            outstanding <= '0';
+         end if;
+         if enabled = '0' or request = '0' then
+            locked <= '0';
+            quiet <= 0;
+         elsif locked = '0' then
+            if boundary = '1' and dma = '0' and maintenance = '0' then
+               locked <= '1';
+            end if;
+         elsif quiet < 100 then
+            if dma = '1' then
+               -- Let a newly triggered DMA drain, then reacquire.
+               locked <= '0';
+               quiet <= 0;
+            elsif issue = '1' or outstanding = '1' or retired = '1' then
+               quiet <= 0;
+            else
+               quiet <= quiet + 1;
+            end if;
+         end if;
+      end if;
+   end process;
+end architecture;

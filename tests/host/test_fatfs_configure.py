@@ -19,7 +19,7 @@ class FatFsConfigureTests(unittest.TestCase):
                 "#define FF_LFN_UNICODE 0\n#define FF_LFN_BUF 12\n#define FF_SFN_BUF 12\n",
                 encoding="utf-8",
             )
-            (include / "xilffs_config.h").write_text("/* #undef FILE_SYSTEM_USE_LFN */\n", encoding="utf-8")
+            (include / "xilffs_config.h").write_text("#define FILE_SYSTEM_FS_EXFAT 1\n/* #undef FILE_SYSTEM_USE_LFN */\n", encoding="utf-8")
             applied = subprocess.run(
                 [sys.executable, str(SCRIPT), "--apply", "--bsp-root", str(root)],
                 text=True, capture_output=True, check=False,
@@ -32,6 +32,14 @@ class FatFsConfigureTests(unittest.TestCase):
             self.assertEqual(verified.returncode, 0, verified.stdout + verified.stderr)
             self.assertIn("#define FF_LFN_UNICODE\t2", (include / "ffconf.h").read_text())
             self.assertIn("#define FILE_SYSTEM_USE_LFN 2", (include / "xilffs_config.h").read_text())
+
+            (include / "xilffs_config.h").write_text("#define FILE_SYSTEM_USE_LFN 2\n")
+            rejected = subprocess.run(
+                [sys.executable, str(SCRIPT), "--check", "--bsp-root", str(root)],
+                text=True, capture_output=True, check=False,
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("XILFFS_enable_exfat", rejected.stderr)
 
     def test_missing_bsp_targets_fail_instead_of_claiming_verified(self):
         with tempfile.TemporaryDirectory() as tmp:

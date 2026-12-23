@@ -78,6 +78,8 @@ def _patch_xilffs_config(path: Path, apply: bool) -> list[str]:
     check_text = patched if apply else text
     if not re.search(r"^#define\s+FILE_SYSTEM_USE_LFN\s+2\b", check_text, re.MULTILINE):
         issues.append(f"{path}: expected FILE_SYSTEM_USE_LFN=2")
+    if not re.search(r"^#define\s+FILE_SYSTEM_FS_EXFAT\b", check_text, re.MULTILINE):
+        issues.append(f"{path}: rebuild BSP with XILFFS_enable_exfat=1")
     return issues
 
 

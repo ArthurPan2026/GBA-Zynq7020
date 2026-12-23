@@ -579,6 +579,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     PsAppInput_EndGame(ctx->input_ctx);
     ctx->config->keys = 0U;
     ctx->rom->loaded = 0U;
+    PsMedia_BindGame(0);
     ctx->rom->size_bytes = 0U;
     ctx->rom->size_aligned = 0U;
     ctx->rom->sig_flash1m = 0U;
@@ -632,6 +633,8 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
                (unsigned int)PS_APP_GBA_ROM_REGION_BASE_ADDR,
                (unsigned int)PS_APP_GBA_ROM_REGION_MAX_BYTES);
     XTime_GetTime(&open);
+    const u32 load_epoch=PsMedia_Epoch();
+    PsMedia_BindGame(load_epoch);
     status = PsRomLoader_LoadSdFile(ctx->rom->path,
                                     (UINTPTR)PS_APP_GBA_ROM_REGION_BASE_ADDR,
                                     PS_APP_GBA_ROM_REGION_MAX_BYTES,
@@ -653,6 +656,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->size_bytes = 0U;
         ctx->rom->size_aligned = 0U;
         (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
+        PsMedia_BindGame(0);
         ctx->rom->is_loading = 0U;
         PsLog_Event("rom", PS_LOG_ERROR, "[ROM] load failed: %s\r\n", PsRomLoader_StrError(load_result.fs_result));
         return status;
@@ -671,6 +675,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->size_bytes = 0U;
         ctx->rom->size_aligned = 0U;
         (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
+        PsMedia_BindGame(0);
         ctx->rom->is_loading = 0U;
         PsLog_Event("rom", PS_LOG_ERROR, "[ROM] aborted: BIOS prepare failed\r\n");
         return status;
@@ -681,14 +686,19 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     XTime_GetTime(&detect);
     /* Bind saves, RTC and cheats to the unmodified file. Keep the core in
      * reset and its memory interface quiescent until the DDR edit is visible. */
-    PsAppRuntimeFeature_BindRomId(ctx, load_result.original_crc32);
+    u32 selection=policy>=PS_LAUNCH_PROFILE1 ? policy-PS_LAUNCH_PROFILE1+1 : 0;
+    if (selection) policy=PS_LAUNCH_DEFAULT;
+    status=PsAppRuntimeFeature_BindRomId(ctx,load_result.original_crc32,
+                (const u8 *)load_result.ddr_base_addr,load_result.bytes_loaded,selection);
     XTime_GetTime(&id);
     if (ctx->feature != NULL) {
         PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] original_crc32=%08x bytes=%u\r\n",
                     (unsigned)ctx->feature->rom_crc32, (unsigned)load_result.bytes_loaded);
     }
     ctx->rom->size_bytes = load_result.bytes_loaded;
-    status = PsAppRuntimeFeature_PrepareLaunch(ctx, &policy);
+    if (status==XST_SUCCESS && PsFatFsStorage_EnsureDirectory("0:/GBA")!=XST_SUCCESS)
+        status=XST_FAILURE;
+    if (status==XST_SUCCESS) status = PsAppRuntimeFeature_PrepareLaunch(ctx, &policy);
     if (status != XST_SUCCESS) {
         ctx->config->ctrl &= ~(GBA_CTRL_CORE_ON | GBA_CTRL_ROM_LOADING);
         ctx->config->max_pak_addr = 0U;
@@ -696,6 +706,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         PsGbaRegs_SetSwReset(ctx->regs, 1U);
         ctx->rom->size_bytes = 0U;
         (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
+        PsMedia_BindGame(0);
         ctx->rom->is_loading = 0U;
         PsLog_Event("rom", PS_LOG_ERROR, "[ROM] no valid state for policy=%u\r\n", (unsigned)policy);
         return XST_FAILURE;
@@ -710,7 +721,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         Xil_DCacheFlushRange((INTPTR)(load_result.ddr_base_addr + PS_CART_TGB_TARGET), 4U);
         PsLog_Event("rom", PS_LOG_INFO, "[ROMCFG] startup=U3IJ-TGB match=sha256 ram_only=1\r\n");
     }
-    status = PsAppSave_PrepareForRom(ctx->save_ctx, ctx->rom->path);
+    status = PsAppSave_PrepareForRom(ctx->save_ctx, ctx->rom->profile_id);
     if (status != XST_SUCCESS) {
         /* Never run from an erased window after a failed preload. */
         ctx->config->ctrl &= ~(GBA_CTRL_CORE_ON | GBA_CTRL_ROM_LOADING);
@@ -721,6 +732,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->size_bytes = 0U;
         ctx->rom->size_aligned = 0U;
         (void)PsAppRuntimeRom_ResumeAfterAbort(ctx);
+        PsMedia_BindGame(0);
         ctx->rom->is_loading = 0U;
         PsLog_Event("rom", PS_LOG_ERROR, "[ROM] aborted: save preload failed status=%d\r\n", status);
         return status;
@@ -738,6 +750,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->loaded = 0U;
         ctx->rom->size_bytes = 0U;
         ctx->rom->size_aligned = 0U;
+        PsMedia_BindGame(0);
         ctx->rom->is_loading = 0U;
         return status;
     }
@@ -760,6 +773,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         ctx->rom->loaded = 0U;
         ctx->rom->size_bytes = 0U;
         ctx->rom->size_aligned = 0U;
+        PsMedia_BindGame(0);
         ctx->rom->is_loading = 0U;
         PsLog_Event("rom", PS_LOG_ERROR, "[ROM] resume failed; core remains stopped\r\n");
         return status;
@@ -780,6 +794,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
     usleep(2000U);
     PsAppDiag_PrintConfigReadback(ctx->diag_ctx, "post-release");
 
+    PsMedia_SealGame(ctx->rom->path,ctx->rom->profile_id);
     ctx->rom->loaded = 1U;
     ctx->rom->size_bytes = load_result.bytes_loaded;
     ctx->rom->size_aligned = load_result.bytes_aligned;
@@ -792,6 +807,7 @@ static XStatus PsAppRuntime_LoadRomFromSdOwned(PsAppRuntimeContext *ctx, const c
         PsAppRuntime_ApplyShadowConfig(ctx);
         PsGbaRegs_SetSwReset(ctx->regs, 1U);
         ctx->rom->loaded = 0U;
+        PsMedia_BindGame(0);
         ctx->rom->is_loading = 0U;
         ctx->rom->size_bytes = 0U;
         return status;
@@ -882,6 +898,7 @@ static XStatus PsAppRuntime_UnloadRomOwned(PsAppRuntimeContext *ctx) {
     usleep(2000U);
 
     ctx->rom->loaded = 0U;
+    PsMedia_BindGame(0);
     ctx->rom->size_bytes = 0U;
     ctx->rom->size_aligned = 0U;
     ctx->rom->sig_flash1m = 0U;
@@ -943,7 +960,7 @@ XStatus PsAppRuntime_LoadRomFromSd(PsAppRuntimeContext *ctx, const char *request
 XStatus PsAppRuntime_LoadRomWithPolicy(PsAppRuntimeContext *ctx, const char *requested_path, u32 policy) {
     XStatus status;
 
-    if ((ctx == NULL) || (ctx->rom == NULL) || policy >= PS_LAUNCH_LIMIT ||
+    if ((ctx == NULL) || (ctx->rom == NULL) || policy >= PS_LAUNCH_POLICY_END ||
         (policy && (!requested_path || !*requested_path))) {
         return XST_INVALID_PARAM;
     }

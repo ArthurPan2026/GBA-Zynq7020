@@ -196,7 +196,7 @@ static XStatus ApplyEndpoint(PsAppRuntimeContext *ctx,u8 route,u8 path) {
     u8 level=path==a->target ? a->volume : (u8)PsSettings_Volume(path);
     u8 muted=path==a->target ? a->mute : (u8)PsSettings_Mute(path);
     u8 on=route==path || route==PS_APP_AUDIO_PATH_BOTH;
-    muted=muted || !level || a->boot_hold || a->guard_hold || !on;
+    muted=muted || !level || a->boot_hold || a->guard_hold || a->pause_hold || !on;
     if (path==PS_APP_AUDIO_PATH_I2S_CODEC) {
         if (!ctx->codec || !ctx->codec->is_ready) return XST_SUCCESS;
         if (!on) return PsAudioCodec_SetMute(ctx->codec,1U);
@@ -451,6 +451,15 @@ void PsAppRuntime_ProcessAudioOutputPathRequest(PsAppRuntimeContext *ctx) {
     if (!ctx || !ctx->audio || !PsAppRuntimeCommand_IsOwnerTask()) return;
     PsAppAudioState *a=ctx->audio;
     taskENTER_CRITICAL();
+    if (ctx->ui && ctx->ui->mode==PS_APP_UI_MODE_MENU && PsSettings_TakeUpdate()) {
+        u8 path=(u8)PsSettings_Output();
+        LoadAudioTarget(a,(u8)PsSettings_Target(path));
+        if (path!=a->route.active_path) {
+            (void)PsAppAudioRouteLogic_Request(&a->route,path);
+            a->save_route=0;
+        }
+        a->boot_hold=1;
+    }
     u8 old=a->route.active_path, next=a->route.requested_path;
     u8 pending=a->route.status==PS_APP_AUDIO_ROUTE_PENDING;
     u8 release=a->boot_hold;
@@ -543,7 +552,7 @@ static void PsAppRuntime_InitDefaults(PsAppRuntimeContext *ctx) {
 
     ctx->audio->sample_rate_hz = 48000U;
     ctx->audio->bits_per_sample = 24U;
-    (void)PsSettings_Init();
+    /* First paint uses RAM defaults. The storage owner loads preferences. */
     PsAppAudioRouteLogic_Init(&ctx->audio->route,(u8)PsSettings_Output());
     LoadAudioTarget(ctx->audio,(u8)PsSettings_Target(ctx->audio->route.active_path));
     ctx->audio->pcm_source_overflow=0U;

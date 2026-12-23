@@ -25,13 +25,13 @@ static void RenderOptions(PsUiControllerPage *page, const PadView *pad)
     const char *const layouts[] = { UI_TEXT("Classic", "经典"), UI_TEXT("Letters", "字母"), UI_TEXT("Custom", "自定义") };
     const char *const titles[] = {
         UI_TEXT("Layout", "按键布局"), UI_TEXT("Map buttons", "按键学习"), UI_TEXT("Input test", "输入测试"), UI_TEXT("Stick dead zone", "摇杆死区"),
-        UI_TEXT("Start on loss", "断开时按 START"), UI_TEXT("Rumble", "震动"), UI_TEXT("Restore defaults", "恢复默认设置"),
+        UI_TEXT("Confirm resume", "重连后确认继续"), UI_TEXT("Rumble", "震动"), UI_TEXT("Restore defaults", "恢复默认设置"),
         UI_TEXT("Device details", "设备信息"), UI_TEXT("Calibrate stick", "摇杆校准"),
         UI_TEXT("Export profile", "导出配置"), UI_TEXT("Export diagnostics", "导出诊断数据")
     };
     const char *const help[] = {
         UI_TEXT("Left/Right or A Change layout", "左右或 A 切换布局"), UI_TEXT("A Map buttons", "A 开始学习"), UI_TEXT("A View live inputs", "A 查看实时输入"),
-        UI_TEXT("Left/Right Adjust by 5%", "左右调节 5%"), UI_TEXT("A Toggle Start on disconnect", "A 切换断开时点按 START"),
+        UI_TEXT("Left/Right Adjust by 5%", "左右调节 5%"), UI_TEXT("A Require A after reconnect", "重连后按 A 并松开继续"),
         UI_TEXT("A Toggle rumble", "A 切换震动"), UI_TEXT("A Review reset", "A 查看重置选项"),
         UI_TEXT("A View USB details", "A 查看 USB 信息"), UI_TEXT("A Calibrate left stick", "A 校准左摇杆"),
         UI_TEXT("A Export settings", "A 导出按键配置"), UI_TEXT("A Review data", "A 查看导出内容")
@@ -133,6 +133,11 @@ static int Refresh(const PadView *pad)
         (void)snprintf(next.body, sizeof(next.body), UI_TEXT("No controller\n\nConnect a USB gamepad", "未连接手柄\n\n请连接 USB 手柄"));
         (void)snprintf(next.side, sizeof(next.side), UI_TEXT("USB host\n\nWaiting", "USB 主机\n\n等待连接"));
         (void)snprintf(next.hint, sizeof(next.hint), UI_TEXT("B or BTN3 Back", "B 或 BTN3 返回"));
+    } else if (pad->first_use) {
+        snprintf(next.title,sizeof next.title,UI_TEXT("New controller","发现新手柄"));
+        snprintf(next.body,sizeof next.body,UI_TEXT("USB %04X:%04X\n\nUse the detected layout?","USB %04X:%04X\n\n使用识别到的按键布局吗？"),pad->vid,pad->pid);
+        snprintf(next.side,sizeof next.side,UI_TEXT("No SD?\nSession only","没有 SD 卡时\n仅本次有效"));
+        snprintf(next.hint,sizeof next.hint,UI_TEXT("A Use   X Map buttons   B Later","A 使用   X 配置按键   B 稍后"));
     } else if (pad->learning) {
         RenderLearning(&next, pad);
     } else if (panel.mode == TEST) {
@@ -209,7 +214,7 @@ int PsUiController_AutoSetup(void)
 {
     PadView pad;
     PadService_Get(&pad);
-    return pad.connected && (pad.learning ||
+    return pad.connected && ((pad.first_use && pad.reports) || pad.learning ||
            (pad.needs_setup && PadService_Command(PAD_LEARN, 0)));
 }
 
@@ -286,6 +291,17 @@ int PsUiController_Tick(uint16_t pressed, uint16_t board_pressed, uint32_t now_m
         /* Never let the command that saved a mapping operate the next screen. */
         PsUiController_Open();
         return PS_PAD_REDRAW;
+    }
+    if (pad.first_use) {
+        if (pressed==PS_XINPUT_BUTTON_MASK_X) {
+            if (PadService_Command(PAD_LEARN,0)) PsUiController_Open();
+            return PS_PAD_REDRAW;
+        }
+        const int yes=pressed==PS_XINPUT_BUTTON_MASK_A || board_pressed==PS_XINPUT_BUTTON_MASK_RIGHT;
+        const int later=pressed==PS_XINPUT_BUTTON_MASK_B || board_pressed==PS_XINPUT_BUTTON_MASK_LEFT;
+        if (yes!=later && PadService_Command(yes?PAD_ACCEPT_DEFAULT:PAD_LATER,(int)pad.generation))
+            return PS_PAD_DISMISS;
+        return PS_PAD_STAY;
     }
     if (pad.learning) {
         /* Only PL buttons may drive wizard actions. The input service consumes

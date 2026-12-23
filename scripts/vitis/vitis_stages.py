@@ -239,9 +239,11 @@ def _find_reusable_platform(
                 continue
             xilffs_header = Path(cfg["domain_root"]) / "bsp" / "include" / "xilffs_config.h"
             if not xilffs_header.is_file() or not re.search(
-                r"(?m)^#define\s+FILE_SYSTEM_USE_LFN\s+2\b",
+                r"(?m)^#define\s+FILE_SYSTEM_USE_LFN\s+[12]\b",
                 xilffs_header.read_text(encoding="utf-8", errors="replace"),
             ):
+                continue
+            if not re.search(r"(?m)^#define\s+FILE_SYSTEM_FS_EXFAT\b", xilffs_header.read_text()):
                 continue
             return stage_root, cfg, evidence, vitis_log
         except (KeyError, OSError, json.JSONDecodeError, ValueError):
@@ -269,18 +271,8 @@ def _configure_fatfs_and_build_xilffs(
     environment.pop("PYTHONPATH", None)
     environment["PS_APP_PLATFORM_DOMAIN_DIR"] = str(domain_root)
     environment["PS_APP_PLATFORM_SW_DIR"] = str(platform_sw)
-    log_parts = ["COMMAND: configure_utf8_lfn.py --apply"]
+    log_parts: list[str] = []
     fatfs_log = stage_root / "fatfs-xilffs.log"
-
-    apply = subprocess.run(
-        [sys.executable, str(fatfs_script), "--apply"],
-        cwd=Path(__file__).resolve().parents[2],
-        env=environment, text=True, capture_output=True, check=False,
-    )
-    log_parts.extend([apply.stdout or "", apply.stderr or ""])
-    if apply.returncode:
-        fatfs_log.write_text("\n".join(log_parts), encoding="utf-8")
-        raise VitisStageError(f"FatFs --apply failed; see {fatfs_log}")
 
     build_dir = domain_root / "bsp" / "libsrc" / "build_configs" / "gen_bsp"
     toolchain_bin = None
@@ -326,6 +318,19 @@ def _configure_fatfs_and_build_xilffs(
     if configured.returncode:
         fatfs_log.write_text("\n".join(log_parts), encoding="utf-8")
         raise VitisStageError(f"Reconfiguring the generated BSP build directory failed; see {fatfs_log}")
+
+    # exFAT forces LFN=1 at configure time. Restore dynamic LFN after
+    # generation and before Ninja compiles ff.c, then verify all exports.
+    log_parts.append("COMMAND: configure_utf8_lfn.py --apply")
+    apply = subprocess.run(
+        [sys.executable, str(fatfs_script), "--apply"],
+        cwd=Path(__file__).resolve().parents[2],
+        env=environment, text=True, capture_output=True, check=False,
+    )
+    log_parts.extend([apply.stdout or "", apply.stderr or ""])
+    if apply.returncode:
+        fatfs_log.write_text("\n".join(log_parts), encoding="utf-8")
+        raise VitisStageError(f"FatFs --apply failed; see {fatfs_log}")
 
     archive = build_dir / "libsrc" / "xilffs" / "src" / "libxilffs.a"
     # A previous failed link may leave a partial archive that Ninja sees as current.
@@ -459,6 +464,8 @@ def run_platform_stage(
             "    domain.set_lib(lib_name='xilffs')",
             "    heap_config = domain.set_config(option='os', param='freertos_total_heap_size',",
             "                                    value=str(cfg['freertos_total_heap_size']))",
+            "    exfat_config = domain.set_config(option='lib', param='XILFFS_enable_exfat',",
+            "                                     value='true', lib_name='xilffs')",
             "    lfn_config = domain.set_config(option='lib', param='XILFFS_use_lfn',",
             "                                   value='2', lib_name='xilffs')",
             "    build_rc = 1",
@@ -479,7 +486,7 @@ def run_platform_stage(
             "    print('ROSS_VITIS_RESULT=' + json.dumps({",
             "        'build_status': 'SUCCESS' if final_ok else 'FAILURE',",
             "        'build_return': build_rc, 'build_attempts': build_attempts,",
-            "        'configuration_return_values': [heap_config, lfn_config],",
+            "        'configuration_return_values': [heap_config, exfat_config, lfn_config],",
             "        'evidence': evidence, 'component': cfg['name'],",
             "        'xpfm': cfg['xpfm'], 'fsbl_glob': cfg['fsbl_glob']}))",
             "finally:",

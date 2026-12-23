@@ -16,7 +16,7 @@ _UNDEF_STACK_SIZE = DEFINED(_UNDEF_STACK_SIZE) ? _UNDEF_STACK_SIZE : 1024;
 
 MEMORY
 {
-	ps7_ddr_0_memory_0 : ORIGIN = 0x100000, LENGTH = 0x17f00000
+	ps7_ddr_0_memory_0 : ORIGIN = 0x100000, LENGTH = 0x0ff00000
 	ps7_video_framebuffers : ORIGIN = 0x18000000, LENGTH = 0x01800000
 	ps7_qspi_linear_0_memory_0 : ORIGIN = 0xfc000000, LENGTH = 0x1000000
 	ps7_ram_0_memory_0 : ORIGIN = 0x0, LENGTH = 0x30000
@@ -306,4 +306,6 @@ _SDA2_BASE_ = __sdata2_start + ((__sbss2_end - __sdata2_start) / 2 );
 } > ps7_ddr_0_memory_0
 
 end = .;
+ASSERT(__undef_stack <= 0x10000000, "PS allocation overlaps GBA DDR")
+ASSERT(__video_framebuffers_end <= 0x19800000, "VDMA framebuffer overflow")
 }

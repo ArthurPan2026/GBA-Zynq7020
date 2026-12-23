@@ -29,7 +29,7 @@ int PadProfile_Valid(const PadProfile *p) {
 #include "Storage/Inc/ps_fatfs_storage.h"
 #include "ps_log.h"
 
-#define PAD_DIR "0:/controllers"
+#define PAD_DIR "0:/GBA/controllers"
 #define USER_DIR PAD_DIR "/user"
 static QueueHandle_t jobs,results;
 static char record[512],database[16385];
@@ -122,7 +122,8 @@ static int format_profile(const PadJob *j,char *out,size_t cap) {
 static int write_slot(const PadJob *j,unsigned slot,uint32_t seq) {
     char path[112];
     const PadProfile *p=&j->profile;
-    if(!PadProfile_Valid(p) || PsFatFsStorage_EnsureDirectory(PAD_DIR)!=XST_SUCCESS ||
+    if(!PadProfile_Valid(p) || PsFatFsStorage_EnsureDirectory("0:/GBA")!=XST_SUCCESS ||
+       PsFatFsStorage_EnsureDirectory(PAD_DIR)!=XST_SUCCESS ||
        PsFatFsStorage_EnsureDirectory(USER_DIR)!=XST_SUCCESS) return 0;
     snprintf(path,sizeof path,USER_DIR "/%s_%u.toml",j->id,slot);
     int n=snprintf(record,sizeof record,"sequence = %u\n",(unsigned)seq);
@@ -162,6 +163,7 @@ static int export_snapshot(const PadJob *j) {
     char path[120];
     const PadTrace *t=j->trace;
     if(!PadProfile_Valid(&j->profile) || !t || t->desc_len>2048 || t->count>8 ||
+       PsFatFsStorage_EnsureDirectory("0:/GBA")!=XST_SUCCESS ||
        PsFatFsStorage_EnsureDirectory(PAD_DIR)!=XST_SUCCESS ||
        PsFatFsStorage_EnsureDirectory(PAD_DIR "/export")!=XST_SUCCESS) return 0;
     snprintf(path,sizeof path,PAD_DIR "/export/%s_%s.toml",j->id,j->export_kind==1?"profile":"diag");

@@ -50,7 +50,7 @@ MOCK = r"""
 typedef struct {u32 bytes_loaded,fs_result;} PsFatFsStorageReadResult;
 typedef struct {u32 bytes_written,fs_result;} PsFatFsStorageWriteResult;
 typedef struct {u32 generation[3], legacy_counters, status;} PsGbaSaveSnapshot;
-typedef struct {u8 loaded,is_loading,sig_flash1m,sig_flash,sig_sram,sig_eeprom; char path[896];} Rom;
+typedef struct {u8 loaded,is_loading,sig_flash1m,sig_flash,sig_sram,sig_eeprom; char path[896],profile_id[80];} Rom;
 typedef struct {u32 *regs; PsAppSaveState *state; Rom *rom;} PsAppSaveContext;
 static u32 s_ps_app_save_snapshot_sequence,s_ps_app_save_ack_sequence;
 static PsGbaSaveSnapshot hw;
@@ -108,7 +108,7 @@ static u8 PsAppSave_IsKindBusy(const PsGbaSaveSnapshot*,u32);
 MAIN = r"""
 int main(void){
     u32 regs=0;
-    Rom rom={1,0,0,1,0,0,"0:/games/test.gba"};
+    Rom rom={1,0,0,1,0,0,"0:/games/test.gba","test"};
     PsAppSaveState state;
     PsAppSaveContext c={&regs,&state,&rom};
     sizes[0]=65536;sizes[1]=131072;
@@ -160,6 +160,9 @@ int main(void){
     dirty(1);assert(!PsAppSave_FlushIfDirtyImpl(&c) && state.flash_backing);
     dirty(0);assert(!PsAppSave_FlushIfDirtyImpl(&c) && writes[0]==1 && last_ack==0);
     memset(sizes,0,sizeof sizes);rom.sig_eeprom=1;rom.sig_flash=0;
+    sizes[1]=131071;
+    assert(PsAppSave_PrepareForRomImpl(&c,rom.path)!=XST_SUCCESS);
+    sizes[1]=131072;
     sizes[2]=8192;memset(files[2],0x44,8192);
     assert(!PsAppSave_PrepareForRomImpl(&c,rom.path) && !state.flash_backing);
     dirty(2);window[131072]=0x21;assert(!PsAppSave_FlushIfDirtyImpl(&c));

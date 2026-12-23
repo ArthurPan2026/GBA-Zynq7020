@@ -16,7 +16,7 @@ typedef struct {
     u64 read_ticks, cache_ticks, callback_ticks;
 } PsFatFsStorageReadResult;
 
-/* Invoked by the storage owner task while a read request is active. Keep the
+/* Invoked on the submitting task after staged reads succeed. Keep the
  * callback bounded and do not start another FatFs operation from it. */
 typedef void (*PsFatFsStorageReadChunkCallback)(const u8 *chunk_ptr,
                                                 u32 chunk_offset,
@@ -44,6 +44,17 @@ typedef u8 (*PsFatFsStorageListEntryCallback)(const char *name,
                                               u32 size_bytes,
                                               void *user_ctx);
 
+/* Single UI producer. Callback and context are retained until Poll succeeds. */
+u32 PsMedia_Epoch(void);
+int PsMedia_Present(void);
+int PsMedia_Fault(void);
+void PsMedia_SealGame(const char *path,const char *profile);
+void PsMedia_BindGame(u32 epoch);
+int PsLibrary_Start(PsFatFsStorageListEntryCallback cb, void *data);
+int PsLibrary_Poll(PsFatFsStorageListResult *out);
+int PsLibrary_Preview(const char *path, u8 *header, u32 length);
+int PsLibrary_PreviewReady(void);
+void PsLibrary_InvalidatePreview(void);
 XStatus PsFatFsStorage_ReadFileToMemory(const char *path,
                                        UINTPTR dst_addr,
                                        u32 capacity_bytes,

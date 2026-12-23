@@ -36,6 +36,7 @@ typedef struct {
  * two such intervals plus attachment and release events. */
 #define PS_APP_INPUT_EVENT_QUEUE_DEPTH 128U
 
+#include "App/Inc/ps_play_control.h"
 struct PsAppInputDriver;
 
 typedef struct PsAppInputContext {
@@ -44,7 +45,11 @@ typedef struct PsAppInputContext {
     SemaphoreHandle_t event_control_lock;
     u32 producer_generation;
     u32 physical_generation;
-    u8 loss_ticks;
+    VirtualPad serial_pad;
+    PlayControl play;
+    u32 serial_visible;
+    u32 serial_epoch;
+    u8 serial_previous;
     const struct PsAppInputDriver *active_driver;
     PsAppInputUsbDeviceInfo active_device;
     u32 active_device_generation;

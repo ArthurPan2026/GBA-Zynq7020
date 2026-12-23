@@ -11,10 +11,10 @@ HASHES = {
     "gba_drawer_obj.vhd": "2009b4dbf1ca56294c6ae5fcbb4bb26d9b9007ae0014e4d454a2c382029d3da6",
     "gba_drawer_merge.vhd": "23f7a6f0c7c3d0c2332af5a3f34cacda5cd2f45b8c2167c3200ebbc485f17d23",
     "SyncRamDual.vhd": "126a9e71eace640ba6ca0957397617399421e1e25258b2fb1bac069205bd3f32",
-    "gba_top.vhd": "df68fe31320ac092a93f2722bac60e184c665a04124c4b7c899de998f45b7a32",
+    "gba_top.vhd": "91ff2a51743370e12250494babba6cb8b250b558c7c9a30b676d0e59566e17b6",
     "gba_gpu.vhd": "89b70dca4a187cb155e27439f9ddcfa1f915eca7514ff5e21767563721e11dae",
-    # v1.1.15 changes only PCM sample enable, not the OBJ clock or draw controls.
-    "zynq_gba_top.v": "8c73a64719a19ead4ab2239f8c661810d93577b1a918d9a6e47539b7596d7ae2",
+    # v2 pause level handshake leaves the running OBJ clock and draw controls intact.
+    "zynq_gba_top.v": "e247ed3f1a1fc1e0884a806c996db4d3db12a670a62889fe71597829cf89047d",
 }
 
 

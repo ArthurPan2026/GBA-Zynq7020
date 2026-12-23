@@ -20,7 +20,9 @@ XStatus PsAppRuntime_LoadRomFromSd(PsAppRuntimeContext *ctx, const char *request
 enum {
     PS_LAUNCH_DEFAULT, PS_LAUNCH_FRESH, PS_LAUNCH_CONTINUE,
     PS_LAUNCH_CHECKPOINT, PS_LAUNCH_EXIT, PS_LAUNCH_SLOT0,
-    PS_LAUNCH_LIMIT = PS_LAUNCH_SLOT0 + 4
+    PS_LAUNCH_LIMIT = PS_LAUNCH_SLOT0 + 4,
+    PS_LAUNCH_PROFILE1 = PS_LAUNCH_LIMIT,
+    PS_LAUNCH_POLICY_END = PS_LAUNCH_PROFILE1 + 4
 };
 XStatus PsAppRuntimeFeature_ManageState(PsAppRuntimeContext *ctx, const char *path,
                                        u32 policy, u8 remove_file);
@@ -48,7 +50,7 @@ void PsAppRuntime_ReadPsButtonRawLevels(PsAppRuntimeContext *ctx,
                                         u32 *mio51_cfg);
 u32 PsAppRuntime_ReadPsButtonMask(PsAppRuntimeContext *ctx);
 void PsAppRuntimeFeature_InitDefaults(PsAppRuntimeContext *ctx);
-void PsAppRuntimeFeature_BindRomId(PsAppRuntimeContext *ctx, u32 original_crc32);
+XStatus PsAppRuntimeFeature_BindRomId(PsAppRuntimeContext *ctx,u32 crc32,const u8 *raw,u32 length,u32 selection);
 XStatus PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 policy);
 XStatus PsAppRuntimeFeature_OnRomPreUnload(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntimeFeature_RunStateCommand(PsAppRuntimeContext *ctx, u8 load, u8 slot);

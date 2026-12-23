@@ -291,14 +291,14 @@ XStatus PsGbaRegs_CheckAbi(PsGbaRegs *ctx, u32 required_caps) {
         return XST_INVALID_PARAM;
     }
 
-    required_caps |= GBA_ABI_CAP_PERF_SNAPSHOT;
+    required_caps |= GBA_ABI_CAP_PERF_SNAPSHOT | GBA_ABI_CAP_SAFE_PAUSE;
     magic = PsGbaRegs_Read(ctx, GBA_REG_ABI_MAGIC);
     version = PsGbaRegs_Read(ctx, GBA_REG_ABI_VERSION);
     capabilities = PsGbaRegs_Read(ctx, GBA_REG_ABI_CAPS);
     build_id = PsGbaRegs_Read(ctx, GBA_REG_ABI_BUILD_ID);
 
     if ((magic != PS_PL_ABI_MAGIC) ||
-        ((version >> 16U) != (PS_PL_ABI_VERSION >> 16U)) ||
+        (version != PS_PL_ABI_VERSION) ||
         ((capabilities & required_caps) != required_caps) ||
         (build_id != PS_PL_ABI_BUILD_ID)) {
         return XST_FAILURE;

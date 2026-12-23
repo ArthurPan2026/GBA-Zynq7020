@@ -159,6 +159,11 @@ module axi_lite_ctrl_regs #(
   input  logic [3:0]           stat_mem_error,
   input  logic [27:0]          stat_mem_error_addr,
   input  logic [31:0]          stat_rom_epoch,
+  output logic                 pause_src_valid,
+  output logic [31:0]          pause_src_payload,
+  input  logic                 pause_src_ready,
+  input  logic [31:0]          pause_src_ack_payload,
+  input  logic [1:0]           pause_state,
   output logic [31:0]          cfg_mem_cmd,
   output logic [31:0]          cfg_mem_cmd_seq,
   output logic                 mem_cmd_src_valid,
@@ -399,6 +404,30 @@ module axi_lite_ctrl_regs #(
        (awaddr_latched == REG_BIOS_WR_REQ) && s_axi_wstrb[0] &&
        s_axi_wdata[0] && bios_wr_src_ready;
 
+  logic [31:0] pause_ack;
+  logic pause_error, pause_pending;
+  wire pause_write = write_fire && (awaddr_latched == `PS_PL_REG_PAUSE_REQ);
+  assign pause_src_valid = pause_write && (&s_axi_wstrb) && pause_src_ready &&
+                           pause_state[1] && (|s_axi_wdata[31:1]);
+  assign pause_src_payload = s_axi_wdata;
+  // The mailbox exposes its holding register even before the destination accepts.
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      pause_ack <= 0;
+      pause_error <= 0;
+      pause_pending <= 0;
+    end else begin
+      if (!pause_state[1]) begin
+        pause_ack <= 0;
+        pause_pending <= 0;
+      end else begin
+        if (pause_src_ready && pause_pending) pause_ack <= pause_src_ack_payload;
+        if (pause_src_ready) pause_pending <= pause_src_valid;
+      end
+      if (pause_write) pause_error <= !pause_src_valid;
+      else if (!pause_state[1] && pause_pending) pause_error <= 1;
+    end
+  end
   assign mem_cmd_src_valid = write_fire &&
        (awaddr_latched == `PS_PL_REG_MEM_CMD_REQ_TOGGLE) &&
        s_axi_wstrb[0] && mem_cmd_src_ready &&
@@ -979,7 +1008,9 @@ module axi_lite_ctrl_regs #(
                                                   `PS_PL_ABI_CAP_ATOMIC_SNAPSHOT |
                                                   `PS_PL_ABI_CAP_FRAME_BANK_GENERATION | `PS_PL_ABI_CAP_PERF_SNAPSHOT |
                                                   `PS_PL_ABI_CAP_SAVE_DIRTY_GENERATION |
-                                                  `PS_PL_ABI_CAP_CONTRACT_BUILD_ID;
+                                                  `PS_PL_ABI_CAP_CONTRACT_BUILD_ID | `PS_PL_ABI_CAP_SAFE_PAUSE;
+          `PS_PL_REG_PAUSE_ACK:       rdata_next = pause_ack;
+          `PS_PL_REG_PAUSE_STATUS:    rdata_next = {28'd0, pause_state, pause_error, pause_state[1] && !pause_src_ready};
           `PS_PL_REG_ABI_BUILD_ID:   rdata_next = `PS_PL_ABI_BUILD_ID;
           `PS_PL_REG_MEM_CMD:        rdata_next = cfg_mem_cmd;
           `PS_PL_REG_MEM_CMD_SEQ:    rdata_next = cfg_mem_cmd_seq;

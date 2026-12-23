@@ -175,6 +175,7 @@ if(NOT "${_normalized_sources}" STREQUAL "")
         "${CMAKE_CURRENT_SOURCE_DIR}/Gba/Inc"
         "${PS_APP_GENERATED_INCLUDE_DIR}"
         ${USER_INCLUDE_DIRECTORIES})
+    target_link_options(${APP_NAME}.elf PRIVATE "-Wl,--wrap=XSdPs_CardInitialize")
     if(USER_LINK_OPTIONS)
         target_link_options(${APP_NAME}.elf PRIVATE ${USER_LINK_OPTIONS})
     endif()

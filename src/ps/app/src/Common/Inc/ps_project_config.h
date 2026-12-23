@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 /* Firmware version shown in the system menu. */
-#define PS_APP_VERSION                  "1.1.15"
+#define PS_APP_VERSION                  "2.0.0"
 
 #define PS_APP_FB_REGION_BASE_ADDR      PS_PL_DDR_VIDEO
 #define PS_APP_FB_FRAME_COUNT           3U
@@ -56,10 +56,10 @@ extern "C" {
 #define PS_APP_DEFAULT_ROM_SD_PATH      "0:/games/bjg.gba"
 #define PS_APP_GAMES_SD_DIR             "0:/games"
 #define PS_APP_AUTOLOAD_DEFAULT_ROM     0U
-#define PS_APP_SAVE_SD_DIR              "0:/saves"
-#define PS_APP_SAVESTATE_SD_DIR         "0:/savestates"
-#define PS_APP_CHEAT_SD_DIR             "0:/cheats"
-#define PS_APP_RTC_SD_DIR               "0:/rtc"
+#define PS_APP_SAVE_SD_DIR              "0:/GBA/cartridges"
+#define PS_APP_SAVESTATE_SD_DIR         "0:/GBA/states"
+#define PS_APP_CHEAT_SD_DIR             "0:/GBA/cheats"
+#define PS_APP_RTC_SD_DIR               "0:/GBA/rtc"
 #define PS_APP_BIOS_SD_PATH             "0:/boot.rom"
 #define PS_APP_GBA_BIOS_BYTES           (16U * 1024U)
 #define PS_APP_GBA_BIOS_WORDS           (PS_APP_GBA_BIOS_BYTES / 4U)
@@ -115,7 +115,7 @@ extern "C" {
 #define PS_APP_INPUT_CONTROL_LOCK_WAIT_MS   100U
 #define PS_APP_INPUT_ENABLE_DEFAULT       1U
 #define PS_APP_UI_SERVICE_INTERVAL_MS     10U
-#define PS_APP_UI_MAX_GAMES               128U
+#define PS_APP_UI_MAX_GAMES               10000U
 #define PS_APP_UI_GAME_NAME_MAX_CHARS     768U
 #define PS_APP_UI_PAD_EXIT_HOLD_MS        1500U
 #define PS_APP_UI_PAD_EXIT_FALLBACK_MS    5000U

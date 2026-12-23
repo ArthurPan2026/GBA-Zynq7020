@@ -74,8 +74,8 @@ class LvglMigrationTests(unittest.TestCase):
         self.assertIn("const char *title = PsAppUi_Title(idx)", ui)
         self.assertIn("lv_label_set_text(row, title)", ui)
         self.assertIn("PsAppUi_SetDetailTitleText(PsAppUi_Title(state->selected_index))", ui)
-        self.assertIn("games[state->launch_index].path", ui)
-        self.assertIn("strcmp(ui->option_path, ui->games[state->selected_index].path)", ui)
+        self.assertIn("UI_GAME(state->launch_index).path", ui)
+        self.assertIn("strcmp(ui->option_path, UI_GAME(state->selected_index).path)", ui)
         self.assertNotIn("lv_label_set_text_static(row,", ui)
         self.assertIn("LV_LABEL_LONG_MODE_SCROLL_CIRCULAR", ui)
 

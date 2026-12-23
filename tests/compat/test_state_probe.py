@@ -21,7 +21,7 @@ proc mrd {args} {
     set a [lindex $args end-1]
     set n [lindex $args end]
     if {$a == 0x40000200 && $n == 4} {
-        return [list 0x5A474241 0x20003 63 0x8776FDAE]
+        return [list 0x5A474241 0x30000 127 0x55F4BAFC]
     }
     if {$a == 0x400000C4} {return [expr {$::slot_address eq "active"}]}
     if {$a == 0x400000F8} {return 0}
@@ -82,7 +82,8 @@ class StateProbe(unittest.TestCase):
     def test_live_crc_including_footer_and_last_chunk(self):
         data = bytearray(0x18346 * 4)
         struct.pack_into("<II", data, 0, 0, 0x18346)
-        data.extend(struct.pack("<4I", 0x31535347, 0x8776FDAE, 0xFFFFFFFE, 8192))
+        data.extend(struct.pack("<4I", 0x32535347, 0x55F4BAFC, 0xFFFFFFFE, 8192))
+        data.extend(b"1"*64 + b"-00002000-P1")
         digest = zlib.crc32(data)
         data.extend(struct.pack("<I", digest))
         with tempfile.TemporaryDirectory() as td:
@@ -91,7 +92,7 @@ class StateProbe(unittest.TestCase):
             script.write_text(MOCK, encoding="utf-8")
             for offset, expected in ((None, f"STATE_OK slot=3 bytes={len(data)} crc32={digest:08X}"),
                                      (4, "Invalid slot header"), (32768, "failed CRC"),
-                                     (len(data)-21, "failed CRC"), (len(data)-12, "identity mismatch"),
+                                     (len(data)-21, "failed CRC"), (len(data)-88, "identity mismatch"),
                                      (len(data)-1, "failed CRC")):
                 image = data.copy()
                 if offset is not None:

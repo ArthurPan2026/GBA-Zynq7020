@@ -5,14 +5,14 @@
 
 enum { PAD_LAYOUT, PAD_LEARN, PAD_CANCEL, PAD_RESET, PAD_DEADZONE, PAD_PAUSE,
        PAD_RUMBLE, PAD_CONFIRM, PAD_SKIP, PAD_CENTER, PAD_RANGE_SAVE,
-       PAD_CAL_CANCEL, PAD_CLEAR_CAL, PAD_EXPORT_PROFILE, PAD_EXPORT_DIAG };
+       PAD_CAL_CANCEL, PAD_CLEAR_CAL, PAD_EXPORT_PROFILE, PAD_EXPORT_DIAG, PAD_ACCEPT_DEFAULT, PAD_LATER };
 enum { PAD_LEGACY, PAD_HID, PAD_DS4, PAD_DUALSENSE, PAD_GIP };
 typedef struct {
     char name[32];
     uint16_t vid,pid,buttons;
     int16_t lx,ly,rx,ry;
     uint8_t connected,layout,learning,step,deadzone,pause,rumble,saved,dirty;
-    uint8_t lt,rt,capable,needs_setup;
+    uint8_t lt,rt,capable,needs_setup,first_use,waiting;
     uint32_t crc,generation;
     uint8_t has_custom,source,calibrated,calibrating,range_mask,can_calibrate;
     uint8_t export_state,export_kind,protocol,interface_number;

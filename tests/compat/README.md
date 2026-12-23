@@ -62,7 +62,7 @@ with the eight hexadecimal digits and decimal size from the original image.
 Use `0` through `3` for a user slot. For an automatic SD checkpoint, first turn
 rewind off and use `checkpoint` to inspect its dedicated staging slot. This
 does not validate the separate circular rewind buffer.
-This reads the ABI, slot header, GSS1 identity and complete snapshot CRC from DDR.
+This reads the ABI, slot header, GSS2 identity and complete snapshot CRC from DDR.
 Append `rom` to compare an unmodified, word-aligned live ROM with the original.
 Omit it when the application has applied an in-memory compatibility adjustment.
 The check does not prove SD persistence on its own. Repeat after restarting and

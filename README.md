@@ -4,6 +4,8 @@
 
 An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The interface defaults to English and offers Simplified Chinese.
 
+> **v2.0.0 development branch**　Read the [menu and data safety notes](docs/en/v2-preview.md) before testing. The hardware interface and save format have changed. Downloads below refer to the stable release.
+
 **v1.1.15** Play through HDMI and headphones together with independent volume and mute. Choose which output the volume keys control. LD5 flashes amber twice on disconnect and turns green after a fresh output frame on reconnect. [Changelog](CHANGELOG.md)
 
 **v1.1.13** loads cartridge previews on demand. Median refresh time for 39 games fell from 993.5 ms to 132 ms. Page with LB/RB and press Right for launch options and full filenames. The 720p menu uses integer-scaled Fusion Pixel text. ROM loading computes CRC32 as it reads, preserving save identities. [Measurements and limitations](docs/en/performance.md)

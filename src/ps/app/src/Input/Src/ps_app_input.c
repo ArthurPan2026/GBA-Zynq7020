@@ -259,9 +259,18 @@ static void PsAppInput_ResetKeyConditioner(PsAppInputContext *ctx) {
     PsAppInput_ResetGameKeys(ctx->state);
 }
 
+void PsAppInput_ClearPausedKeys(PsAppInputContext *ctx) {
+    /* A pause can span many reports without a new framebuffer token. */
+    if (ctx && ctx->state) PsAppInput_ResetGameKeys(ctx->state);
+}
+
 void PsAppInput_EndGame(PsAppInputContext *ctx) {
     if (ctx == NULL || ctx->state == NULL) return;
     ctx->game_active = 0U;
+    ctx->play=(PlayControl){.serial=ctx->play.serial};
+    taskENTER_CRITICAL();
+    ctx->serial_pad.keys=0;
+    taskEXIT_CRITICAL();
     ctx->blocked_sources = 0U;
     ctx->state->shortcut=ctx->state->shortcut_captured=0;
     ++ctx->state->shortcut_epoch;
@@ -589,7 +598,10 @@ void PsAppInput_Init(PsAppInputContext *ctx) {
     ctx->active_device_generation = 0U;
     ctx->producer_generation = 0U;
     ctx->physical_generation = 0U;
-    ctx->loss_ticks = 0U;
+    ctx->serial_pad=(VirtualPad){0};
+    ctx->play=(PlayControl){0};
+    ctx->serial_visible=0;
+    ctx->serial_previous=0;
     PadService_Start();
     ctx->game_active = 0U;
     memset(&ctx->active_device, 0, sizeof(ctx->active_device));
@@ -668,9 +680,9 @@ void PsAppInput_Service(PsAppInputContext *ctx) {
     PadService_Poll();
     PsAppInput_Drain(ctx);
     if (ctx->state->enabled == 0U) return;
-    if (ctx->loss_ticks && --ctx->loss_ticks==0) ctx->state->release_pending=1;
+
     if (!ctx->game_active) {
-        ctx->loss_ticks=0;
+
         PsAppInput_BackendPoll(ctx);
         return;
     }
@@ -775,7 +787,7 @@ static XStatus PsAppInput_ApplyUsbAttached(PsAppInputContext *ctx,
         PsAppInput_ApplyUsbDetached(ctx,ctx->active_device_generation);
         return XST_FAILURE;
     }
-    ctx->loss_ticks=0;
+
     ctx->active_device = *info;
     ctx->active_device.device_generation = generation;
     ctx->active_device_generation = generation;
@@ -843,7 +855,7 @@ static void PsAppInput_ApplyUsbDetached(PsAppInputContext *ctx, u32 device_gener
     need_release = ((state->active != 0U) ||
                     (state->report_valid != 0U) ||
                     (state->mapped_keys != 0U)) ? 1U : 0U;
-    ctx->loss_ticks=(PadService_Detach() && ctx->game_active) ? 7U:0U;
+    (void)PadService_Detach();
     ctx->active_driver = NULL;
     memset(&ctx->active_device, 0, sizeof(ctx->active_device));
     state->active = 0U;
@@ -1087,10 +1099,7 @@ u8 PsAppInput_ShouldOverrideKeys(const PsAppInputContext *ctx) {
     if (ctx->state->enabled == 0U) {
         return 0U;
     }
-    if (ctx->loss_ticks || (ctx->state->active != 0U) || (ctx->state->release_pending != 0U)) {
-        return 1U;
-    }
-    return 0U;
+    return (ctx->state->active != 0U) || (ctx->state->release_pending != 0U);
 }
 
 u8 PsAppInput_IsReleasePending(const PsAppInputContext *ctx) {
@@ -1111,7 +1120,7 @@ u32 PsAppInput_GetMappedKeys(const PsAppInputContext *ctx) {
     if ((ctx == NULL) || (ctx->state == NULL)) {
         return 0U;
     }
-    if (ctx->loss_ticks && ctx->game_active) return PS_APP_GBA_KEY_START;
+
     return (ctx->state->mapped_keys & PS_APP_GBA_KEY_MASK_ALL);
 }
 

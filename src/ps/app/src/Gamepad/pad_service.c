@@ -83,6 +83,7 @@ void PadService_Start(void) {PadStorage_Start();}
 void PadService_Get(PadView *out) {
     LOCK();
     *out=pad.view;
+    out->waiting=pad.waiting;
     UNLOCK();
 }
 int PadService_RumbleEnabled(void) {return pad.view.connected && pad.view.rumble;}
@@ -153,7 +154,7 @@ int PadService_Detach(void) {
 
 static void mark_changed(void) {
     sync_view();
-    pad.view.needs_setup=0;
+    pad.view.needs_setup=pad.view.first_use=0;
     pad.job.revision++;
     pad.send=pad.job.save=pad.view.dirty=!pad.synthetic;
 }
@@ -164,6 +165,12 @@ static int command(int cmd,int arg) {
     if(v->learning && cmd!=PAD_CANCEL && cmd!=PAD_CONFIRM && cmd!=PAD_SKIP) return 0;
     if(v->calibrating && cmd!=PAD_CAL_CANCEL && cmd!=PAD_RANGE_SAVE) return 0;
     switch(cmd) {
+    case PAD_ACCEPT_DEFAULT:
+    case PAD_LATER:
+        if (!v->first_use || v->generation!=(uint32_t)arg) return 0;
+        v->first_use=0;
+        if (cmd==PAD_ACCEPT_DEFAULT) mark_changed();
+        return 1;
     case PAD_EXPORT_PROFILE:
     case PAD_EXPORT_DIAG: {
         if(exporting || pad.synthetic || v->dirty) return 0;
@@ -208,7 +215,7 @@ static int command(int cmd,int arg) {
         break;
     case PAD_LEARN:
         memset(pad.draft,0,sizeof pad.draft);
-        v->step=v->needs_setup=0;
+        v->step=v->needs_setup=v->first_use=0;
         v->learning=1;
         pad.ready=pad.have_report && !pad.raw.buttons && !pad.raw.hat;
         memcpy(pad.neutral,pad.raw.axis,sizeof pad.neutral);
@@ -283,6 +290,7 @@ void PadService_Poll(void) {
                 pad.waiting=0;
                 pad.view.needs_setup=!r.found && !pad.builtin && pad.low_confidence;
                 pad.view.saved=(r.found==1);
+                pad.view.first_use=!pad.view.saved && !pad.view.needs_setup;
                 sync_view();
             } else if(r.success) {
                 pad.view.saved=1;
@@ -300,7 +308,8 @@ void PadService_Poll(void) {
         LOCK();
         if(!r.save) {
             pad.waiting=0;
-            pad.view.needs_setup=pad.low_confidence;
+            pad.view.needs_setup=pad.low_confidence && !pad.builtin;
+            pad.view.first_use=!pad.view.needs_setup;
         } else pad.send=1;
         UNLOCK();
     }

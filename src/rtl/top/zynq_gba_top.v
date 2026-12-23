@@ -1234,6 +1234,42 @@ module zynq_gba_top #(
     .dst_ready(bios_wr_dst_ready)
   );
 
+  // A persistent level is the entire cross-domain command. Keep its sequence
+  // in AXI until the registered state returns. No bundled data crosses clocks.
+  wire pause_src_valid;
+  wire [31:0] pause_src_payload;
+  reg [31:0] pause_src_ack_payload;
+  wire pause_on = w_core_cfg_ctrl[0] && !w_core_cfg_sw_reset;
+  wire core_paused;
+  (* DONT_TOUCH = "TRUE" *) reg [1:0] pause_status_q;
+  (* ASYNC_REG = "TRUE" *) reg [1:0] pause_meta, pause_state;
+  (* ASYNC_REG = "TRUE" *) reg pause_req_meta, pause_req;
+  wire pause_src_ready = pause_state[1] &&
+                         (pause_state[0] == pause_src_ack_payload[0]);
+  always @(posedge s_axi_aclk) begin
+    if (!s_axi_aresetn) begin
+      pause_meta <= 0;
+      pause_state <= 0;
+      pause_src_ack_payload <= 0;
+    end else begin
+      pause_meta <= pause_status_q;
+      pause_state <= pause_meta;
+      if (!pause_state[1]) pause_src_ack_payload <= 0;
+      else if (pause_src_valid) pause_src_ack_payload <= pause_src_payload;
+    end
+  end
+  always @(posedge clk_100) begin
+    if (!rst_n) begin
+      pause_status_q <= 0;
+      pause_req_meta <= 0;
+      pause_req <= 0;
+    end else begin
+      pause_status_q <= {pause_on, core_paused};
+      pause_req_meta <= pause_src_ack_payload[0];
+      pause_req <= pause_req_meta;
+    end
+  end
+
   cdc_toggle_mailbox #(.WIDTH(64)) u_mem_cmd_mailbox (
     .src_clk          (s_axi_aclk),
     .src_rst_n        (s_axi_aresetn),
@@ -1450,6 +1486,11 @@ module zynq_gba_top #(
     .stat_mem_error      (mem_error_axi_snapshot),
     .stat_mem_error_addr (mem_error_addr_axi_snapshot),
     .stat_rom_epoch      (rom_epoch_axi_snapshot),
+    .pause_src_valid     (pause_src_valid),
+    .pause_src_payload   (pause_src_payload),
+    .pause_src_ready     (pause_src_ready),
+    .pause_src_ack_payload(pause_src_ack_payload),
+    .pause_state         (pause_state),
     .cfg_mem_cmd         (),
     .cfg_mem_cmd_seq     (),
     .mem_cmd_src_valid   (mem_cmd_src_valid),
@@ -1602,6 +1643,8 @@ module zynq_gba_top #(
     .turbosound               (0)
   ) u_core (
     .clk100                (clk_100),
+    .pause_req             (pause_req),
+    .paused_ack            (core_paused),
     .GBA_on                (w_core_cfg_ctrl[0] & ~w_core_cfg_sw_reset), // 核心使能受软复位控制
     .GBA_lockspeed         (w_core_cfg_ctrl[1]),
     .GBA_cputurbo          (w_core_cfg_ctrl[2]),

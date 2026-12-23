@@ -12,6 +12,7 @@ OUTPUT_DIR = Path(os.environ.get("FPGA_FLOW_OUTPUT_DIR", str(ROOT / "build/fpga-
 HOST_CFLAGS = ("-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic")
 LVGL_VENDOR_REL = Path("src/ps/app/src/third-party/lvgl")
 HOST_TESTS = [
+    ("play-control", "tests/host/ps/test_play_control.c", ()),
     ("ui-library", "tests/host/ps/test_ui_library.c", ()),
     ("rom-scan", "tests/host/ps/test_rom_scan.c", ()),
     ("cart-state", "tests/host/ps/test_cart_state.c", ()),

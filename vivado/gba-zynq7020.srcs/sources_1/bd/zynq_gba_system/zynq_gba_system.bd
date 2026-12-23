@@ -5807,8 +5807,8 @@
       "hdmi_video_mode_route": {
         "vlnv": "xilinx.com:module_ref:gba_axis_video_mode_route_bd:1.0",
         "ip_revision": "1",
-        "xci_name": "zynq_gba_system_hdmi_video_mode_route_22",
-        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_22/zynq_gba_system_hdmi_video_mode_route_22.xci",
+        "xci_name": "zynq_gba_system_hdmi_video_mode_route_24",
+        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_24/zynq_gba_system_hdmi_video_mode_route_24.xci",
         "inst_hier_path": "hdmi_video_mode_route",
         "has_run_ip_tcl": "true",
         "reference_info": {

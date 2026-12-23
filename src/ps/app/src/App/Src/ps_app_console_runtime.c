@@ -1,6 +1,10 @@
 #include "App/Src/ps_app_console_internal.h"
 
 #include <string.h>
+#include "FreeRTOS.h"
+#include "task.h"
+#include "Input/Inc/ps_app_input.h"
+#include "Common/Inc/ps_app_time.h"
 
 #include "App/Inc/ps_log.h"
 
@@ -29,6 +33,7 @@ void PsAppConsole_PrintRuntimeHelp(void) {
     PsLog_Printf("  unsafe on|off\r\n");
     PsLog_Printf("  romsafe on|off      (force ROM DDR single-beat/no-prefetch)\r\n");
     PsLog_Printf("  key <name> on|off   (a/b/select/start/right/left/up/down/r/l)\r\n");
+    PsLog_Printf("  vpad open|ping|close   (500 ms lease, heartbeat every 100 ms)\r\n");
     PsLog_Printf("  keymask <hex>\r\n");
     PsLog_Printf("  btn status           (PS-side BTN4/BTN5 on MIO50/51)\r\n");
     PsLog_Printf("  rtc status | rtc sync <unix> [uncert_s] | rtc <unix>\r\n");
@@ -73,46 +78,42 @@ u8 PsAppConsole_HandleRuntimeCommands(PsAppConsoleContext *ctx, const char *cmd)
         return 1U;
     }
 
-    if (strcmp(cmd, "keymask") == 0) {
-        arg1 = strtok(NULL, " \t");
-        if ((arg1 != NULL) && (PsAppConsole_ParseU32Value(arg1, &value) == 0)) {
-            app->config->keys = value & 0x3FFU;
-            status = PsAppRuntime_ApplyShadowConfig(app);
-            if (status != XST_SUCCESS) {
-                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
-                return 1U;
-            }
-            PsLog_Printf("[CMD] keys=0x%03x\r\n", (unsigned int)app->config->keys);
+    if (!strcmp(cmd,"keymask") || !strcmp(cmd,"key") || !strcmp(cmd,"vpad")) {
+        const int lease=!strcmp(cmd,"vpad");
+        const int single=!strcmp(cmd,"key");
+        arg1=strtok(NULL," \t");
+        arg2=strtok(NULL," \t");
+        int bit=single ? PsAppConsole_KeyBitFromName(arg1) : -1;
+        if (!app->input_ctx || !arg1 ||
+            (lease && strcmp(arg1,"open") && strcmp(arg1,"ping") && strcmp(arg1,"close")) ||
+            (single && (bit<0 || !arg2 || PsAppConsole_ParseOnOff(arg2,&value))) ||
+            (!single && !lease && PsAppConsole_ParseU32Value(arg1,&value))) {
+            PS_CMD_ERROR(PS_CMD_INVALID,"[CMD] key <name> on|off, keymask <mask>, vpad open|ping|close\r\n");
             return 1U;
         }
-        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: keymask <hex>\r\n");
-        return 1U;
-    }
-
-    if (strcmp(cmd, "key") == 0) {
-        int bit;
-
-        arg1 = strtok(NULL, " \t");
-        arg2 = strtok(NULL, " \t");
-        bit = PsAppConsole_KeyBitFromName(arg1);
-        if ((bit >= 0) && (PsAppConsole_ParseOnOff(arg2, &value) == 0)) {
-            if (value != 0U) {
-                app->config->keys |= (1UL << (u32)bit);
-            } else {
-                app->config->keys &= ~(1UL << (u32)bit);
-            }
-            status = PsAppRuntime_ApplyShadowConfig(app);
-            if (status != XST_SUCCESS) {
-                PS_CMD_ERROR(PS_CMD_FAILED, "[CMD] config commit failed status=%d\r\n", status);
-                return 1U;
-            }
-            PsLog_Printf("[CMD] key %s=%u keys=0x%03x\r\n",
-                       arg1,
-                       (unsigned int)value,
-                       (unsigned int)app->config->keys);
-            return 1U;
+        VirtualPad *v=&app->input_ctx->serial_pad;
+        int expired=0;
+        taskENTER_CRITICAL();
+        u32 now=PsAppTime_GetNowMs();
+        VirtualExpire(v,now);
+        if (lease) {
+            if (!strcmp(arg1,"close")) *v=(VirtualPad){0};
+            else if (!strcmp(arg1,"open")) *v=(VirtualPad){.session=1,.heartbeat=now};
+            else if (v->session) v->heartbeat=now;
+            else expired=1;
+        } else {
+            if (!single) v->keys=value&1023u;
+            else if (value) v->keys|=1u<<bit;
+            else v->keys&=~(1u<<bit);
+            v->key_at=now;
         }
-        PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: key <name> on|off\r\n");
+        if ((lease && strcmp(arg1,"ping")) || (!lease && v->keys!=12u))
+            app->input_ctx->serial_epoch++;
+        VirtualPad copy=*v;
+        taskEXIT_CRITICAL();
+        if (expired) {
+            PS_CMD_ERROR(PS_CMD_FAILED,"[CMD] vpad expired, open required\r\n");
+        } else PsLog_Printf("[CMD] vpad session=%u keys=0x%03x\r\n",copy.session,(unsigned)copy.keys);
         return 1U;
     }
 

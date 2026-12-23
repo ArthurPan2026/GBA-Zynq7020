@@ -35,6 +35,8 @@ entity gba_top is
    (
       clk100                : in     std_logic;  
       -- settings                 
+      pause_req             : in std_logic := '0';
+      paused_ack            : out std_logic;
       GBA_on                : in     std_logic;  -- switching from off to on = reset
       GBA_lockspeed         : in     std_logic;  -- 1 = 100% speed, 0 = max speed
       GBA_cputurbo          : in     std_logic;  -- 1 = cpu free running, all other 16 mhz
@@ -397,6 +399,8 @@ architecture arch of gba_top is
    -- signal IRP_Gamepak : std_logic; -- not implemented
    
    signal cycles_ahead    : integer range 0 to 524287 := 0;
+   signal pause_hold, pause_safe, pause_boundary, snapshot_boundary, pause_enabled : std_logic;
+   signal cpu_debug_local : std_logic_vector(31 downto 0);
    signal state_save_ready, step_paused : std_logic;
    signal new_missing     : std_logic := '0';
    signal new_exact_cycle : std_logic := '0';
@@ -621,7 +625,7 @@ begin
       savestate_address     => savestate_address,
       savestate_busy        => savestate_busy,      
 
-      cpu_jump              => cpu_jump,
+      cpu_jump              => snapshot_boundary,
 
       internal_bus_out      => savestate_bus,
       loading_savestate     => loading_savestate,
@@ -1130,7 +1134,7 @@ begin
       timerdebug3      => timerdebug3,
       
       debug_cpu_pc     => debug_cpu_pc,   
-      debug_cpu_mixed  => debug_cpu_mixed,
+      debug_cpu_mixed  => cpu_debug_local,
       debug_cpu_r0     => debug_cpu_r0,
       debug_cpu_r1     => debug_cpu_r1,
       debug_cpu_r2     => debug_cpu_r2,
@@ -1363,12 +1367,23 @@ begin
    -- Sample the registered events on the same edge as CyclesMissing.
    PerfEvents <= std_logic_vector(to_unsigned(cycles_ahead,19)) &
                  core_cycle_started & reset & gbaon & new_missing & new_exact_cycle;
-   step_paused <= DEBUG_NOCPU or sleep_savestate or sleep_cheats or sleep_rewind;
+   debug_cpu_mixed <= cpu_debug_local;
+   pause_boundary <= cpu_jump or cpu_debug_local(0);
+   snapshot_boundary <= cpu_jump or pause_safe;
+   pause_enabled <= gbaon and GBA_on;
+   paused_ack <= pause_safe;
+   ipause : entity work.gba_pause_boundary
+      port map (clk => clk100, enabled => pause_enabled, request => pause_req,
+                boundary => pause_boundary, dma => dma_on, maintenance => savestate_busy,
+                issue => mem_bus_ena, completion => mem_bus_done, retired => new_cycles_valid_cpu,
+                hold => pause_hold, acknowledged => pause_safe);
+
+   step_paused <= pause_hold or DEBUG_NOCPU or sleep_savestate or sleep_cheats or sleep_rewind;
    ipacer : entity work.gba_snapshot_pacer
    generic map (DIVISOR => SPEEDDIV)
    port map (
       clk100 => clk100, gb_on => gbaon, reset => reset, locked => GBA_lockspeed,
-      turbo => GBA_cputurbo, paused => step_paused, precalc => CyclePrecalc,
+      turbo => GBA_cputurbo, freeze_time => pause_hold, paused => step_paused, precalc => CyclePrecalc,
       rewind_on => rewind_on, rewind_active => rewind_active,
       retired => new_cycles, retired_valid => new_cycles_valid,
       step => gba_step, started => core_cycle_started, ahead => cycles_ahead,
@@ -1582,6 +1597,8 @@ entity gba_top_zynq is
    port
    (
       clk100                : in     std_logic;
+      pause_req             : in std_logic := '0';
+      paused_ack            : out std_logic;
       GBA_on                : in     std_logic;
       GBA_lockspeed         : in     std_logic;
       GBA_cputurbo          : in     std_logic;
@@ -1760,6 +1777,8 @@ begin
       )
       port map (
          clk100                => clk100,
+         pause_req             => pause_req,
+         paused_ack            => paused_ack,
          GBA_on                => GBA_on,
          GBA_lockspeed         => GBA_lockspeed,
          GBA_cputurbo          => GBA_cputurbo,

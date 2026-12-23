@@ -47,7 +47,7 @@ class VitisStageTests(unittest.TestCase):
             domain = component / "ps7_cortexa9_0" / "freertos_ps7_cortexa9_0"
             (domain / "bsp" / "include").mkdir(parents=True)
             (domain / "bsp" / "include" / "xilffs_config.h").write_text(
-                "#define FILE_SYSTEM_USE_LFN 2\n")
+                "#define FILE_SYSTEM_FS_EXFAT 1\n#define FILE_SYSTEM_USE_LFN 2\n")
             (domain / "bsp" / "include" / "ffconf.h").write_text("#define FF_CODE_PAGE 437\n")
             ps_library = src / "Video" / "Lib" / "Src" / "video_out.c"
             ps_library.parent.mkdir(parents=True)
@@ -139,7 +139,7 @@ class VitisStageTests(unittest.TestCase):
         (domain / "bsp/include/FreeRTOSConfig.h").write_text(
             "#define configTOTAL_HEAP_SIZE ((size_t)262144)\\n")
         (domain / "bsp/include/xilffs_config.h").write_text(
-            "#define FILE_SYSTEM_USE_LFN 2\\n")
+            "#define FILE_SYSTEM_FS_EXFAT 1\\n#define FILE_SYSTEM_USE_LFN 2\\n")
         platform_sw = component / "export" / cfg["name"] / "sw" / cfg["domain"]
         platform_sw.mkdir(parents=True, exist_ok=True)
         (platform_sw / "cortexa9_toolchain.cmake").write_text("# test\n")
@@ -159,7 +159,7 @@ class VitisStageTests(unittest.TestCase):
         ):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(ffconf)
-        xilffs = "/* #undef FILE_SYSTEM_USE_LFN */\n"
+        xilffs = "#define FILE_SYSTEM_FS_EXFAT 1\n/* #undef FILE_SYSTEM_USE_LFN */\n"
         for path in (
             domain / "bsp/include/xilffs_config.h",
             domain / "bsp/libsrc/build_configs/gen_bsp/include/xilffs_config.h",
@@ -227,6 +227,7 @@ class VitisStageTests(unittest.TestCase):
                 script = "\n".join(body)
                 self.assertIn("domain.set_lib(lib_name='xilffs')", script)
                 self.assertIn("param='freertos_total_heap_size'", script)
+                self.assertRegex(script, r"param='XILFFS_enable_exfat',\s+value='true'")
                 self.assertIn("param='XILFFS_use_lfn'", script)
                 self.assertNotIn("--apply", script)
                 self.assertNotIn("--check", script)
@@ -377,7 +378,7 @@ class VitisStageTests(unittest.TestCase):
                 "#define FF_SFN_BUF 12\n",
                 encoding="utf-8",
             )
-            app_xilffs.write_text("/* #undef FILE_SYSTEM_USE_LFN */\n", encoding="utf-8")
+            app_xilffs.write_text("#define FILE_SYSTEM_FS_EXFAT 1\n/* #undef FILE_SYSTEM_USE_LFN */\n", encoding="utf-8")
 
             fsbl_domain = root / "platform" / "zynq_fsbl" / "zynq_fsbl_bsp"
             fsbl_ffconf = fsbl_domain / "include" / "ffconf.h"

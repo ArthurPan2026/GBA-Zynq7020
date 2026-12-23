@@ -1,4 +1,4 @@
-# XSDB, read only. Check a completed GSS1 snapshot in live DDR. Never print
+# XSDB, read only. Check a completed GSS2 snapshot in live DDR. Never print
 # or persist its payload. Use "rom" only if no in-memory ROM edits apply.
 proc crc_words {address words} {
     set crc 0
@@ -23,23 +23,24 @@ proc verify_state {slot expected bytes {check {}}} {
     if {$slot eq "checkpoint"} {set slot 7}
     scan $expected %x expected_crc
     lassign [mrd -force -value 0x40000200 4] magic abi caps build
-    if {$magic != 0x5A474241 || $abi != 0x00020003 || $build != 0x8776FDAE} {
+    if {$magic != 0x5A474241 || $abi != 0x00030000 || $build != 0x55F4BAFC} {
         error "Snapshot ABI mismatch"
     }
     set base [expr {0x14000000 + $slot * 0x80000}]
     lassign [mrd -force -value $base 2] counter words
     if {$counter != 0 || $words != 0x18346} {error "Invalid slot header"}
     set end [expr {$base + $words * 4}]
-    set footer [mrd -force -value $end 5]
-    lassign $footer tag identity cart size checksum
-    if {$tag != 0x31535347 || $identity != $build || $cart != $expected_crc || $size != $bytes} {
+    set footer [mrd -force -value $end 24]
+    lassign $footer tag identity cart size
+    set checksum [lindex $footer 23]
+    if {$tag != 0x32535347 || $identity != $build || $cart != $expected_crc || $size != $bytes} {
         error "Snapshot identity mismatch"
     }
-    set actual [crc_words $base [expr {$words + 4}]]
-    if {$actual != $checksum || $footer ne [mrd -force -value $end 5]} {
+    set actual [crc_words $base [expr {$words + 23}]]
+    if {$actual != $checksum || $footer ne [mrd -force -value $end 24]} {
         error "Snapshot changed during read or failed CRC"
     }
-    puts [format "STATE_OK slot=%d bytes=%d crc32=%08X" $slot [expr {4*($words+5)}] $actual]
+    puts [format "STATE_OK slot=%d bytes=%d crc32=%08X" $slot [expr {4*($words+24)}] $actual]
     if {$check eq "rom"} {
         if {$size % 4} {error "Expected a word-aligned image"}
         set live [crc_words 0x100C0000 [expr {$size / 4}]]
@@ -52,7 +53,7 @@ proc verify_state {slot expected bytes {check {}}} {
 # payload twice in separate, idle sessions and compare the two reports.
 proc ring_idle {} {
     lassign [mrd -force -value 0x40000200 4] magic abi caps build
-    if {$magic != 0x5A474241 || $abi != 0x00020003 || $build != 0x8776FDAE} {
+    if {$magic != 0x5A474241 || $abi != 0x00030000 || $build != 0x55F4BAFC} {
         error "Snapshot ABI mismatch"
     }
     if {([lindex [mrd -force -value 0x400000C4 1] 0] & 0x21) ||

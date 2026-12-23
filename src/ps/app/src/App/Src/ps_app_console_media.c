@@ -26,7 +26,7 @@ void PsAppConsole_PrintMediaHelp(void) {
     PsLog_Printf("  audio fmt <sample_rate_hz> <bits>\r\n");
     PsLog_Printf("  rom status\r\n");
     PsLog_Printf("  rom probe\r\n");
-    PsLog_Printf("  rom list | rom load [path] | rom fresh <path> | rom index <n>\r\n");
+    PsLog_Printf("  rom list [start] | find [text] | rom load [path] | rom fresh <path> | rom index <n>\r\n");
     PsLog_Printf("  rom resume <path> | rom checkpoint <path> | rom slot 0..3 <path>\r\n");
     PsLog_Printf("  video mode list|status|set auto|480p60|720p60|1080p30|1080p60\r\n");
     PsLog_Printf("  hdmi diag\r\n");
@@ -51,6 +51,13 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
     video = ctx->video;
     diag = ctx->diag;
 
+    if (!strcmp(cmd,"find")) {
+        char *term=strtok(NULL,"\r\n");
+        if (PsAppUi_Search(term ? term : "")!=XST_SUCCESS) {
+            PS_CMD_ERROR(PS_CMD_INVALID,"[CMD] search too long\r\n");
+        } else PsLog_Printf("[CMD] search queued\r\n");
+        return 1U;
+    }
     if (strcmp(cmd, "video") == 0) {
         static const char *const names[] = {"480p60", "720p60", "1080p30", "1080p60"};
         PsAppHdmiLinkContext *link = app->hdmi_ctx;
@@ -283,12 +290,18 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
 
         if (arg1 && !strcmp(arg1, "list")) {
             char path[PS_APP_ROM_PATH_MAX_CHARS];
-            u32 i = 0;
-            while (PsAppUi_GamePath(i, path, sizeof(path)) == XST_SUCCESS) {
+            u32 first=0;
+            if (arg2 && (PsAppConsole_ParseU32Value(arg2,&first) || first>=PS_APP_UI_MAX_GAMES)) {
+                PS_CMD_ERROR(PS_CMD_INVALID,"[CMD] rom list [start 0..9999]\r\n");
+                return 1U;
+            }
+            u32 i=first;
+            while (i-first<64 && PsAppUi_GamePath(i, path, sizeof(path)) == XST_SUCCESS) {
                 PsLog_Printf("[ROM_FILE] index=%u path=%s\r\n", i, path);
                 i++;
             }
-            PsLog_Printf("[ROM_LIST] count=%u\r\n", i);
+            PsLog_Printf("[ROM_LIST] count=%u next=%u\r\n",i-first,
+                PsAppUi_GamePath(i,path,sizeof path)==XST_SUCCESS ? i : 0U);
             return 1U;
         }
         if (arg1 && !strcmp(arg1, "index")) {

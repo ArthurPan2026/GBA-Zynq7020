@@ -27,7 +27,7 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual(words, int(re.search(r"#define\s+PS_STATE_WORDS\s+(0x\w+?)U\b", ps)[1], 16))
         stride = integer(mgr, "SAVESTATESIZE") * 4
         self.assertEqual(stride, int(spec.load_spec()[0]["ddr_bytes"]["SLOT_SIZE"], 0))
-        self.assertLessEqual((words+5)*4, stride)
+        self.assertLessEqual((words+24)*4, stride)
         self.assertEqual(integer(mgr, "REWIND_COUNT"), 64)
         self.assertRegex(state, r"bus_out_Adr_int\s*:\s*std_logic_vector\(25 downto 0\)")
         self.assertRegex(config, r"PS_APP_GBA_SAVESTATE_REGION_BASE_ADDR\s+PS_PL_DDR_STATE\b")

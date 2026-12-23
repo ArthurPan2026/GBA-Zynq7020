@@ -9,13 +9,17 @@
 #include "xiltimer.h"
 #include "xil_io.h"
 #include "xsdps_hw.h"
+#include "xsdps.h"
+#include "Rom/Inc/ps_profile.h"
 #include "ps_log.h"
 #include "diskio.h"
 
 #include "Common/Inc/ps_project_config.h"
+#include "Common/Inc/ps_settings.h"
+#include "Storage/Inc/ps_library_meta.h"
 #include "Common/Inc/ps_app_time.h"
 #include "Storage/Inc/ps_fatfs_txn.h"
-#include "Storage/Inc/ps_fat32_guard.h"
+#include "Storage/Inc/ps_exfat_guard.h"
 
 #define PS_FATFS_STORAGE_DRIVE_PATH       "0:/"
 #define PS_FATFS_STORAGE_READ_CHUNK_BYTES  (128U * 1024U)
@@ -67,6 +71,7 @@ typedef struct PsFatFsStorageRequest {
     PsFatFsStorageWriteResult write_result;
     PsFatFsStorageListResult list_result;
     XStatus status;
+    u32 epoch,serial;
     u8 in_use;
     SemaphoreHandle_t completed;
 } PsFatFsStorageRequest;
@@ -286,7 +291,167 @@ static int PsFatFsStorage_ReadSector(uint32_t sector, uint8_t *dst) {
     return disk_read(s_ps_fatfs_storage_fs.pdrv, dst, sector, 1) == RES_OK;
 }
 
+/* Sample the host present-state register before disk_status() can enter
+ * its card-insertion delay loop. Only the storage worker advances epochs. */
+static volatile u32 media_epoch=1;
+static volatile u32 game_epoch;
+static volatile u8 media_present, media_fault;
+static u8 detected;
+static u32 detect_ms;
+
+static int MediaObserve(void);
+/* Capture the controller's CID at the BSP boundary without relying on
+ * private diskio.c symbols. Only the storage owner initializes the card. */
+static u32 card_id[4], session_id[4], session_volume;
+static volatile u32 game_serial, sealed_serial;
+static u32 checked_serial, tried_epoch;
+static char session_path[PS_APP_ROM_PATH_MAX_CHARS],session_profile[PS_PROFILE_CAP];
+static int checking_card;
+extern s32 __real_XSdPs_CardInitialize(XSdPs *);
+s32 __wrap_XSdPs_CardInitialize(XSdPs *sd) {
+    s32 status=__real_XSdPs_CardInitialize(sd);
+    memset(card_id,0,sizeof card_id);
+    if (status==XST_SUCCESS) memcpy(card_id,sd->CardID,sizeof card_id);
+    return status;
+}
+
+void PsMedia_SealGame(const char *path,const char *profile) {
+    if (!path || !profile || strlen(path)>=sizeof session_path || strlen(profile)!=76) return;
+    strcpy(session_path,path);
+    strcpy(session_profile,profile);
+    taskENTER_CRITICAL();
+    sealed_serial=game_serial;
+    taskEXIT_CRITICAL();
+}
+
+typedef struct {
+    char path[192];
+    u32 digest[8],bytes;
+} MediaRecord;
+static MediaRecord records[16];
+static unsigned tracked;
+static int incomplete;
+static u8 large_io[PS_APP_GBA_ROM_REGION_MAX_BYTES] __attribute__((aligned(64)));
+#define verify_data large_io
+static int reserve_recovery(void);
+static void end_recovery(void);
+
+static void TrackGameFile(PsFatFsStorageRequest *r) {
+    if (!game_epoch || game_epoch!=media_epoch || r->serial!=game_serial) return;
+    if (checked_serial!=game_serial) {
+        tracked=0;
+        incomplete=0;
+        checked_serial=game_serial;
+        tried_epoch=media_epoch;
+    }
+    if (r->op==PS_FATFS_STORAGE_OP_READ_EX && r->byte_count==sizeof verify_data &&
+        r->status==XST_SUCCESS && !sealed_serial) {
+        memcpy(session_id,card_id,sizeof session_id);
+        session_volume=s_ps_fatfs_storage_fs.volbase;
+        if (!(session_id[0]|session_id[1]|session_id[2]|session_id[3])) incomplete=1;
+        return;
+    }
+    const char *path=r->path;
+    if (strncmp(path,"0:/GBA/profiles/",16) && strncmp(path,"0:/GBA/cartridges/",18) &&
+        strncmp(path,"0:/GBA/rtc/",11)) return;
+    if (strstr(path,"/previous/") || strstr(path,"/protected/")) return;
+    u32 n=0;
+    if (r->op==PS_FATFS_STORAGE_OP_READ_EX) {
+        if (r->status==XST_SUCCESS) n=r->read_result.bytes_loaded;
+        else if (r->read_result.fs_result!=FR_NO_FILE && r->read_result.fs_result!=FR_NO_PATH) return;
+    } else if (r->op==PS_FATFS_STORAGE_OP_WRITE && r->status==XST_SUCCESS)
+        n=r->write_result.bytes_written;
+    else if (r->op!=PS_FATFS_STORAGE_OP_DELETE || r->status!=XST_SUCCESS) return;
+    unsigned i=0;
+    while (i<tracked && strcmp(path,records[i].path)) ++i;
+    if (i>=16 || strlen(path)>=sizeof records[0].path || n>r->byte_count) { incomplete=1; return; }
+    if (i==tracked) tracked++;
+    MediaRecord *record=&records[i];
+    strcpy(record->path,path);
+    record->bytes=n;
+    if (n) PsCart_Hash((const u8*)r->address,n,record->digest);
+}
+
+/* This is deliberately read-only. Never replay transaction sidecars or
+ * commit buffered data to a card just because its drive number matches. */
+static int CheckGameFile(const char *path,const MediaRecord *record) {
+    FIL file={0};
+    FRESULT rc=f_open(&file,path,FA_READ);
+    if (rc!=FR_OK) return record && !record->bytes && (rc==FR_NO_FILE || rc==FR_NO_PATH);
+    FSIZE_t length=f_size(&file);
+    int ok=length && length<=sizeof verify_data && (!record || record->bytes==length);
+    for (u32 offset=0;ok && offset<length;) {
+        UINT bytes=0,n=length-offset;
+        if (n>PS_FATFS_STORAGE_READ_CHUNK_BYTES) n=PS_FATFS_STORAGE_READ_CHUNK_BYTES;
+        ok=MediaObserve() && media_epoch==tried_epoch &&
+            f_read(&file,verify_data+offset,n,&bytes)==FR_OK && bytes==n;
+        offset+=bytes;
+    }
+    if (f_close(&file)!=FR_OK || !ok) return 0;
+    u32 digest[8];
+    PsCart_Hash(verify_data,(u32)length,digest);
+    if (record) return !memcmp(record->digest,digest,sizeof digest);
+    char key[PS_CONTENT_CAP];
+    PsProfile_Content(key,digest,(u32)length);
+    return !strncmp(key,session_profile,PS_CONTENT_CAP-1);
+}
+
+static void RecoverGameCard(void) {
+    u32 serial=game_serial;
+    if (!game_epoch || game_epoch==media_epoch || !media_present || tried_epoch==media_epoch ||
+        !sealed_serial || serial!=sealed_serial || serial!=checked_serial || incomplete || !tracked) return;
+    if (!reserve_recovery()) return;
+    tried_epoch=media_epoch;
+    checking_card=1;
+    int ok=!(disk_initialize(0)&(STA_NOINIT|STA_NODISK)) && PsFatFsStorage_Mount()==FR_OK && session_volume==s_ps_fatfs_storage_fs.volbase &&
+        !memcmp(card_id,session_id,sizeof card_id);
+    for (unsigned i=0;ok && i<tracked;i++) ok=CheckGameFile(records[i].path,&records[i]);
+    if (ok) ok=CheckGameFile(session_path,NULL);
+    checking_card=0;
+    end_recovery();
+    if (ok && MediaObserve() && tried_epoch==media_epoch && game_serial==serial) {
+        taskENTER_CRITICAL();
+        game_epoch=media_epoch;
+        media_fault=0;
+        taskEXIT_CRITICAL();
+        PsLog_Printf("[SD] original card, profile and save generations verified\r\n");
+    } else PsLog_Printf("[SD] recovery refused, writes remain blocked\r\n");
+}
+
+u32 PsMedia_Epoch(void) { return media_epoch; }
+int PsMedia_Present(void) { return media_present; }
+int PsMedia_Fault(void) { return media_fault || (game_epoch && game_epoch!=media_epoch); }
+void PsMedia_BindGame(u32 epoch) {
+    taskENTER_CRITICAL();
+    sealed_serial=0;
+    if (!++game_serial) ++game_serial;
+    game_epoch=epoch;
+    media_fault=0;
+    taskEXIT_CRITICAL();
+}
+
+static int MediaObserve(void) {
+    const u32 flags=Xil_In32(XPAR_XSDPS_0_BASEADDR+XSDPS_PRES_STATE_OFFSET);
+    const u32 mask=XSDPS_PSR_CARD_INSRT_MASK|XSDPS_PSR_CARD_STABLE_MASK;
+    const int inserted=(flags&mask)==mask;
+    u32 now=PsAppTime_GetNowMs();
+    if (inserted!=detected) {
+        detected=inserted;
+        detect_ms=now;
+    }
+    if (inserted && !media_present && now-detect_ms<60u) return 0;
+    if (inserted!=media_present) {
+        s_ps_volume_checked=0;
+        s_ps_volume_unsafe=0;
+        if (!++media_epoch) media_epoch=1;
+        media_present=inserted;
+        if (!inserted) (void)f_mount(NULL,PS_FATFS_STORAGE_DRIVE_PATH,0);
+    }
+    return inserted;
+}
+
 static FRESULT PsFatFsStorage_Mount(void) {
+    if (!MediaObserve() || (!checking_card && game_epoch && game_epoch!=media_epoch)) return FR_NOT_READY;
     FATFS *fs = &s_ps_fatfs_storage_fs;
     if (s_ps_volume_unsafe) return FR_INT_ERR;
     if (s_ps_volume_checked && fs->fs_type && !(disk_status(fs->pdrv) & (STA_NOINIT|STA_NODISK)))
@@ -294,6 +459,7 @@ static FRESULT PsFatFsStorage_Mount(void) {
     s_ps_volume_checked = 0U;
     FRESULT result = f_mount(fs, PS_FATFS_STORAGE_DRIVE_PATH, 1);
     if (result != FR_OK) return result;
+    if (fs->fs_type != FS_FAT32 && fs->fs_type != FS_EXFAT) return FR_NO_FILESYSTEM;
     if (fs->fs_type == FS_FAT32) {
 #if FF_MAX_SS != FF_MIN_SS
         if (fs->ssize != 512) return FR_INVALID_PARAMETER;
@@ -308,6 +474,20 @@ static FRESULT PsFatFsStorage_Mount(void) {
                        (unsigned int)rc, (unsigned int)ps_fat_fault);
             if (rc == PS_FAT_IO) return FR_DISK_ERR;
             s_ps_volume_unsafe = 1U;
+            return FR_INT_ERR;
+        }
+    }
+    else {
+        DWORD sectors=0;
+        if (disk_ioctl(fs->pdrv,GET_SECTOR_COUNT,&sectors)!=RES_OK) return FR_DISK_ERR;
+        PsFatGeometry g={fs->fatbase,fs->fsize,fs->database,fs->dirbase,
+                         fs->n_fatent,fs->csize,fs->n_fats,PsFatFsStorage_ReadSector};
+        PsFatCheck rc=PsExFat_Check(&g,fs->volbase,sectors);
+        if (rc==PS_FAT_IO) return FR_DISK_ERR;
+        if (rc) {
+            s_ps_volume_unsafe=1;
+            PsLog_Event("storage",PS_LOG_ERROR,"[FATFS] unsafe exFAT reason=%u cluster=%u\r\n",
+                (unsigned)rc,(unsigned)ps_fat_fault);
             return FR_INT_ERR;
         }
     }
@@ -594,6 +774,8 @@ static PsFatFsStorageRequest *PsFatFsStorage_AcquireRequest(void) {
     for (idx = 0U; idx < PS_FATFS_STORAGE_SLOT_COUNT; ++idx) {
         if (s_ps_fatfs_storage_requests[idx].in_use == 0U) {
             request = &s_ps_fatfs_storage_requests[idx];
+            request->epoch=media_epoch;
+            request->serial=game_serial;
             request->in_use = 1U;
             break;
         }
@@ -619,21 +801,122 @@ static void PsFatFsStorage_ReleaseRequest(PsFatFsStorageRequest *request) {
     }
 }
 
-static XStatus PsFatFsStorage_Submit(PsFatFsStorageRequest *request) {
-    TickType_t wait_ticks;
+/* A queue entry owns its DMA target and never references a caller's stack.
+ * A timed-out entry is reclaimed exclusively by the worker after I/O stops.
+ * One large transfer at a time, plus small settings/state transactions. */
+#define SMALL_IO (1024U*1024U)
+typedef struct {
+    PsFatFsStorageRequest io;
+    u8 busy, detached, done;
+} StorageLease;
+static StorageLease leases[PS_FATFS_STORAGE_SLOT_COUNT+1];
+static u8 small_io[PS_FATFS_STORAGE_SLOT_COUNT][SMALL_IO] __attribute__((aligned(64)));
+static int reserve_recovery(void) {
+    taskENTER_CRITICAL();
+    int ok=!leases[PS_FATFS_STORAGE_SLOT_COUNT].busy;
+    if (ok) leases[PS_FATFS_STORAGE_SLOT_COUNT].busy=1;
+    taskEXIT_CRITICAL();
+    return ok;
+}
+static void end_recovery(void) {
+    taskENTER_CRITICAL();
+    leases[PS_FATFS_STORAGE_SLOT_COUNT].busy=0;
+    taskEXIT_CRITICAL();
+}
 
-    if ((request == NULL) || (s_ps_fatfs_storage_queue == NULL)) {
-        return XST_FAILURE;
+static XStatus PsFatFsStorage_Submit(PsFatFsStorageRequest *request) {
+    if (!request || !s_ps_fatfs_storage_queue) return XST_FAILURE;
+    int read=request->op==PS_FATFS_STORAGE_OP_READ_EX || request->op==PS_FATFS_STORAGE_OP_READ_PREFIX;
+    int write=request->op==PS_FATFS_STORAGE_OP_WRITE;
+    u32 bytes=(read||write)?request->byte_count:0;
+    if ((bytes && !request->address) || bytes>sizeof large_io) return XST_INVALID_PARAM;
+    unsigned i=bytes>SMALL_IO ? PS_FATFS_STORAGE_SLOT_COUNT : 0;
+    taskENTER_CRITICAL();
+    unsigned end=bytes>SMALL_IO ? i+1 : PS_FATFS_STORAGE_SLOT_COUNT;
+    while (i<end && leases[i].busy) i++;
+    StorageLease *lease=i<end ? &leases[i] : NULL;
+    if (lease) lease->busy=1;
+    taskEXIT_CRITICAL();
+    if (!lease) goto timeout;
+    lease->detached=lease->done=0;
+    PsFatFsStorageRequest *job=&lease->io;
+    *job=*request;
+    job->callback_ctx=job->list_ctx=NULL;
+    job->read_callback=NULL;
+    job->list_callback=NULL;
+    job->address=(UINTPTR)(bytes>SMALL_IO ? large_io : small_io[i]);
+    if (write && bytes) memcpy((void*)job->address,(const void*)request->address,bytes);
+    if (xQueueSend(s_ps_fatfs_storage_queue,&job,PsAppTime_MsToTicksCeil(PS_APP_STORAGE_QUEUE_WAIT_MS))!=pdTRUE) {
+        taskENTER_CRITICAL();
+        lease->busy=0;
+        taskEXIT_CRITICAL();
+        goto timeout;
     }
-    wait_ticks = PsAppTime_MsToTicksCeil(PS_APP_STORAGE_QUEUE_WAIT_MS);
-    if (xQueueSend(s_ps_fatfs_storage_queue, &request, wait_ticks) != pdTRUE) {
-        return XST_FAILURE;
+    if (xSemaphoreTake(request->completed,PsAppTime_MsToTicksCeil(bytes>SMALL_IO?15000U:3000U))!=pdTRUE) {
+        taskENTER_CRITICAL();
+        int done=lease->done;
+        if (!done) {
+            lease->detached=1;
+            if (game_epoch && game_epoch==request->epoch) media_fault=1;
+        }
+        taskEXIT_CRITICAL();
+        if (!done) goto timeout;
+        (void)xSemaphoreTake(request->completed,0);
     }
-    /* A queued request keeps pointers into the caller's buffers and callback
-     * context alive. Each operation is bounded by its byte/path limits; the
-     * submitter waits for completion before those pointers can go out of scope. */
-    (void)xSemaphoreTake(request->completed, portMAX_DELAY);
+    request->status=job->status;
+    request->deleted=job->deleted;
+    request->list_result=job->list_result;
+    request->read_result=job->read_result;
+    request->read_result.dst_addr=request->address;
+    request->write_result=job->write_result;
+    request->write_result.src_addr=request->address;
+    if (read && request->status==XST_SUCCESS) {
+        u32 n=job->read_result.bytes_loaded;
+        if (n>bytes) request->status=XST_FAILURE;
+        else {
+            u8 *dst=(u8*)request->address;
+            XTime start,mid,finish;
+            XTime_GetTime(&start);
+            memcpy(dst,(void*)job->address,n);
+            Xil_DCacheFlushRange((INTPTR)dst,n);
+            XTime_GetTime(&mid);
+            if (request->op==PS_FATFS_STORAGE_OP_READ_EX && request->read_callback) {
+                for (u32 off=0;off<n;off+=PS_FATFS_STORAGE_READ_CHUNK_BYTES) {
+                    u32 len=n-off;
+                    if (len>PS_FATFS_STORAGE_READ_CHUNK_BYTES) len=PS_FATFS_STORAGE_READ_CHUNK_BYTES;
+                    request->read_callback(dst+off,off,len,n,request->callback_ctx);
+                }
+            }
+            XTime_GetTime(&finish);
+            request->read_result.cache_ticks+=mid-start;
+            request->read_result.callback_ticks+=finish-mid;
+        }
+    }
+    taskENTER_CRITICAL();
+    lease->busy=0;
+    taskEXIT_CRITICAL();
     return request->status;
+timeout:
+    request->read_result.fs_result=request->write_result.fs_result=request->list_result.fs_result=FR_TIMEOUT;
+    request->list_result.entries_visited=0;
+    request->deleted=0;
+    return XST_FAILURE;
+}
+
+static XStatus PsFatFsStorage_Execute(PsFatFsStorageRequest *request);
+static void StorageDispatch(PsFatFsStorageRequest *job) {
+    StorageLease *lease=(StorageLease*)job; /* first member */
+    taskENTER_CRITICAL();
+    int cancelled=lease->detached;
+    taskEXIT_CRITICAL();
+    if (!cancelled) (void)PsFatFsStorage_Execute(job);
+    taskENTER_CRITICAL();
+    if (lease->detached) lease->busy=0;
+    else {
+        lease->done=1;
+        (void)xSemaphoreGive(job->completed);
+    }
+    taskEXIT_CRITICAL();
 }
 
 static u8 PsFatFsStorage_CaptureListEntry(const char *name,
@@ -664,6 +947,16 @@ static u8 PsFatFsStorage_CaptureListEntry(const char *name,
 static XStatus PsFatFsStorage_Execute(PsFatFsStorageRequest *request) {
     if (request == NULL) {
         return XST_INVALID_PARAM;
+    }
+    const int mutation=request->op==PS_FATFS_STORAGE_OP_WRITE ||
+        request->op==PS_FATFS_STORAGE_OP_DELETE || request->op==PS_FATFS_STORAGE_OP_ENSURE_DIR;
+    if (!MediaObserve() || request->serial!=game_serial || request->epoch!=media_epoch || (game_epoch && game_epoch!=media_epoch) ||
+        (mutation && game_epoch && media_fault)) {
+        request->status=XST_FAILURE;
+        request->read_result.fs_result=FR_NOT_READY;
+        request->write_result.fs_result=FR_NOT_READY;
+        request->list_result.fs_result=FR_NOT_READY;
+        return XST_FAILURE;
     }
     switch (request->op) {
         case PS_FATFS_STORAGE_OP_READ_EX:
@@ -711,8 +1004,15 @@ static XStatus PsFatFsStorage_Execute(PsFatFsStorageRequest *request) {
            request->read_result.fs_result == FR_NO_PATH))) {
         s_ps_volume_checked = 0U;
     }
+    if (!MediaObserve() || request->epoch!=media_epoch) request->status=XST_FAILURE;
+    if (game_epoch && request->op==PS_FATFS_STORAGE_OP_WRITE && request->status!=XST_SUCCESS &&
+        (request->write_result.fs_result==FR_DISK_ERR ||
+         request->write_result.fs_result==FR_NOT_READY ||
+         (strncmp(request->path,PS_APP_SAVE_SD_DIR "/protected/",sizeof(PS_APP_SAVE_SD_DIR "/protected/")-1) &&
+          strncmp(request->path,"0:/GBA/library/",sizeof("0:/GBA/library/")-1))))
+        media_fault=1;
+    TrackGameFile(request);
     XStatus completed_status = request->status;
-    (void)xSemaphoreGive(request->completed);
     return completed_status;
 }
 
@@ -782,16 +1082,191 @@ XStatus PsFatFsStorage_Init(void) {
     return XST_SUCCESS;
 }
 
+/* UI supplies a static staging array, never a caller stack address. One owner
+ * walks up to 32 entries per slice. Foreground saves preempt between slices. */
+typedef struct {
+    DIR dir[17];
+    char path[PS_APP_ROM_PATH_MAX_CHARS];
+    unsigned end[17], depth, opened, epoch;
+    PsFatFsStorageListEntryCallback accept;
+    void *data;
+    PsFatFsStorageListResult result;
+    unsigned state;
+} LibraryWalk;
+static LibraryWalk walk;
+
+/* No UI pointer survives a request. Discard stale results after a selection
+ * change or rescan, even when the new medium uses the same filename. */
+static struct {
+    char path[PS_APP_ROM_PATH_MAX_CHARS];
+    u8 bytes[192];
+    unsigned phase, valid, discard;
+} preview;
+
+void PsLibrary_InvalidatePreview(void) {
+    taskENTER_CRITICAL();
+    if (preview.phase==2) preview.discard=1;
+    else preview.phase=0;
+    taskEXIT_CRITICAL();
+}
+
+int PsLibrary_PreviewReady(void) {
+    taskENTER_CRITICAL();
+    int ready=preview.phase==3;
+    taskEXIT_CRITICAL();
+    return ready;
+}
+
+int PsLibrary_Preview(const char *path,u8 *header,u32 length) {
+    if (!path || !header || length!=sizeof preview.bytes || strlen(path)>=sizeof preview.path) return -1;
+    int rc=0;
+    taskENTER_CRITICAL();
+    if (preview.phase==3) {
+        preview.phase=0;
+        if (!strcmp(preview.path,path)) {
+            if (preview.valid) memcpy(header,preview.bytes,length);
+            rc=preview.valid ? 1 : -1;
+        }
+    }
+    if (!rc && preview.phase!=2) {
+        strcpy(preview.path,path);
+        preview.phase=1;
+    }
+    taskEXIT_CRITICAL();
+    return rc;
+}
+
+static void PreviewStep(void) {
+    taskENTER_CRITICAL();
+    int run=preview.phase==1;
+    if (run) { preview.phase=2; preview.discard=0; }
+    taskEXIT_CRITICAL();
+    if (!run) return;
+    PsFatFsStorageReadResult out={0};
+    int ok=PsFatFsStorage_ReadFilePrefixImpl(preview.path,(UINTPTR)preview.bytes,
+                sizeof preview.bytes,&out)==XST_SUCCESS && out.bytes_loaded>=0xb2;
+    taskENTER_CRITICAL();
+    preview.valid=ok;
+    preview.phase=preview.discard ? 0 : 3;
+    taskEXIT_CRITICAL();
+}
+
+int PsLibrary_Start(PsFatFsStorageListEntryCallback cb, void *data) {
+    int ok=0;
+    taskENTER_CRITICAL();
+    if (!walk.state && cb && data) {
+        walk.accept=cb;
+        walk.data=data;
+        walk.state=1;
+        ok=1;
+    }
+    taskEXIT_CRITICAL();
+    return ok;
+}
+
+int PsLibrary_Poll(PsFatFsStorageListResult *out) {
+    int done=0;
+    taskENTER_CRITICAL();
+    if (walk.state==3) {
+        *out=walk.result;
+        walk.state=0;
+        done=1;
+    }
+    taskEXIT_CRITICAL();
+    return done;
+}
+
+static void LibraryFinish(FRESULT rc) {
+    while (walk.opened) {
+        FRESULT close_rc=f_closedir(&walk.dir[--walk.opened]);
+        if (rc==FR_OK) rc=close_rc;
+    }
+    walk.result.fs_result=rc;
+    taskENTER_CRITICAL();
+    walk.state=3;
+    taskEXIT_CRITICAL();
+}
+
+static int LibraryStep(void) {
+    taskENTER_CRITICAL();
+    unsigned phase=walk.state;
+    if (phase==1) walk.state=2;
+    taskEXIT_CRITICAL();
+    if (phase!=1 && phase!=2) return 0;
+    if (phase==1) {
+        walk.result=(PsFatFsStorageListResult){0};
+        walk.depth=0;
+        walk.epoch=media_epoch;
+        strcpy(walk.path,PS_APP_GAMES_SD_DIR);
+        walk.end[0]=strlen(walk.path);
+        FRESULT rc=PsFatFsStorage_Mount();
+        if (rc==FR_OK) {
+            (void)PsSettings_Init();
+            PsLibrary_MetaLoad();
+            rc=f_opendir(&walk.dir[0],walk.path);
+        }
+        if (rc!=FR_OK) { LibraryFinish(rc); return 0; }
+        walk.epoch=media_epoch;
+        walk.opened=1;
+    }
+    for (unsigned i=0;i<32;i++) {
+        if (!MediaObserve() || walk.epoch!=media_epoch) { LibraryFinish(FR_NOT_READY); return 0; }
+        FILINFO fi;
+        unsigned d=walk.depth;
+        FRESULT rc=f_readdir(&walk.dir[d],&fi);
+        if (rc!=FR_OK) { LibraryFinish(rc); return 0; }
+        if (!fi.fname[0]) {
+            rc=f_closedir(&walk.dir[d]);
+            walk.opened--;
+            if (!d || rc!=FR_OK) { LibraryFinish(rc); return 0; }
+            walk.depth--;
+            continue;
+        }
+        if (++walk.result.entries_visited>262144u) { LibraryFinish(FR_INT_ERR); return 0; }
+        if (!strcmp(fi.fname,".") || !strcmp(fi.fname,"..")) continue;
+        unsigned n=walk.end[d];
+        size_t len=strlen(fi.fname);
+        if (n+len+2>sizeof walk.path) { walk.result.entries_skipped_long++; continue; }
+        walk.path[n]='/';
+        memcpy(walk.path+n+1,fi.fname,len+1);
+        if (fi.fattrib&AM_DIR) {
+            if (d==16) { walk.result.entries_skipped_long++; continue; }
+            rc=f_opendir(&walk.dir[d+1],walk.path);
+            if (rc!=FR_OK) { LibraryFinish(rc); return 0; }
+            walk.opened++;
+            for (unsigned j=0;j<=d;j++) {
+                if (walk.dir[j].obj.sclust==walk.dir[d+1].obj.sclust) {
+                    LibraryFinish(FR_INT_ERR);
+                    return 0;
+                }
+            }
+            walk.end[++walk.depth]=n+1+len;
+        } else if (fi.fsize && fi.fsize<=PS_APP_GBA_ROM_REGION_MAX_BYTES &&
+                   !walk.accept(fi.fname,walk.path,0,(u32)fi.fsize,walk.data)) {
+            LibraryFinish(FR_OK);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 void PsFatFsStorage_Task(void *arg) {
     PsFatFsStorageRequest *request;
 
     (void)arg;
     s_ps_fatfs_storage_owner = xTaskGetCurrentTaskHandle();
     for (;;) {
+        (void)MediaObserve();
+        RecoverGameCard();
         if (xQueueReceive(s_ps_fatfs_storage_queue,
                           &request,
-                          portMAX_DELAY) == pdTRUE) {
-            (void)PsFatFsStorage_Execute(request);
+                          PsAppTime_MsToTicksCeil(20U)) == pdTRUE) {
+            StorageDispatch(request);
+        } else {
+            PreviewStep();
+            PsLibrary_MetaService();
+            while (LibraryStep() && !uxQueueMessagesWaiting(s_ps_fatfs_storage_queue))
+                vTaskDelay(1);
         }
     }
 }
@@ -992,7 +1467,7 @@ XStatus PsFatFsStorage_ListDirectoryEx(const char *path,
     if (result_out != NULL) *result_out = request->list_result;
 
     entries_to_deliver = request->list_result.entries_visited;
-    if (entries_to_deliver > s_ps_fatfs_storage_list_count) {
+    if (entries_to_deliver && entries_to_deliver > s_ps_fatfs_storage_list_count) {
         entries_to_deliver = s_ps_fatfs_storage_list_count;
     }
     if (callback != NULL) {
@@ -1107,7 +1582,7 @@ static XStatus PsFatFsStorage_ReadFileToMemoryExImpl(const char *path,
         goto cleanup;
     }
 
-    if (chunk_callback && dst_addr == PS_APP_GBA_ROM_REGION_BASE_ADDR) {
+    if ((chunk_callback && dst_addr == PS_APP_GBA_ROM_REGION_BASE_ADDR) || dst_addr==(UINTPTR)large_io) {
         const UINTPTR base = XPAR_XSDPS_0_BASEADDR;
         const u32 hc = Xil_In8(base + XSDPS_HOST_CTRL1_OFFSET);
         const u32 clk = Xil_In16(base + XSDPS_CLK_CTRL_OFFSET);
@@ -1513,6 +1988,7 @@ static XStatus PsFatFsStorage_ListDirectoryExImpl(const char *path,
             PsLog_Event("storage", PS_LOG_WARN, "[FATFS] list retry-after-empty path=%s\r\n", path);
         } else {
             did_media_reinit_after_empty = 1U;
+            if (!MediaObserve()) return XST_FAILURE;
             disk_status = disk_initialize(0);
             PsLog_Event("storage", PS_LOG_WARN, "[FATFS] list media-reinit path=%s ds=0x%02X\r\n",
                        path,

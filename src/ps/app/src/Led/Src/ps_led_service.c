@@ -14,12 +14,12 @@
 #include <stddef.h>
 
 #define BASE 0x43030000U
-#define SETTINGS_PATH "0:/gba113.cfg"
+#define SETTINGS_PATH "0:/GBA/config/system.bin"
 typedef struct {
     uint8_t magic[4], mode, brightness, display, volume, audio_flags, reserved[3];
     uint32_t checksum;
 } Settings;
-static Settings prefs = {{'G','B','A',1}, PS_LED_CLASSIC, 25, 255, 45, 1, {0}, 0};
+static Settings prefs = {{'G','B','A',2}, PS_LED_CLASSIC, 25, 255, 45, 1, {0,45,0xa7}, 0};
 static const char *const names[] = {"classic", "music", "minimal", "diagnostic", "off"};
 static unsigned dirty, config_fault, test_active, cart;
 static TickType_t changed_at, test_start, save_done, save_started;
@@ -109,33 +109,72 @@ static void change(uint8_t *field, unsigned value) {
     taskEXIT_CRITICAL();
 }
 
+static unsigned loaded, pending_apply, conflict;
+static Settings from_card;
+
+unsigned PsSettings_Conflict(void) {
+    return conflict && loaded==PsMedia_Epoch() && PsMedia_Present();
+}
+void PsSettings_Resolve(unsigned use_card) {
+    taskENTER_CRITICAL();
+    if (PsSettings_Conflict()) {
+        if (use_card) {
+            prefs=from_card;
+            dirty=0;
+            pending_apply=1;
+        } else changed_at=xTaskGetTickCount();
+        conflict=0;
+    }
+    taskEXIT_CRITICAL();
+}
+unsigned PsSettings_TakeUpdate(void) {
+    taskENTER_CRITICAL();
+    unsigned changed=pending_apply;
+    pending_apply=0;
+    taskEXIT_CRITICAL();
+    return changed;
+}
+
 unsigned PsSettings_Init(void) {
+    unsigned epoch=PsMedia_Epoch();
+    if (loaded==epoch) return prefs.volume;
     Settings s;
     PsFatFsStorageReadResult out = {0};
     if (PsFatFsStorage_ReadFileToMemory(SETTINGS_PATH, (UINTPTR)&s, sizeof(s), &out) == XST_SUCCESS &&
         out.bytes_loaded == sizeof(s) && !memcmp(s.magic, prefs.magic, 4) &&
         s.checksum == checksum(&s) && s.mode < PS_LED_COUNT &&
         s.brightness >= 25 && s.brightness <= 100 && !(s.brightness % 25) &&
-        (s.display < 4 || s.display == 255) && s.volume <= 100 && PsAudioFlagsValid(s.audio_flags)) {
-        prefs = s;
-        if (prefs.reserved[0] > 1) prefs.reserved[0] = 0;
-    } else if (out.fs_result != FR_NO_FILE) {
-        config_fault = 1;
-        PsLog_Event("led", PS_LOG_WARN, "[SETTINGS] read/validation failed, using defaults\r\n");
-    }
-    // Older 16-byte records held a single volume. The last two spare
-    // bytes now carry HDMI level and a marker, including a valid zero.
-    if ((prefs.reserved[2]!=0xa6 && prefs.reserved[2]!=0xa7) || prefs.reserved[1]>100) {
-        prefs.reserved[1]=prefs.volume;
-        prefs.reserved[2]=0xa6;
+        (s.display < 4 || s.display == 255) && s.volume <= 100 && PsAudioFlagsValid(s.audio_flags) &&
+        s.reserved[0]<=1 && s.reserved[1]<=100 &&
+        (s.reserved[2]==0xa6 || s.reserved[2]==0xa7)) {
+        taskENTER_CRITICAL();
+        if (epoch==PsMedia_Epoch()) {
+            loaded=epoch;
+            config_fault=0;
+            conflict=dirty && memcmp(&prefs,&s,offsetof(Settings,checksum));
+            if (conflict) from_card=s;
+            else {
+                prefs=s;
+                pending_apply=1;
+                dirty=0;
+            }
+        }
+        taskEXIT_CRITICAL();
+    } else if (out.fs_result==FR_NO_FILE || out.fs_result==FR_NO_PATH) {
+        taskENTER_CRITICAL();
+        loaded=epoch;
+        conflict=config_fault=0;
+        taskEXIT_CRITICAL();
+    } else {
+        config_fault=1;
+        PsLog_Event("led", PS_LOG_WARN, "[SETTINGS] using volatile defaults\r\n");
     }
     if (prefs.mode != PS_LED_OFF)
         led_write(BASE, (1U << 15) | 1U);
     return prefs.volume;
 }
 
-/* Preserve the 16-byte settings record and independent HDMI level.
- * v1.1.7 wrote 0xa6. Only an explicit opt-in may select 0xa7. */
+/* Auto-resume is the default for new v2 settings. */
 unsigned PsSettings_AutoResume(void) { return prefs.reserved[2]==0xa7; }
 void PsSettings_SetAutoResume(unsigned enabled) {
     if (enabled<=1U) change(&prefs.reserved[2], enabled ? 0xa7 : 0xa6);
@@ -253,18 +292,28 @@ static void persist(void) {
     Settings copy;
     PsFatFsStorageWriteResult out = {0};
     taskENTER_CRITICAL();
-    if (!dirty || cart == CART_WRITE ||
+    if (!dirty || conflict || !PsMedia_Present() || loaded!=PsMedia_Epoch() || cart == CART_WRITE ||
         (xTaskGetTickCount() - changed_at) < PsAppTime_MsToTicksCeil(2000)) {
         taskEXIT_CRITICAL();
         return;
     }
+    unsigned save_epoch=loaded;
     copy = prefs;
     dirty = 0;
     taskEXIT_CRITICAL();
     copy.checksum = checksum(&copy);
     if (copy.mode != PS_LED_OFF) led_write(BASE, (control & 0x1fffffU) | (2U << 21) | (1U << 24));
-    config_fault = PsFatFsStorage_WriteMemoryToFile(SETTINGS_PATH, (UINTPTR)&copy,
+    config_fault = PsFatFsStorage_EnsureDirectory("0:/GBA")!=XST_SUCCESS ||
+        PsFatFsStorage_EnsureDirectory("0:/GBA/config")!=XST_SUCCESS ||
+        save_epoch!=PsMedia_Epoch() ||
+        PsFatFsStorage_WriteMemoryToFile(SETTINGS_PATH, (UINTPTR)&copy,
         sizeof(copy), &out) != XST_SUCCESS;
+    if (config_fault) {
+        taskENTER_CRITICAL();
+        dirty=1;
+        loaded=0;
+        taskEXIT_CRITICAL();
+    }
     if (config_fault) PsLog_Event("led", PS_LOG_WARN, "[SETTINGS] update failed\r\n");
     control = ~0U;
 }

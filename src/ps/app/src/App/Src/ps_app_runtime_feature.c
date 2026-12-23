@@ -3,6 +3,8 @@
 #include "Common/Inc/ps_app_time.h"
 
 #include <stdarg.h>
+#include <stddef.h>
+#include "Rom/Inc/ps_profile.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -515,15 +517,55 @@ static u32 PsAppRuntimeFeature_Crc32(const u8 *data, u32 bytes) {
     return ~crc;
 }
 
-void PsAppRuntimeFeature_BindRomId(PsAppRuntimeContext *ctx, u32 crc32) {
-    if (ctx == NULL || ctx->feature == NULL || ctx->rom == NULL) return;
-    ctx->feature->rom_crc32 = crc32;
-
-    (void)PsAppRuntimeFeature_FormatPath(ctx->feature->rom_id,
-                                         sizeof(ctx->feature->rom_id),
-                                         "%s_%08X",
-                                         (ctx->rom->game_code[0] != '\0') ? ctx->rom->game_code : "UNKN",
-                                         (unsigned int)crc32);
+XStatus PsAppRuntimeFeature_BindRomId(PsAppRuntimeContext *ctx,u32 crc32,
+                                      const u8 *raw,u32 length,u32 selection) {
+    if (!ctx || !ctx->feature || !ctx->rom || !raw || !length ||
+        length>PS_APP_GBA_ROM_REGION_MAX_BYTES || selection>PS_PROFILE_COUNT)
+        return XST_INVALID_PARAM;
+    ctx->feature->rom_crc32=crc32;
+    ctx->feature->rom_id[0]=0;
+    ctx->rom->profile_id[0]=0;
+    u32 digest[8];
+    char key[PS_CONTENT_CAP], path[128];
+    PsCart_Hash(raw,length,digest);
+    PsProfile_Content(key,digest,length);
+    PsProfileRecord active={0};
+    unsigned present=0,slot=0;
+    for (unsigned i=0;i<2;i++) {
+        PsProfileRecord r={0};
+        PsFatFsStorageReadResult result={0};
+        snprintf(path,sizeof path,"0:/GBA/profiles/%s.%u",key,i);
+        XStatus rc=PsFatFsStorage_ReadFileToMemory(path,(UINTPTR)&r,sizeof r,&result);
+        if (rc!=XST_SUCCESS) {
+            if (result.fs_result==FR_NO_FILE || result.fs_result==FR_NO_PATH) continue;
+            return XST_FAILURE;
+        }
+        present++;
+        if (result.bytes_loaded!=sizeof r || !PsProfile_Valid(&r,digest,length,
+              PsAppRuntimeFeature_Crc32((const u8 *)&r,offsetof(PsProfileRecord,crc)))) continue;
+        if (!active.generation || PsProfile_Newer(r.generation,active.generation)) {
+            active=r;
+            slot=i;
+        }
+    }
+    if (present && !active.generation) return XST_FAILURE;
+    if (selection && selection-1!=active.profile) {
+        if (PsFatFsStorage_EnsureDirectory("0:/GBA")!=XST_SUCCESS ||
+            PsFatFsStorage_EnsureDirectory("0:/GBA/profiles")!=XST_SUCCESS) return XST_FAILURE;
+        active.magic=0x32504647u;
+        memcpy(active.digest,digest,sizeof digest);
+        active.length=length;
+        active.profile=selection-1;
+        if (!++active.generation) active.generation=1;
+        active.crc=PsAppRuntimeFeature_Crc32((const u8 *)&active,offsetof(PsProfileRecord,crc));
+        snprintf(path,sizeof path,"0:/GBA/profiles/%s.%u",key,slot^1u);
+        PsFatFsStorageWriteResult out={0};
+        if (PsFatFsStorage_WriteMemoryToFile(path,(UINTPTR)&active,sizeof active,&out)!=XST_SUCCESS ||
+            out.bytes_written!=sizeof active) return XST_FAILURE;
+    }
+    snprintf(ctx->feature->rom_id,sizeof ctx->feature->rom_id,"%s-P%u",key,(unsigned)active.profile+1);
+    memcpy(ctx->rom->profile_id,ctx->feature->rom_id,sizeof ctx->rom->profile_id);
+    return XST_SUCCESS;
 }
 
 static void PsAppRuntimeFeature_BuildSavestateDir(const PsAppRuntimeContext *ctx,
@@ -781,7 +823,7 @@ static XStatus PsAppRuntimeFeature_SaveSlotToPath(PsAppRuntimeContext *ctx,
 
     Xil_DCacheInvalidateRange((INTPTR)image, PS_APP_GBA_SAVESTATE_SLOT_BYTES);
     if (!PsAppRuntimeFeature_StateMemoryOk(ctx) ||
-        !PsState_Seal(image, ctx->feature->rom_crc32, ctx->rom->size_bytes)) {
+        !PsState_Seal(image, ctx->feature->rom_crc32, ctx->rom->size_bytes, ctx->rom->profile_id)) {
         ctx->feature->state_io_fault = 1U;
         PsLog_Event("feature", PS_LOG_ERROR, "[SS] invalid hardware header\r\n");
         return XST_FAILURE;
@@ -819,18 +861,34 @@ static XStatus PsAppRuntimeFeature_StageSlot(PsAppRuntimeContext *ctx,
     }
 
     if (!PsState_Valid((const u32 *)PsAppRuntimeFeature_SlotAddr(slot),
-                       read_result.bytes_loaded, ctx->feature->rom_crc32, ctx->rom->size_bytes)) {
+                       read_result.bytes_loaded, ctx->feature->rom_crc32, ctx->rom->size_bytes, ctx->rom->profile_id)) {
         PsLog_Event("feature", PS_LOG_ERROR, "[SS] invalid length, identity or checksum\r\n");
         return XST_FAILURE;
     }
     return XST_SUCCESS;
 }
 
-static XStatus PsAppRuntimeFeature_ApplySlot(PsAppRuntimeContext *ctx, u32 slot) {
+static XStatus PsAppRuntimeFeature_ApplySlot(PsAppRuntimeContext *ctx, u32 slot, int confirmed) {
     XStatus status;
     if (!ctx->regs || !ctx->rom->loaded || ctx->feature->state_io_fault ||
         ctx->feature->rewind_active || !PsAppRuntimeFeature_StateMemoryOk(ctx))
         return XST_FAILURE;
+    XStatus protection=PsAppSave_ProtectBeforeRestore(ctx->save_ctx);
+    if (protection==PS_SAVE_COPY_FAILED && slot<4 && ctx->input_ctx && !PsMedia_Fault()) {
+        if (!confirmed) {
+            PlayControl *p=&ctx->input_ctx->play;
+            p->copy_slot=slot;
+            p->copy_epoch=PsMedia_Epoch();
+            p->copy_crc=PsState_Crc32((void*)PsAppRuntimeFeature_SlotAddr(slot),PS_STATE_FILE_BYTES);
+            p->copy_yes=p->copy_armed=0;
+            p->reasons|=PLAY_COPY;
+            return XST_FAILURE;
+        }
+        PsLog_Event("save",PS_LOG_WARN,"[SS] user accepted missing copy for this load only\r\n");
+    } else if (protection!=XST_SUCCESS) {
+        PsLog_Event("save",PS_LOG_ERROR,"[SS] cartridge protection unavailable, restore blocked\r\n");
+        return XST_FAILURE;
+    }
     Xil_DCacheFlushRange((INTPTR)PsAppRuntimeFeature_SlotAddr(slot),
                          PS_APP_GBA_SAVESTATE_SLOT_BYTES);
     PsGbaRegs_SetSavestateSlot(ctx->regs, slot);
@@ -854,7 +912,7 @@ static XStatus PsAppRuntimeFeature_LoadSlotFromPath(PsAppRuntimeContext *ctx,
         ctx->feature->state_io_fault || ctx->feature->rewind_active ||
         !PsAppRuntimeFeature_StateMemoryOk(ctx)) return XST_FAILURE;
     XStatus result = PsAppRuntimeFeature_StageSlot(ctx, slot, path);
-    return result == XST_SUCCESS ? PsAppRuntimeFeature_ApplySlot(ctx, slot) : result;
+    return result == XST_SUCCESS ? PsAppRuntimeFeature_ApplySlot(ctx, slot, 0) : result;
 }
 
 XStatus PsAppRuntimeFeature_RunStateCommand(PsAppRuntimeContext *ctx, u8 load, u8 slot) {
@@ -1121,7 +1179,8 @@ XStatus PsAppRuntimeFeature_ManageState(PsAppRuntimeContext *ctx, const char *pa
         if (ch && !(ch>='A' && ch<='Z') && !(ch>='a' && ch<='z') &&
             !(ch>='0' && ch<='9') && ch!='_') return XST_INVALID_PARAM;
     }
-    PsAppRuntimeFeature_BindRomId(&view, PsAppRuntimeFeature_Crc32(rom, read.bytes_loaded));
+    if (PsAppRuntimeFeature_BindRomId(&view, PsAppRuntimeFeature_Crc32(rom,read.bytes_loaded),
+                                       rom,read.bytes_loaded,0)!=XST_SUCCESS) return XST_FAILURE;
     if (StageChoice(&view, policy, file) != XST_SUCCESS) {
         /* Distinguish an empty slot from a damaged image or SD failure.
          * The latest committed checkpoint can have holes, so its lookup
@@ -1936,7 +1995,7 @@ XStatus PsAppRuntimeFeature_OnRomLoaded(PsAppRuntimeContext *ctx, u32 policy) {
     if (policy == PS_LAUNCH_FRESH) {
         PsLog_Event("rom", PS_LOG_INFO, "[ROM] launch=fresh checkpoint_restore=skipped\r\n");
     } else {
-        status = PsAppRuntimeFeature_ApplySlot(ctx, PS_APP_FEATURE_REWIND_SLOT);
+        status = PsAppRuntimeFeature_ApplySlot(ctx, PS_APP_FEATURE_REWIND_SLOT, 0);
         PsLog_Event("rom", PS_LOG_INFO, "[ROM] restore policy=%u status=%d\r\n",
                     (unsigned)policy, (int)status);
     }
@@ -2066,6 +2125,23 @@ void PsAppRuntimeFeature_ServiceSlow(PsAppRuntimeContext *ctx) {
 
     now_ms = PsAppRuntimeFeature_NowMs();
 
+    if (ctx->input_ctx) {
+        PlayControl *p=&ctx->input_ctx->play;
+        if (p->paused || p->command || p->reasons || p->fault) {
+            if (p->copy_yes && p->paused && !p->command && !p->fault && p->reasons==PLAY_COPY) {
+                p->copy_yes=p->copy_armed=0;
+                p->reasons&=~PLAY_COPY;
+                const u32 slot=p->copy_slot;
+                const u32 *img=(const u32*)PsAppRuntimeFeature_SlotAddr(slot);
+                if (slot<4 && !PsMedia_Fault() && p->copy_epoch==PsMedia_Epoch() &&
+                    PsState_Valid(img,PS_STATE_FILE_BYTES,ctx->feature->rom_crc32,
+                                  ctx->rom->size_bytes,ctx->rom->profile_id) &&
+                    PsState_Crc32(img,PS_STATE_FILE_BYTES)==p->copy_crc)
+                    (void)PsAppRuntimeFeature_ApplySlot(ctx,slot,1);
+            }
+            return;
+        }
+    }
     if (ctx->feature->pending_save != 0U) {
         (void)PsAppRuntimeFeature_RunStateCommand(ctx,
                                                   0U,

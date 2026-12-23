@@ -44,7 +44,19 @@ module tb_axi_lite_ctrl_regs_mem_ack_seq;
   logic [31:0] ack_seq_readback;
   logic test_done = 1'b0;
 
+  logic [1:0] pause_state = 2;
+  logic pause_ready = 1;
+  logic [31:0] pause_payload = 0;
+  wire pause_valid;
+  wire [31:0] pause_req;
+  always @(posedge clk) if (pause_valid) begin
+    pause_payload <= pause_req;
+    pause_ready <= 0;
+  end
   axi_lite_ctrl_regs dut (
+    .pause_state(pause_state), .pause_src_ready(pause_ready),
+    .pause_src_valid(pause_valid), .pause_src_payload(pause_req),
+    .pause_src_ack_payload(pause_payload),
     .clk(clk),
     .rst_n(rst_n),
     .s_axi_awaddr(s_axi_awaddr),
@@ -169,6 +181,23 @@ module tb_axi_lite_ctrl_regs_mem_ack_seq;
       $fatal(1, "TEST_FAIL: ACK_SEQ=%0d, expected sequence=%0d (command=%0d)",
              ack_seq_readback, CMD_SEQUENCE, CMD_RESUME);
 
+    axi_write(12'h2C4, 3);
+    axi_read(12'h2C8, ack_seq_readback);
+    if (ack_seq_readback !== 0 || pause_payload !== 3) $fatal(1, "early ACK");
+    axi_write(12'h2C4, 4);
+    axi_read(12'h2CC, ack_seq_readback);
+    if (ack_seq_readback !== 11 || pause_payload !== 3) $fatal(1, "busy overwrite");
+    pause_ready = 1; pause_state = 3;
+    repeat (3) @(negedge clk);
+    axi_read(12'h2C8, ack_seq_readback);
+    if (ack_seq_readback !== 3) $fatal(1, "missing ACK");
+    axi_write(12'h2C4, 4);
+    pause_state = 0;
+    repeat (3) @(negedge clk);
+    pause_ready = 1; pause_state = 2;
+    repeat (3) @(negedge clk);
+    axi_read(12'h2C8, ack_seq_readback);
+    if (ack_seq_readback !== 0) $fatal(1, "stale ACK after reset");
     test_done = 1'b1;
     $display("TEST_PASS: tb_axi_lite_ctrl_regs_mem_ack_seq");
     $finish;

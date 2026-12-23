@@ -11,7 +11,7 @@ typedef struct {
     char hint[96];
 } PsUiControllerPage;
 
-enum { PS_PAD_STAY, PS_PAD_REDRAW, PS_PAD_CLOSE };
+enum { PS_PAD_STAY, PS_PAD_REDRAW, PS_PAD_CLOSE, PS_PAD_DISMISS };
 
 int PsUiController_AutoSetup(void);
 void PsUiController_Open(void);

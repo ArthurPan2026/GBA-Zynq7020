@@ -1,0 +1,22 @@
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+cover: mode cover
+cover: depth 110
+
+[engines]
+prove: abc pdr
+cover: smtbmc bitwuzla
+
+[script]
+plugin -i ghdl
+ghdl --std=08 gba_statemanager.vhd -e gba_pause_boundary
+read -formal pause_boundary_formal.sv
+prep -top pause_boundary_formal
+
+[files]
+src/rtl/gba-core/rtl/gba_statemanager.vhd
+tests/formal/rtl/pause_boundary_formal.sv

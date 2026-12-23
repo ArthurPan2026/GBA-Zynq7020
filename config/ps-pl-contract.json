@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "abi_magic": "0x5A474241",
-  "abi_version": "0x00020003",
+  "abi_version": "0x00030000",
   "ddr_bytes": {
     "BASE": "0x10000000",
     "ROM": "0x100C0000",
@@ -17,7 +17,8 @@
     "FRAME_BANK_GENERATION": 2,
     "SAVE_DIRTY_GENERATION": 3,
     "CONTRACT_BUILD_ID": 4,
-    "PERF_SNAPSHOT": 5
+    "PERF_SNAPSHOT": 5,
+    "SAFE_PAUSE": 6
   },
   "registers": [
     {
@@ -212,7 +213,10 @@
       "name": "SNAP_PERF_CYCLES_AHEAD",
       "offset": "0x2C0",
       "valid_bits": 19
-    }
+    },
+    {"name": "PAUSE_REQ", "offset": "0x2C4"},
+    {"name": "PAUSE_ACK", "offset": "0x2C8"},
+    {"name": "PAUSE_STATUS", "offset": "0x2CC"}
   ],
   "commands": {
     "QUIESCE": 1,

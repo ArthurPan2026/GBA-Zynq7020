@@ -8,6 +8,8 @@
 #include "task.h"
 
 #include <string.h>
+#include <stdio.h>
+#include "App/Inc/ps_state_image.h"
 
 #include "Gba/Inc/ps_gba_regs.h"
 #include "ps_pl_contract_generated.h"
@@ -16,7 +18,7 @@
 #include "xil_cache.h"
 #include "ps_log.h"
 
-#define PS_APP_SAVE_ENABLE_POSTWRITE_CHECKSUM 0U
+#define PS_APP_SAVE_ENABLE_POSTWRITE_CHECKSUM 1U
 
 /* 关键防坑：
  * 保存数据先快照到 PS DDR 常驻缓冲，再交给 FatFs 写盘，避免写盘过程中直接反复访问
@@ -29,7 +31,8 @@ static u8 s_ps_app_save_snapshot[PS_APP_GBA_SAVE_REGION_MAX_BYTES] __attribute__
 typedef enum {
     PS_APP_SAVE_OP_RESET = 1U,
     PS_APP_SAVE_OP_PREPARE_ROM = 2U,
-    PS_APP_SAVE_OP_FLUSH = 3U
+    PS_APP_SAVE_OP_FLUSH = 3U,
+    PS_APP_SAVE_OP_PROTECT = 4U
 } PsAppSaveOperation;
 
 typedef struct PsAppSaveRequest {
@@ -404,8 +407,9 @@ static XStatus PsAppSave_TryLoadKind(PsAppSaveContext *ctx,
                    PsFatFsStorage_StrError(read_result.fs_result), status);
         return status;
     }
-    if (read_result.bytes_loaded == 0U ||
-        (PsAppSave_Flash1MOnly(ctx) && read_result.bytes_loaded != PS_APP_GBA_SAVE_FLASH_BYTES)) {
+    /* V2 always writes the complete logical medium. A short file is
+     * damaged, even if the missing suffix would usually contain 0xff. */
+    if (read_result.bytes_loaded != logical_bytes) {
         PsLog_Event("save", PS_LOG_ERROR, "[SAVE] invalid size %s bytes=%u\r\n", path,
                    (unsigned int)read_result.bytes_loaded);
         return XST_FAILURE;
@@ -644,7 +648,7 @@ static XStatus PsAppSave_FlushTransaction(PsAppSaveContext *ctx,
 
     kind = PsAppSave_FileKind(ctx, kind);
     destination = PsAppSave_KindIndex(kind);
-    PsAppSave_BuildPath(ctx->rom->path, kind, path, sizeof(path));
+    PsAppSave_BuildPath(ctx->rom->profile_id, kind, path, sizeof(path));
     if (path[0] == '\0') return XST_INVALID_PARAM;
     base_addr = PsAppSave_BaseAddr(kind);
     logical_bytes = PsAppSave_ByteCount(kind);
@@ -980,6 +984,38 @@ static void PsAppSave_ReleaseRequest(PsAppSaveRequest *request) {
     }
 }
 
+/* All scratch buffers below are owned by the save task. A restored game
+ * can overwrite its cartridge later, so keep a content-specific copy. */
+static XStatus ProtectBeforeRestore(PsAppSaveContext *ctx) {
+    if (PsAppSave_FlushIfDirtyImpl(ctx)!=XST_SUCCESS) return XST_FAILURE;
+    if (!ctx->state->path[0] && !ctx->state->last_bytes) return XST_SUCCESS;
+    const char *name=strrchr(ctx->state->path,'/');
+    if (!name || !ctx->state->last_bytes || !ctx->rom->profile_id[0] ||
+        strncmp(name+1,ctx->rom->profile_id,strlen(ctx->rom->profile_id))) return XST_FAILURE;
+    PsFatFsStorageReadResult in={0};
+    if (PsFatFsStorage_ReadFileToMemory(ctx->state->path,(UINTPTR)s_ps_app_save_snapshot,
+           PS_APP_GBA_SAVE_FLASH_BYTES,&in)!=XST_SUCCESS ||
+        in.bytes_loaded!=ctx->state->last_bytes ||
+        PsAppSave_Checksum((UINTPTR)s_ps_app_save_snapshot,in.bytes_loaded)!=ctx->state->last_checksum)
+        return XST_FAILURE;
+    char path[192];
+    int n=snprintf(path,sizeof path,PS_APP_SAVE_SD_DIR "/protected%s.%08x",name,
+                   (unsigned)PsState_Crc32(s_ps_app_save_snapshot,in.bytes_loaded));
+    if (n<=0 || n>=(int)sizeof path ||
+        PsFatFsStorage_EnsureDirectory(PS_APP_SAVE_SD_DIR "/protected")!=XST_SUCCESS) return PS_SAVE_COPY_FAILED;
+    PsFatFsStorageReadResult existing={0};
+    u8 *compare=s_ps_app_save_snapshot+PS_APP_GBA_SAVE_FLASH_BYTES;
+    if (PsFatFsStorage_ReadFileToMemory(path,(UINTPTR)compare,PS_APP_GBA_SAVE_FLASH_BYTES,
+                                       &existing)==XST_SUCCESS)
+        return existing.bytes_loaded==in.bytes_loaded &&
+               !memcmp(compare,s_ps_app_save_snapshot,in.bytes_loaded) ? XST_SUCCESS : XST_FAILURE;
+    if (existing.fs_result!=FR_NO_FILE) return XST_FAILURE;
+    PsFatFsStorageWriteResult out={0};
+    return PsFatFsStorage_WriteMemoryToFile(path,(UINTPTR)s_ps_app_save_snapshot,
+              in.bytes_loaded,&out)==XST_SUCCESS && out.bytes_written==in.bytes_loaded ?
+              XST_SUCCESS : PS_SAVE_COPY_FAILED;
+}
+
 static XStatus PsAppSave_ExecuteRequest(PsAppSaveRequest *request) {
     if ((request == NULL) || (request->context == NULL)) return XST_INVALID_PARAM;
     switch (request->operation) {
@@ -988,6 +1024,8 @@ static XStatus PsAppSave_ExecuteRequest(PsAppSaveRequest *request) {
             return XST_SUCCESS;
         case PS_APP_SAVE_OP_PREPARE_ROM:
             return PsAppSave_PrepareForRomImpl(request->context, request->rom_path);
+        case PS_APP_SAVE_OP_PROTECT:
+            return ProtectBeforeRestore(request->context);
         case PS_APP_SAVE_OP_FLUSH:
             return PsAppSave_FlushIfDirtyImpl(request->context);
         default:
@@ -1004,7 +1042,7 @@ static XStatus PsAppSave_Submit(PsAppSaveOperation operation,
     XStatus status;
 
     if ((ctx == NULL) || (operation < PS_APP_SAVE_OP_RESET) ||
-        (operation > PS_APP_SAVE_OP_FLUSH)) {
+        (operation > PS_APP_SAVE_OP_PROTECT)) {
         return XST_INVALID_PARAM;
     }
     if ((xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) ||
@@ -1122,6 +1160,10 @@ void PsAppSave_Reset(PsAppSaveContext *ctx) {
 
 XStatus PsAppSave_PrepareForRom(PsAppSaveContext *ctx, const char *rom_path) {
     return PsAppSave_Submit(PS_APP_SAVE_OP_PREPARE_ROM, ctx, rom_path);
+}
+
+XStatus PsAppSave_ProtectBeforeRestore(PsAppSaveContext *ctx) {
+    return PsAppSave_Submit(PS_APP_SAVE_OP_PROTECT,ctx,NULL);
 }
 
 XStatus PsAppSave_FlushIfDirty(PsAppSaveContext *ctx) {

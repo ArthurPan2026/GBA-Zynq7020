@@ -20,8 +20,16 @@ enum {XST_SUCCESS, XST_FAILURE, XST_INVALID_PARAM};
 enum {GBA_FEATURE_ACTION_SAVE_TRIG=1, GBA_FEATURE_ACTION_LOAD_TRIG=2,
       GBA_FEATURE_STATUS_LOAD_DONE_LATCHED=2};
 typedef struct {u32 rom_crc32, state_io_fault, rewind_active;} Feature;
-typedef struct {u32 size_bytes, loaded;} Rom;
-typedef struct {u32 *regs; Feature *feature; Rom *rom;} PsAppRuntimeContext;
+typedef struct {u32 size_bytes, loaded; const char *profile_id;} Rom;
+#include "App/Inc/ps_play_control.h"
+#define PROFILE "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-00002000-P1"
+#define PS_SAVE_COPY_FAILED 0x5043
+#define PsMedia_Fault() 0
+#define PsMedia_Epoch() 12
+static int protected_status __attribute__((unused));
+#define PsAppSave_ProtectBeforeRestore(x) protected_status
+typedef struct {PlayControl play;} Input;
+typedef struct {u32 *regs; Feature *feature; Rom *rom; Input *input_ctx;} PsAppRuntimeContext;
 typedef struct {u32 bytes_written;} PsFatFsStorageWriteResult;
 typedef struct {u32 bytes_loaded;} PsFatFsStorageReadResult;
 #define PS_APP_GBA_SAVESTATE_SLOT_BYTES PS_PL_DDR_SLOT_SIZE
@@ -58,7 +66,7 @@ static void PsGbaRegs_TriggerFeatureAction(u32 *r,u32 m) {
         assert(ddr[1]==0);
         if (mode==FAST) complete();
     } else {
-        assert(!done && PsState_Valid(ddr,PS_STATE_FILE_BYTES,0x1234,8192));
+        assert(!done && PsState_Valid(ddr,PS_STATE_FILE_BYTES,0x1234,8192,PROFILE));
         if (mode!=NO_LOAD)done=2;
     }
 }
@@ -72,7 +80,7 @@ static XStatus PsFatFsStorage_WriteMemoryToFile(const char *p,INTPTR a,u32 bytes
     (void)p;
     assert(a==(INTPTR)cache && saw_payload && bytes==PS_STATE_FILE_BYTES);
     assert(ddr[2]==0x08000100 && ddr[PS_STATE_WORDS-1]==0x12345678);
-    assert(PsState_Valid(ddr,bytes,0x1234,8192));
+    assert(PsState_Valid(ddr,bytes,0x1234,8192,PROFILE));
     assert(!memcmp(ddr,cache,bytes));
     ++writes;
     out->bytes_written=bytes-(mode==SHORT_IO);return XST_SUCCESS;
@@ -88,8 +96,8 @@ DRIVER = r"""
 int main(void) {
     u32 regs=0;
     Feature f={0x1234,0,0};
-    Rom rom={8192,1};
-    PsAppRuntimeContext c={&regs,&f,&rom};
+    Rom rom={8192,1,PROFILE};
+    PsAppRuntimeContext c={&regs,&f,&rom,NULL};
     for (mode=0;mode<=SHORT_IO;mode++) {
         f.state_io_fault=0;
         step=trig=writes=saw_payload=0;
@@ -110,13 +118,20 @@ int main(void) {
     for (mode=0;mode<=SHORT_IO;mode++) {
         trig=step=0; done=2; f.state_io_fault=0;
         cache[1]=PS_STATE_WORDS;
-        assert(PsState_Seal(cache,0x1234,8192));
+        assert(PsState_Seal(cache,0x1234,8192,PROFILE));
         if(mode==TORN)cache[88]^=1U;
         int rc=PsAppRuntimeFeature_LoadSlotFromPath(&c,2,"test");
         if(mode==STUCK_LOAD || mode==TORN || mode==SHORT_IO)assert(!trig && rc==XST_FAILURE);
         else if(mode==NO_LOAD || mode==MEMORY_ERROR)assert(f.state_io_fault && rc==XST_FAILURE);
         else assert(trig==1 && rc==XST_SUCCESS && !done);
     }
+    mode=OK; f.state_io_fault=0; trig=0;
+    Input input={0}; c.input_ctx=&input;
+    protected_status=PS_SAVE_COPY_FAILED;
+    assert(PsAppRuntimeFeature_LoadSlotFromPath(&c,2,"test")==XST_FAILURE && !trig);
+    assert(input.play.reasons==PLAY_COPY && input.play.copy_epoch==12);
+    protected_status=XST_FAILURE;
+    assert(PsAppRuntimeFeature_ApplySlot(&c,2,1)==XST_FAILURE && !trig);
     f.rewind_active=1; trig=0;
     assert(PsAppRuntimeFeature_SaveSlotToPath(&c,2,"test")==XST_FAILURE && !trig);
     puts("STATE_COMMIT_PASS");
@@ -168,8 +183,8 @@ int main(void) {
     char candidate[80];
     u32 regs=0;
     Feature f={.rom_crc32=0x1234,.checkpoint_head=58,.checkpoint_count=6};
-    Rom rom={8192,1};
-    PsAppRuntimeContext c={&regs,&f,&rom};
+    Rom rom={8192,1,PROFILE};
+    PsAppRuntimeContext c={&regs,&f,&rom,NULL};
     index_len=8; /* a legacy index must not send us probing 120 old files */
     assert(PsAppRuntimeFeature_StageLatestCheckpoint(&c,candidate)==XST_FAILURE);
     assert(!attempts && !f.checkpoint_head && !f.checkpoint_count);

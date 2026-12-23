@@ -63,7 +63,7 @@ typedef struct {
     u8 pending_save;
     u8 pending_load;
     u16 state_io_fault; /* No retry after an ambiguous PL completion. */
-    char rom_id[24];
+    char rom_id[80];
 } PsAppFeatureState;
 
 typedef struct {
@@ -75,6 +75,7 @@ typedef struct {
     u8 pcm_source_overflow;
     u8 target;
     u8 guard_hold;
+    u8 pause_hold;
     u8 hdmi_live;
     u8 boot_hold;
     u8 save_route;
@@ -312,6 +313,7 @@ typedef struct {
     u32 flash_offset;
     u32 sram_offset;
     u32 eeprom_offset;
+    char profile_id[80];
     char game_code[5];
     char maker_code[3];
     char path[PS_APP_ROM_PATH_MAX_CHARS];
@@ -484,11 +486,11 @@ typedef struct {
 
 typedef struct {
     u8 mode;
-    u8 selected_index;
-    u8 game_count;
+    u16 selected_index;
+    u16 game_count;
     u8 refresh_requested;
     u8 launch_requested;
-    u8 launch_index;
+    u16 launch_index;
     u8 lt_exit_latched;
     u8 board_exit_latched;
     u8 reserved0;

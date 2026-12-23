@@ -20,6 +20,9 @@ void PsAppSave_Reset(PsAppSaveContext *ctx);
 XStatus PsAppSave_PrepareForRom(PsAppSaveContext *ctx, const char *rom_path);
 /* ROM 卸载前兜底：
  * 若仍有 dirty 数据，强制立即落盘。 */
+/* Only the extra copy failed. The primary cartridge was verified. */
+#define PS_SAVE_COPY_FAILED 0x5043
+XStatus PsAppSave_ProtectBeforeRestore(PsAppSaveContext *ctx);
 XStatus PsAppSave_FlushIfDirty(PsAppSaveContext *ctx);
 
 #ifdef __cplusplus

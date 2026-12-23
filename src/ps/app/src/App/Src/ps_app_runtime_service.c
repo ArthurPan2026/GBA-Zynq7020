@@ -3,6 +3,9 @@
 
 #include "FreeRTOS.h"
 #include "task.h"
+#include "xil_io.h"
+#include "Storage/Inc/ps_fatfs_storage.h"
+#include "Gamepad/pad_service.h"
 #include "ps_log.h"
 
 #include "Diagnostics/Inc/ps_app_diag.h"
@@ -361,10 +364,76 @@ static void PsAppRuntime_ServiceInputFast(PsAppRuntimeContext *ctx) {
     PsAppInput_Service(ctx->input_ctx);
     frame_token = PsGbaRegs_Read(ctx->regs, GBA_REG_FB_CAP_SEQ);
     PsAppInput_PublishFrame(ctx->input_ctx, frame_token);
-    input_override = PsAppInput_ShouldOverrideKeys(ctx->input_ctx);
+    PsAppInputContext *in=ctx->input_ctx;
+    const u32 now=PsAppTime_GetNowMs();
+    taskENTER_CRITICAL();
+    VirtualExpire(&in->serial_pad,now);
+    VirtualPad pad=in->serial_pad;
+    taskEXIT_CRITICAL();
+    in->serial_visible=pad.keys;
+    input_override = PsAppInput_ShouldOverrideKeys(in) || pad.keys || in->serial_previous;
+    in->serial_previous=!!pad.keys;
+    u32 merged=PlayMerge(PsAppInput_GetMappedKeys(in),pad.session && pad.keys==12u ? 0u : pad.keys);
+    PlayControl *play=&in->play;
+    if (in->game_active && (ctx->config->ctrl & GBA_CTRL_CORE_ON)) {
+        const int physical=ctx->input->active && ctx->input->report_valid &&
+                           !in->active_device.synthetic;
+        PadView view={0};
+        if (physical) PadService_Get(&view);
+        const int ready=physical && view.connected && !view.waiting;
+        const int source=pad.session || ready;
+        const u8 fault=play->fault;
+        if (play->had_source && !source) {
+            play->confirm=play->confirm_ready=0;
+            play->hold_active=play->armed=0;
+        }
+        if (ready && (!play->physical_seen || play->pad_generation!=view.generation)) {
+            if (!pad.session && (view.first_use || view.needs_setup || (play->reasons&PLAY_PAD))) {
+                play->reasons|=PLAY_PAD;
+                play->confirm=view.pause || view.first_use || view.needs_setup;
+                play->confirm_ready=0;
+            }
+            play->pad_generation=view.generation;
+        }
+        play->physical_seen=ready;
+        if (play->paused && pad.session) play->confirm=0;
+        if (play->paused && ready && play->confirm && !view.needs_setup && !view.first_use && !view.learning) {
+            if (!ctx->input->source_snapshot_mask && !pad.keys) play->confirm_ready=1;
+            if (play->confirm_ready && (ctx->input->raw_mapped_keys==1u || pad.keys==1u)) play->confirm=0;
+        }
+        const u8 was_paused=play->paused;
+        PlayCopy(play,pad.keys|ctx->input->raw_mapped_keys);
+        PlayMedia(play,now,PsMedia_Fault(),pad.keys|ctx->input->raw_mapped_keys);
+        const u32 hw=PsGbaRegs_Read(ctx->regs,GBA_REG_PAUSE_STATUS);
+        const u32 ack=play->command || play->reasons || play->had_source!=source ?
+                      PsGbaRegs_Read(ctx->regs,GBA_REG_PAUSE_ACK) : 0;
+        const u32 cmd=PlayPoll(play,now,source,pad.keys|ctx->input->source_snapshot_mask,hw,ack);
+        if ((cmd && !(cmd&1)) || (was_paused && !play->paused)) {
+            PsAppInput_ClearPausedKeys(in);
+            merged=0;
+            input_override=1;
+        }
+        if (cmd) Xil_Out32(ctx->regs->base_addr+GBA_REG_PAUSE_REQ,cmd);
+        if (!fault && play->fault)
+            PsLog_Printf("[PAUSE] fault=%u req=%lu ack=%lu status=%lu\r\n",
+                play->fault,(unsigned long)play->command,(unsigned long)ack,(unsigned long)hw);
+        if (play->command || play->paused || play->reasons || play->fault) {
+            merged=0;
+            input_override=1;
+        }
+    } else {
+        *play=(PlayControl){.serial=play->serial};
+        merged=0;
+    }
+    u8 mute_for_pause=!!(play->command || play->paused || play->reasons || play->fault);
+    if (ctx->audio && ctx->audio->pause_hold!=mute_for_pause) {
+        ctx->audio->pause_hold=mute_for_pause;
+        if (PsAppRuntime_ApplyAudioOutputState(ctx)!=XST_SUCCESS)
+            PsLog_Printf("[PAUSE] failed to update audio guard\r\n");
+    }
     if (input_override != 0U) {
         prev_gba_keys = ctx->input->last_committed_keys & 0x3FFU;
-        mapped_keys = PsAppInput_GetMappedKeys(ctx->input_ctx) & 0x3FFU;
+        mapped_keys = merged;
         prev_pad_source_mask = ctx->input->last_logged_source_mask;
         curr_pad_source_mask = ctx->input->source_snapshot_mask;
         log_needed = (u8)(((prev_gba_keys != mapped_keys) ||
@@ -386,7 +455,7 @@ static void PsAppRuntime_ServiceInputFast(PsAppRuntimeContext *ctx) {
         PsAppInput_ClearReleasePending(ctx->input_ctx);
     }
 
-    PsAppRuntimeFeature_ServiceFast(ctx);
+    if (!mute_for_pause) PsAppRuntimeFeature_ServiceFast(ctx);
 }
 
 static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
@@ -465,6 +534,12 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
     cycles_missing = PsGbaRegs_Missing(ctx->regs);
     physical_keys = status0 & 0x3FFU;
 
+    if (ctx->input_ctx && (ctx->input_ctx->play.paused || ctx->input_ctx->play.command ||
+        ctx->input_ctx->play.reasons || ctx->input_ctx->play.fault)) {
+        ctx->diag->pc_guard_invalid_streak=0;
+        PsAppRuntimeFeature_ServiceSlow(ctx);
+        return;
+    }
     PsAppRuntime_ServicePcGuard(ctx, status1, dbg_pc, dbg_mem, dbg_dma);
 
     if (ctx->diag->last_physical_keys != physical_keys) {
@@ -716,7 +791,9 @@ void PsAppVideoPresentTask(void *arg) {
 
     for (;;) {
         if ((ctx != NULL) && (ctx->rom != NULL) && (ctx->video_ctx != NULL)) {
-            if ((ctx->rom->loaded != 0U) &&
+            if (ctx->rom->loaded && ctx->input_ctx && ctx->input_ctx->play.paused) {
+                (void)PsAppVideo_SetSourceMode(ctx->video_ctx, PS_APP_VIDEO_SOURCE_UI);
+            } else if ((ctx->rom->loaded != 0U) &&
                 ((ctx->hdmi == NULL) || (ctx->hdmi->present_enable != 0U))) {
                 PsAppVideo_PresentCapturedFrameIfReady(ctx->video_ctx);
             } else if ((ctx->rom->loaded == 0U) && (ctx->rom->is_loading == 0U)) {

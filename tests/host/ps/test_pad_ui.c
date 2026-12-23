@@ -18,6 +18,11 @@ void PadService_Get(PadView *out) { *out = pad; }
 int PadService_Command(int cmd, int arg) {
     ++commands;
     switch (cmd) {
+    case PAD_LATER:
+    case PAD_ACCEPT_DEFAULT:
+        assert((uint32_t)arg==pad.generation);
+        pad.first_use=0;
+        break;
     case PAD_LEARN:
         pad.needs_setup = 0;
         pad.learning = 1;
@@ -99,6 +104,17 @@ static void exercise(void) {
     pad.connected = 1;
     pad.vid = 0xffff;
     pad.pid = 1;
+    pad.first_use=1;
+    assert(!PsUiController_AutoSetup());
+    pad.reports=1;
+    assert(PsUiController_AutoSetup());
+    PsUiController_Open();
+    assert(strstr(view->title,UI_TEXT("New controller","发现新手柄")));
+    assert(tick(a,0)==PS_PAD_DISMISS && !PsUiController_AutoSetup());
+    pad.first_use=1;
+    PsUiController_Open();
+    assert(tick(b,0)==PS_PAD_DISMISS && !PsUiController_AutoSetup());
+    commands=0;
     pad.needs_setup = 1;
     memset(pad.name, 'x', sizeof(pad.name));
     pad.name[1] = '\n';

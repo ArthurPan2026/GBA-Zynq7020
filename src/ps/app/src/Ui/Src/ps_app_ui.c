@@ -25,6 +25,7 @@
 #include "Ui/Assets/Icons/ps_app_ui_avatar.h"
 #include "Ui/Inc/ps_app_ui_theme.h"
 #include "Ui/Inc/ps_ui_library.h"
+#include "Storage/Inc/ps_library_meta.h"
 #include "Ui/Inc/ps_app_ui_controller.h"
 #include "Led/Inc/ps_game_feedback.h"
 #include "Led/Inc/ps_volume_keys.h"
@@ -71,7 +72,7 @@
 #define PS_APP_UI_PHY_KEY_DOWN   (1U << 7U)
 
 typedef struct {
-    char name[PS_APP_UI_GAME_NAME_MAX_CHARS]; /* original stem and sort key */
+    u16 basename_offset, stem_bytes;
     size_t title_bytes;
     u8 distinguish;
     char path[PS_APP_ROM_PATH_MAX_CHARS];
@@ -81,6 +82,7 @@ typedef struct {
     u8 header_valid;
     u8 header_checked;
 } PsAppUiGameEntry;
+_Static_assert(sizeof(PsAppUiGameEntry)*PS_APP_UI_MAX_GAMES < 12u*1024u*1024u,"index budget");
 
 typedef enum {
     PS_APP_UI_STATUS_ROLE_INFO = 0U,
@@ -153,7 +155,9 @@ typedef struct {
     lv_obj_t *about_disclaimer_label;
     lv_obj_t *display_choice_labels[PS_APP_UI_DISPLAY_OPTION_COUNT];
     u8 system_page;
-    u8 manage, inspected, manual_slot, option_index;
+    u8 manage, inspected, manual_slot;
+    u16 option_index, first_row;
+    u8 launch_profile, pause_panel;
     u32 launch_policy;
     char option_path[PS_APP_ROM_PATH_MAX_CHARS];
     u8 system_selection;
@@ -234,6 +238,7 @@ typedef struct {
     u32 last_frame_us;
     u32 last_lv_tick_ms;
     u16 visual_selection;
+    u32 focus_ms;
     u8 visual_blink;
     u8 visual_valid;
 } PsAppUiRuntime;
@@ -534,7 +539,7 @@ static const char *PsAppUi_StorageFailureText(FRESULT fs_result) {
         case FR_NOT_READY:
             return UI_TEXT("SD card not ready", "SD 卡未就绪");
         case FR_NO_FILESYSTEM:
-            return UI_TEXT("Unsupported format", "格式不支持");
+            return UI_TEXT("Use FAT32 or exFAT", "请使用 FAT32 或 exFAT 格式");
         case FR_NO_PATH:
             return UI_TEXT("Missing 0:/games", "缺少游戏目录");
         case FR_DISK_ERR:
@@ -671,22 +676,12 @@ static u8 PsAppUi_HeaderCodeIsPrintable(const char *text, size_t len) {
 }
 
 static void PsAppUi_ReadGameHeaderPreview(PsAppUiGameEntry *entry) {
-    PsFatFsStorageReadResult read_result;
     u8 header[PS_APP_UI_GBA_HEADER_PREVIEW_BYTES];
-
-    if ((entry == NULL) || entry->header_checked || (entry->path[0] == '\0')) {
-        return;
-    }
-
-    /* X rebuilds the directory and resets this per-entry preview cache. */
-    entry->header_checked = 1U;
-    memset(header, 0, sizeof(header));
-    memset(&read_result, 0, sizeof(read_result));
-    if ((PsFatFsStorage_ReadFilePrefix(entry->path,
-                                       (UINTPTR)header,
-                                       sizeof(header),
-                                       &read_result) != XST_SUCCESS) ||
-        (read_result.bytes_loaded < 0xB2U)) {
+    if (!entry || entry->header_checked || !entry->path[0]) return;
+    int rc=PsLibrary_Preview(entry->path,header,sizeof header);
+    if (!rc) return;
+    entry->header_checked=1;
+    if (rc<0) {
         entry->header_valid = 0U;
         entry->game_code[0] = '\0';
         entry->maker_code[0] = '\0';
@@ -727,7 +722,8 @@ static int PsAppUi_GameEntryCompare(const void *lhs, const void *rhs) {
     left = (const PsAppUiGameEntry *)lhs;
     right = (const PsAppUiGameEntry *)rhs;
 
-    name_cmp = PsAppUi_StrCaseCmp(left->name, right->name);
+    name_cmp = PsAppUi_StrCaseCmp(left->path+left->basename_offset,
+                                  right->path+right->basename_offset);
     if (name_cmp != 0) {
         return name_cmp;
     }
@@ -740,27 +736,70 @@ static int PsAppUi_GameEntryCompare(const void *lhs, const void *rhs) {
 static void PsAppUi_PrepareTitles(PsAppUiGameEntry *games, unsigned count) {
     for (unsigned i = 0; i < count; ++i) {
         PsAppUiGameEntry *g = &games[i];
-        g->title_bytes = PsUi_TitleBytes(g->name, g->size_bytes);
+        char stem[PS_APP_UI_GAME_NAME_MAX_CHARS];
+        PsAppUi_FormatDisplayName(stem,sizeof stem,g->path);
+        g->stem_bytes=(u16)strlen(stem);
+        g->title_bytes = PsUi_TitleBytes(stem, g->size_bytes);
         g->distinguish = 0;
     }
-    for (unsigned i = 0; i < count; ++i) {
-        for (unsigned j = 0; j < i; ++j) {
-            PsAppUiGameEntry *a = &games[i], *b = &games[j];
-            if (PsUi_TitleConflict(a->name, a->title_bytes, b->name, b->title_bytes)) {
-                a->distinguish = b->distinguish = 1;
+    /* Hash shortened and original titles. Compare the full bytes on a hit. */
+    static u16 slots[32768];
+    memset(slots,0,sizeof slots);
+    for (unsigned pass=0;pass<2;pass++) for (unsigned i=0;i<count;i++) {
+        PsAppUiGameEntry *g=&games[i];
+        size_t n=pass ? g->stem_bytes : g->title_bytes;
+        unsigned h=2166136261u;
+        for (size_t k=0;k<n;k++) h=(h^tolower((unsigned char)g->path[g->basename_offset+k]))*16777619u;
+        unsigned pos=h&32767u;
+        while (slots[pos]) {
+            PsAppUiGameEntry *other=&games[slots[pos]-1];
+            if (PsUi_SameTitle(other->path+other->basename_offset,other->title_bytes,g->path+g->basename_offset,n)) {
+                if (other!=g) other->distinguish=g->distinguish=1;
+                break;
             }
+            pos=(pos+1)&32767u;
         }
+        if (!pass && !slots[pos]) slots[pos]=i+1;
     }
+}
+
+enum { VIEW_ALL,VIEW_FOLDER,VIEW_FAVORITES,VIEW_RECENT,VIEW_FIND };
+static u16 order[PS_APP_UI_MAX_GAMES], pending_order[PS_APP_UI_MAX_GAMES];
+static unsigned library_count,library_view;
+static char search[128],pending_search[128];
+static unsigned search_requested;
+#define UI_GAME(i) (s_ps_app_ui_runtime.games[order[(i)]])
+
+XStatus PsAppUi_Search(const char *term) {
+    if (!term || strlen(term)>=sizeof pending_search) return XST_INVALID_PARAM;
+    taskENTER_CRITICAL();
+    strcpy(pending_search,term);
+    search_requested=1;
+    taskEXIT_CRITICAL();
+    return XST_SUCCESS;
+}
+
+static int CompareFolder(const void *a,const void *b) {
+    const PsAppUiGameEntry *x=&s_ps_app_ui_runtime.games[*(const u16 *)a];
+    const PsAppUiGameEntry *y=&s_ps_app_ui_runtime.games[*(const u16 *)b];
+    size_t n=x->basename_offset<y->basename_offset ? x->basename_offset : y->basename_offset;
+    int cmp=memcmp(x->path,y->path,n);
+    if (cmp) return cmp;
+    if (x->basename_offset!=y->basename_offset) return (int)x->basename_offset-y->basename_offset;
+    return PsAppUi_GameEntryCompare(x,y);
 }
 
 /* Scratch is consumed synchronously by lv_label_set_text, never by storage. */
 static const char *PsAppUi_Title(unsigned index) {
-    const PsAppUiGameEntry *g = &s_ps_app_ui_runtime.games[index];
+    const PsAppUiGameEntry *g = &UI_GAME(index);
     static char text[PS_APP_UI_GAME_NAME_MAX_CHARS + 12];
-    if (g->distinguish) {
-        snprintf(text, sizeof text, "#%03u %s", index + 1U, g->name);
+    const char *alias=PsLibrary_Alias(g->path);
+    if (alias) {
+        snprintf(text,sizeof text,"#%03u %s",index+1,alias);
+    } else if (g->distinguish) {
+        snprintf(text, sizeof text, "#%03u %.*s", index + 1U, (int)g->stem_bytes, g->path+g->basename_offset);
     } else {
-        memcpy(text, g->name, g->title_bytes);
+        memcpy(text, g->path+g->basename_offset, g->title_bytes);
         text[g->title_bytes] = '\0';
     }
     return text;
@@ -1122,7 +1161,7 @@ static void PsAppUi_UpdateListVisuals(PsAppUiContext *ctx, u8 reset_sweep) {
     }
 
     if (state->selected_index >= state->game_count) {
-        state->selected_index = (u8)(state->game_count - 1U);
+        state->selected_index = (u16)(state->game_count - 1U);
     }
 
     if (!reset_sweep && s_ps_app_ui_runtime.visual_valid &&
@@ -1131,11 +1170,13 @@ static void PsAppUi_UpdateListVisuals(PsAppUiContext *ctx, u8 reset_sweep) {
     previous = s_ps_app_ui_runtime.visual_valid ?
         s_ps_app_ui_runtime.visual_selection : PS_APP_UI_MAX_GAMES;
     s_ps_app_ui_runtime.visual_valid = 1U;
+    if (previous!=state->selected_index || reset_sweep)
+        s_ps_app_ui_runtime.focus_ms=PsAppTime_GetNowMs();
     s_ps_app_ui_runtime.visual_selection = state->selected_index;
     s_ps_app_ui_runtime.visual_blink = s_ps_app_ui_runtime.blink_phase;
 
     /* Each ROM is one label row; explicit handles keep keyboard selection independent of child order. */
-    for (idx = 0U; idx < (u32)state->game_count; ++idx) {
+    for (idx=s_ps_app_ui_runtime.first_row;idx<s_ps_app_ui_runtime.game_button_count;idx++) {
         lv_obj_t *row;
 
         if (idx != previous && idx != state->selected_index) continue;
@@ -1148,7 +1189,8 @@ static void PsAppUi_UpdateListVisuals(PsAppUiContext *ctx, u8 reset_sweep) {
             continue;
         }
 
-        PsAppUi_StyleListRow(row);
+        if (idx!=state->selected_index || previous!=idx || reset_sweep)
+            PsAppUi_StyleListRow(row);
         lv_obj_remove_state(row, LV_STATE_CHECKED);
         if (idx == (u32)state->selected_index) {
             selected_row = row;
@@ -1409,18 +1451,25 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
     }
 
     if (state->selected_index >= state->game_count) {
-        state->selected_index = (u8)(state->game_count - 1U);
+        state->selected_index = (u16)(state->game_count - 1U);
     }
 
-    const PsAppUiGameEntry *entry = &s_ps_app_ui_runtime.games[state->selected_index];
+    const PsAppUiGameEntry *entry = &UI_GAME(state->selected_index);
     PsAppUi_SetDetailTitleText(PsAppUi_Title(state->selected_index));
+    if (library_view==VIEW_FOLDER) {
+        char folder[PS_APP_ROM_PATH_MAX_CHARS];
+        PsAppUi_CopyUtf8TextBounded(folder,sizeof folder,entry->path,entry->basename_offset);
+        PsAppUi_SetStatus(ctx,folder);
+    }
     (void)snprintf(slot_text,
                    sizeof(slot_text),
                    UI_TEXT("Game %03u / %03u", "游戏 %03u / %03u"),
                    (unsigned int)state->selected_index + 1U,
                    (unsigned int)state->game_count);
     lv_label_set_text(s_ps_app_ui_runtime.detail_slot_label, slot_text);
-    const char *tags = entry->name + entry->title_bytes;
+    char stem[PS_APP_UI_GAME_NAME_MAX_CHARS];
+    PsAppUi_FormatDisplayName(stem,sizeof stem,entry->path);
+    const char *tags = stem + entry->title_bytes;
     while (*tags == ' ') ++tags;
     PsAppUi_SetDetailTags(*tags ? tags : "--");
 
@@ -1430,7 +1479,7 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
         lv_label_set_text_fmt(s_ps_app_ui_runtime.detail_slot_id_label, "%u",
                               (unsigned)(ctx->runtime->feature->savestate_slot & 3U));
     else lv_label_set_text(s_ps_app_ui_runtime.detail_slot_id_label, "--");
-    if (PsAppUi_SelectedRomIsLoaded(ctx, s_ps_app_ui_runtime.games[state->selected_index].path) != 0U) {
+    if (PsAppUi_SelectedRomIsLoaded(ctx, UI_GAME(state->selected_index).path) != 0U) {
         char size_text[24];
         const char *game_code;
         const char *maker_code;
@@ -1452,17 +1501,17 @@ static void PsAppUi_UpdateDetailPanel(PsAppUiContext *ctx) {
     } else {
         PsAppUi_FormatBytes(slot_text,
                             sizeof(slot_text),
-                            s_ps_app_ui_runtime.games[state->selected_index].size_bytes);
+                            UI_GAME(state->selected_index).size_bytes);
         lv_label_set_text(s_ps_app_ui_runtime.detail_size_value_label, slot_text);
         if (state->mode == (u8)PS_APP_UI_MODE_MENU && !state->refresh_requested) {
-            PsAppUi_ReadGameHeaderPreview(&s_ps_app_ui_runtime.games[state->selected_index]);
+            PsAppUi_ReadGameHeaderPreview(&UI_GAME(state->selected_index));
         }
-        if (s_ps_app_ui_runtime.games[state->selected_index].header_valid != 0U) {
+        if (UI_GAME(state->selected_index).header_valid != 0U) {
             (void)snprintf(slot_text,
                            sizeof(slot_text),
                            "%s / %s",
-                           s_ps_app_ui_runtime.games[state->selected_index].game_code,
-                           s_ps_app_ui_runtime.games[state->selected_index].maker_code);
+                           UI_GAME(state->selected_index).game_code,
+                           UI_GAME(state->selected_index).maker_code);
             lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, slot_text);
         } else {
             lv_label_set_text(s_ps_app_ui_runtime.detail_code_value_label, UI_TEXT("No header", "无卡带头信息"));
@@ -1508,7 +1557,10 @@ static void PsAppUi_RebuildList(PsAppUiContext *ctx) {
     } else {
         lv_obj_update_layout(s_ps_app_ui_runtime.list);
         int row_width = lv_obj_get_content_width(s_ps_app_ui_runtime.list) - PsAppUi_Px(25);
-        for (idx = 0U; idx < (u32)state->game_count; ++idx) {
+        unsigned rows=PsUi_ListLayout(s_ps_app_ui_runtime.layout_height).rows;
+        unsigned first=(state->selected_index/rows)*rows;
+        s_ps_app_ui_runtime.first_row=first;
+        for (idx=first; idx<state->game_count && idx<first+rows; ++idx) {
             lv_obj_t *row;
 
             row = lv_label_create(s_ps_app_ui_runtime.list);
@@ -1519,7 +1571,7 @@ static void PsAppUi_RebuildList(PsAppUiContext *ctx) {
             const char *title = PsAppUi_Title(idx);
             lv_point_t measured;
             lv_text_get_size(&measured, title, PsAppUi_Font(), 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            if (!s_ps_app_ui_runtime.games[idx].distinguish &&
+            if (!UI_GAME(idx).distinguish && !PsLibrary_Alias(UI_GAME(idx).path) &&
                 measured.x > row_width) {
                 lv_label_set_text_fmt(row, "#%03u %s", (unsigned)idx + 1U, title);
             } else lv_label_set_text(row, title);
@@ -1531,6 +1583,40 @@ static void PsAppUi_RebuildList(PsAppUiContext *ctx) {
     PsAppUi_UpdateMetaLabels(ctx);
     PsAppUi_UpdateListVisuals(ctx, 1U);
     PsAppUi_UpdateDetailPanel(ctx);
+}
+
+static void LibraryView(PsAppUiContext *ctx,unsigned view) {
+    static u16 recent[32];
+    static const char *const en[]={"All games","Folders","Favorites","Recent","Search"};
+    static const char *const zh[]={"全部游戏","文件夹","收藏","最近游戏","搜索"};
+    memset(recent,0,sizeof recent);
+    unsigned n=0;
+    for (unsigned i=0;i<library_count;i++) {
+        const char *path=s_ps_app_ui_runtime.games[i].path;
+        if (view==VIEW_FAVORITES && !PsLibrary_Rank(path,LIB_STAR)) continue;
+        if (view==VIEW_RECENT) {
+            unsigned rank=PsLibrary_Rank(path,LIB_RECENT);
+            if (rank && rank<=32) recent[rank-1]=i+1;
+            continue;
+        }
+        if (view==VIEW_FIND && !LibContains(path,search)) {
+            const char *alias=PsLibrary_Alias(path);
+            if (!alias || !LibContains(alias,search)) continue;
+        }
+        pending_order[n++]=i;
+    }
+    if (view==VIEW_RECENT)
+        for (unsigned i=0;i<32;i++) if (recent[i]) pending_order[n++]=recent[i]-1;
+    if (view==VIEW_FOLDER) qsort(pending_order,n,sizeof pending_order[0],CompareFolder);
+    ctx->state->game_count=0;
+    memcpy(order,pending_order,n*sizeof order[0]);
+    library_view=view;
+    ctx->state->selected_index=0;
+    ctx->state->game_count=n;
+    const char *label=UI_TEXT(en[view],zh[view]);
+    PsAppUi_SetStatus(ctx,label);
+    if (!n) PsAppUi_SetEmptyListText(UI_TEXT("Empty view. Left: change view","此视图为空，按左切换"));
+    PsAppUi_RebuildList(ctx);
 }
 
 static u8 PsAppUi_ListDirectoryCallback(const char *name,
@@ -1566,9 +1652,7 @@ static u8 PsAppUi_ListDirectoryCallback(const char *name,
 
     entry = &scan_ctx->games[scan_ctx->count];
     memset(entry, 0, sizeof(*entry));
-    PsAppUi_FormatDisplayName(entry->name,
-                              sizeof(entry->name),
-                              (full_path != NULL) ? full_path : name);
+    entry->basename_offset=(u16)(PsAppUi_BaseName(full_path)-full_path);
     PsAppUi_CopyText(entry->path, sizeof(entry->path), full_path);
     entry->size_bytes = size_bytes;
     scan_ctx->count++;
@@ -1576,66 +1660,46 @@ static u8 PsAppUi_ListDirectoryCallback(const char *name,
 }
 
 static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
-    PsAppUiScanContext scan_ctx;
+    static PsAppUiScanContext scan_ctx;
+    static char selected_path[PS_APP_ROM_PATH_MAX_CHARS];
+    static u8 running;
+    static u32 start_ms;
     PsFatFsStorageListResult list_result;
     PsAppUiState *state;
     XStatus status;
-    TickType_t retry_ticks;
-    u8 scan_try;
     char status_text[PS_APP_UI_GAME_NAME_MAX_CHARS];
     u32 idx;
-
-    if ((ctx == NULL) || (ctx->state == NULL)) {
-        return XST_INVALID_PARAM;
+    if (!ctx || !ctx->state) return XST_INVALID_PARAM;
+    state=ctx->state;
+    if (!running) {
+        PsAppUi_CopyText(selected_path,sizeof selected_path,
+            state->selected_index<state->game_count ? UI_GAME(state->selected_index).path : "");
+        library_count=0;
+        state->game_count=0;
+        state->selected_index=0;
+        scan_ctx=(PsAppUiScanContext){.games=s_ps_app_ui_runtime.games};
+        PsAppUi_SetEmptyListText(UI_TEXT("Scanning 0:/games...", "正在扫描 0:/games"));
+        PsAppUi_RebuildList(ctx);
+        PsLibrary_InvalidatePreview();
+        running=PsLibrary_Start(PsAppUi_ListDirectoryCallback,&scan_ctx);
+        start_ms=PsAppTime_GetNowMs();
+        return XST_SUCCESS;
     }
-
-    state = ctx->state;
-    static char selected_path[PS_APP_ROM_PATH_MAX_CHARS];
-    PsAppUi_CopyText(selected_path, sizeof selected_path,
-        state->selected_index < state->game_count ? s_ps_app_ui_runtime.games[state->selected_index].path : "");
-    scan_ctx.games = s_ps_app_ui_runtime.games;
-    scan_ctx.count = 0U;
-    scan_ctx.overflow = 0U;
-    scan_ctx.skipped_long_path = 0U;
-    memset(&list_result, 0, sizeof(list_result));
-    PsAppUi_SetScanDiagnostics(0U, FR_OK);
-    PsAppUi_SetEmptyListText(UI_TEXT("Scanning 0:/games...", "正在扫描 0:/games"));
-
-    retry_ticks = PsAppTime_MsToTicksCeil(120U);
-    if (retry_ticks == 0U) {
-        retry_ticks = 1U;
-    }
-
-    /* 扫描固定目录 0:/games，仅收集 .gba 文件。
-     * 启动早期若出现“目录瞬态空视图”（visited=0 且 count=0），
-     * 进行短延时重扫，覆盖 SD 初始化抖动窗口。 */
-    status = XST_FAILURE;
-    for (scan_try = 0U; scan_try < 3U; ++scan_try) {
-        scan_ctx.count = 0U;
-        scan_ctx.overflow = 0U;
-        scan_ctx.skipped_long_path = 0U;
-        memset(&list_result, 0, sizeof(list_result));
-
-        status = PsFatFsStorage_ListDirectoryEx(PS_APP_GAMES_SD_DIR,
-                                                PsAppUi_ListDirectoryCallback,
-                                                &scan_ctx,
-                                                &list_result);
-
-        if ((status == XST_SUCCESS) &&
-            (scan_ctx.count == 0U) &&
-            (list_result.entries_visited == 0U) &&
-            (scan_try < 2U)) {
-            PsLog_Event("ui", PS_LOG_WARN, "[UI] scan delayed-retry #%u path=%s\r\n",
-                       (unsigned int)(scan_try + 1U),
-                       PS_APP_GAMES_SD_DIR);
-            vTaskDelay(retry_ticks);
-            continue;
+    if (!PsLibrary_Poll(&list_result)) {
+        if (running==1 && PsAppTime_GetNowMs()-start_ms>=1000u) {
+            PsAppUi_SetStatus(ctx,UI_TEXT("Waiting for SD. Settings available.", "正在等待读卡，可使用系统设置"));
+            running=2;
         }
-
-        break;
+        return XST_SUCCESS;
     }
-
-    state->game_count = (u8)((scan_ctx.count > 255U) ? 255U : scan_ctx.count);
+    running=0;
+    status=list_result.fs_result==FR_OK ? XST_SUCCESS : XST_FAILURE;
+    if (status!=XST_SUCCESS) scan_ctx.count=0;
+    scan_ctx.skipped_long_path |= list_result.entries_skipped_long!=0;
+    library_view=VIEW_ALL;
+    library_count=scan_ctx.count;
+    for (unsigned i=0;i<library_count;i++) order[i]=i;
+    state->game_count=(u16)scan_ctx.count;
     /* 菜单展示按名称排序，保证每次刷新顺序稳定。 */
     if (scan_ctx.count > 1U) {
         qsort(s_ps_app_ui_runtime.games,
@@ -1646,16 +1710,16 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
 
     PsAppUi_PrepareTitles(s_ps_app_ui_runtime.games, state->game_count);
     for (idx = 0; selected_path[0] && idx < state->game_count; ++idx) {
-        if (!strcmp(selected_path, s_ps_app_ui_runtime.games[idx].path)) {
-            state->selected_index = (u8)idx;
+        if (!strcmp(selected_path, UI_GAME(idx).path)) {
+            state->selected_index = (u16)idx;
             break;
         }
     }
     /* Include the visible preview in the scan completion time. */
     if (status == XST_SUCCESS && state->game_count) {
         if (state->selected_index >= state->game_count)
-            state->selected_index = (u8)(state->game_count - 1U);
-        PsAppUi_ReadGameHeaderPreview(&s_ps_app_ui_runtime.games[state->selected_index]);
+            state->selected_index = (u16)(state->game_count - 1U);
+        PsAppUi_ReadGameHeaderPreview(&UI_GAME(state->selected_index));
     }
     /* 仅打印前 8 条样本，避免串口刷屏影响交互实时性。 */
     PsLog_Event("ui", PS_LOG_INFO, "[UI] scan status=%d fs=%s count=%u visited=%u skip_long=%u overflow=%u\r\n",
@@ -1668,7 +1732,7 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
     for (idx = 0U; (idx < scan_ctx.count) && (idx < 8U); ++idx) {
         PsLog_Event("ui", PS_LOG_INFO, "[UI] game[%u]=%s\r\n",
                    (unsigned int)idx,
-                   s_ps_app_ui_runtime.games[idx].name);
+                   UI_GAME(idx).path);
     }
     if (scan_ctx.count > 8U) {
         PsLog_Event("ui", PS_LOG_INFO, "[UI] ... (%u more)\r\n",
@@ -1678,7 +1742,7 @@ static XStatus PsAppUi_RefreshGames(PsAppUiContext *ctx) {
     if (state->game_count == 0U) {
         state->selected_index = 0U;
     } else if (state->selected_index >= state->game_count) {
-        state->selected_index = (u8)(state->game_count - 1U);
+        state->selected_index = (u16)(state->game_count - 1U);
     }
 
     if (status == XST_SUCCESS) {
@@ -1814,10 +1878,22 @@ static u16 PsAppUi_ReadMenuButtons(const PsAppRuntimeContext *runtime, u16 *boar
         buttons |= PS_XINPUT_BUTTON_MASK_RIGHT;
     }
 
-    /* 菜单输入最终来源 = 手柄输入 OR 板载物理键输入。 */
+    /* Virtual GBA bits share the same menu edge detector as USB. */
+    if (runtime->input_ctx) {
+        static const u16 mask[10]={PS_XINPUT_BUTTON_MASK_A,PS_XINPUT_BUTTON_MASK_B,
+            PS_XINPUT_BUTTON_MASK_BACK,PS_XINPUT_BUTTON_MASK_START,
+            PS_XINPUT_BUTTON_MASK_RIGHT,PS_XINPUT_BUTTON_MASK_LEFT,
+            PS_XINPUT_BUTTON_MASK_UP,PS_XINPUT_BUTTON_MASK_DOWN,
+            PS_XINPUT_BUTTON_MASK_RB,PS_XINPUT_BUTTON_MASK_LB};
+        const u32 keys=runtime->input_ctx->serial_visible;
+        for (unsigned i=0;i<10;i++) if (keys&(1u<<i)) buttons|=mask[i];
+    }
     *board = PsAppUi_MapPhysicalKeysToMenuButtons(physical_keys);
     buttons |= *board;
-
+    const u16 vertical=PS_XINPUT_BUTTON_MASK_UP|PS_XINPUT_BUTTON_MASK_DOWN;
+    const u16 horizontal=PS_XINPUT_BUTTON_MASK_LEFT|PS_XINPUT_BUTTON_MASK_RIGHT;
+    if ((buttons&vertical)==vertical) buttons&=~vertical;
+    if ((buttons&horizontal)==horizontal) buttons&=~horizontal;
     return buttons;
 }
 
@@ -2003,7 +2079,7 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
     lv_obj_set_hidden(ui->file_meta, !info);
     if (game && ui->option_index < ctx->state->game_count) {
         const char *name = PsAppUi_Title(ui->option_index);
-        if (ui->games[ui->option_index].distinguish) lv_label_set_text(ui->game_caption, name);
+        if (UI_GAME(ui->option_index).distinguish) lv_label_set_text(ui->game_caption, name);
         else lv_label_set_text_fmt(ui->game_caption, "#%03u  %s", (unsigned)ui->option_index+1, name);
     }
     body[0] = '\0';
@@ -2011,7 +2087,7 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
     hint[0] = '\0';
     if (info) {
         PsAppUi_FilePage(ui);
-        const PsAppUiGameEntry *entry = &ui->games[ui->option_index];
+        const PsAppUiGameEntry *entry = &UI_GAME(ui->option_index);
         char size_text[24], crc[40];
         PsAppUi_FormatBytes(size_text, sizeof size_text, entry->size_bytes);
         bool loaded = PsAppUi_SelectedRomIsLoaded(ctx, entry->path) != 0U;
@@ -2051,13 +2127,15 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
                      UI_TEXT("Up/Down Select   A Check / Load   B Back", "上下选择   A 检查或读取   B 返回"));
         } else {
             snprintf(body, sizeof(body),
-                UI_TEXT("%c Start fresh\n%c Continue\n%c Load slot    < %u >\n%c Manage snapshots\n%c Auto-resume    %s\n%c Game details",
-                        "%c 从头启动\n%c 继续游戏\n%c 读取即时存档  < %u >\n%c 存档管理\n%c 自动续玩    %s\n%c 游戏信息"),
-                sel==0?'>':' ',sel==1?'>':' ',sel==2?'>':' ',(unsigned)s_ps_app_ui_runtime.manual_slot,
+                UI_TEXT("%c Start fresh\n%c Continue  < %s >\n%c Load slot    < %u >\n%c Manage snapshots\n%c Auto-resume    %s\n%c Game details",
+                        "%c 从头启动\n%c 继续游戏 < %s >\n%c 读取即时存档  < %u >\n%c 存档管理\n%c 自动续玩    %s\n%c 游戏信息"),
+                sel==0?'>':' ',sel==1?'>':' ',
+                ((const char *[]){UI_TEXT("Last","上次"),"P1","P2","P3","P4"})[ui->launch_profile],
+                sel==2?'>':' ',(unsigned)s_ps_app_ui_runtime.manual_slot,
                 sel==3?'>':' ',sel==4?'>':' ',PsSettings_AutoResume()?UI_TEXT("On","开"):UI_TEXT("Off","关"),
                 sel==5?'>':' ');
             const char *msg = sel==0 ? UI_TEXT("Keep cartridge\nsaves. Skip\nsnapshots.", "保留卡带存档\n跳过即时存档") :
-                sel==1 ? UI_TEXT("Exit snapshot,\nthen latest\ncheckpoint", "优先退出快照\n其次最近回溯点") :
+                sel==1 ? UI_TEXT("Left/Right\nProfile P1-P4\nA Play", "左右选档案\n卡带和即时存档\n各自独立") :
                 sel==2 ? UI_TEXT("Left/Right\nSelect slot", "左右切换档位") :
                 sel==3 ? UI_TEXT("Check, load\nor delete", "检查、读取\n或删除") :
                 sel==4 ? UI_TEXT("All games\nSave on exit\nResume on A", "全局设置\n退出时保存\n按 A 自动续玩") :
@@ -2165,8 +2243,8 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label,
                           UI_TEXT("About PIXEL GBA    v" PS_APP_VERSION, "关于 PIXEL GBA    v" PS_APP_VERSION));
         (void)snprintf(body, sizeof(body), "%s",
-                       UI_TEXT("Core: MiSTer GBA    BIOS: Cult-of-GBA\nVideo 2.1.1 / Audio 1.1.0\nLedController 1.0.0",
-                               "核心：MiSTer GBA    BIOS：Cult-of-GBA\n视频 2.1.1 / 音频 1.1.0\nLedController 1.0.0"));
+                       UI_TEXT("Core: MiSTer GBA    BIOS: Cult-of-GBA\nVideo 3.0.0 / Audio 1.2.0\nLedController 1.0.0",
+                               "核心：MiSTer GBA    BIOS：Cult-of-GBA\n视频 3.0.0 / 音频 1.2.0\nLedController 1.0.0"));
         (void)snprintf(side, sizeof(side),
                        "%s\n"
                        "LVGL 9.6 / FreeRTOS\n"
@@ -2482,6 +2560,26 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
     if (!s_ps_app_ui_runtime.about_visible || s_ps_app_ui_runtime.system_page!=2U)
         s_ps_app_ui_runtime.volume_repeat=(PsVolumeKeys){0};
 
+    static u8 settings_prompt;
+    if (settings_prompt || (!s_ps_app_ui_runtime.about_visible && PsSettings_Conflict())) {
+        PsAppUiRuntime *ui=&s_ps_app_ui_runtime;
+        if (!settings_prompt) {
+            settings_prompt=1;
+            ui->system_page=0;
+            PsAppUi_SetAboutVisible(ctx,1);
+            lv_label_set_text(ui->about_title_label,UI_TEXT("SD settings","SD 卡设置"));
+            lv_label_set_text(ui->about_body_label,UI_TEXT("Use settings from SD?","使用卡上的设置吗？"));
+            lv_label_set_text(ui->about_side_label,UI_TEXT("B replaces SD settings","按 B 将覆盖卡上设置"));
+            lv_label_set_text(ui->about_hint_label,UI_TEXT("A Use SD   B Save current","A 使用卡上设置   B 保存当前设置"));
+            PsAppUi_ForceFullRedraw();
+        } else if (!PsSettings_Conflict() || (accept!=back && settings_prompt==2)) {
+            if (PsSettings_Conflict()) PsSettings_Resolve(accept);
+            settings_prompt=0;
+            PsAppUi_SetAboutVisible(ctx,0);
+        } else if (!cur_buttons) settings_prompt=2;
+        state->last_buttons=cur_buttons;
+        return;
+    }
     /* Do not interrupt a resolution preview, a game or a ROM load. */
     if (!s_ps_app_ui_runtime.about_visible && PsUiController_AutoSetup()) {
         PsAppUi_OpenController(ctx);
@@ -2500,7 +2598,7 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
         accept = 0;
         if (!state->game_count || state->selected_index >= state->game_count ||
             state->selected_index != ui->option_index ||
-            strcmp(ui->option_path, ui->games[state->selected_index].path)) {
+            strcmp(ui->option_path, UI_GAME(state->selected_index).path)) {
             PsAppUi_SetAboutVisible(ctx, 0U);
         } else if (ui->info) {
             if (back) ui->info = 0U;
@@ -2533,12 +2631,15 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                     ui->inspected = checked == XST_SUCCESS ? 1U : checked == XST_NO_DATA ? 6U : 3U;
                 }
             }
+        } else if (sel==1U && (edge & (PS_XINPUT_BUTTON_MASK_LEFT|PS_XINPUT_BUTTON_MASK_RIGHT))) {
+            ui->launch_profile=(ui->launch_profile+((edge&PS_XINPUT_BUTTON_MASK_LEFT)?4U:1U))%5U;
         } else if (sel == 2U && (edge & (PS_XINPUT_BUTTON_MASK_LEFT|PS_XINPUT_BUTTON_MASK_RIGHT))) {
             ui->manual_slot = (u8)((ui->manual_slot + ((edge & PS_XINPUT_BUTTON_MASK_LEFT)?3U:1U)) % 4U);
         } else if (edge == PS_XINPUT_BUTTON_MASK_A) {
             if (sel < 3U) {
                 launch_policy = sel == 0U ? PS_LAUNCH_FRESH :
-                                sel == 1U ? PS_LAUNCH_CONTINUE : PS_LAUNCH_SLOT0 + ui->manual_slot;
+                                sel == 1U ? (ui->launch_profile ? PS_LAUNCH_PROFILE1+ui->launch_profile-1U :
+                                              PS_LAUNCH_CONTINUE) : (u32)PS_LAUNCH_SLOT0 + ui->manual_slot;
                 accept = 1U;
             } else if (sel == 3U) {
                 ui->manage = 1U;
@@ -2567,8 +2668,9 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
         PsAppUi_SetAboutVisible(ctx, 1U);
         ui->system_page = PS_APP_UI_GAME_PAGE;
         ui->info = ui->manage = ui->inspected = 0U;
+        ui->launch_profile=0;
         ui->option_index = state->selected_index;
-        PsAppUi_CopyText(ui->option_path, sizeof(ui->option_path), ui->games[ui->option_index].path);
+        PsAppUi_CopyText(ui->option_path, sizeof(ui->option_path), UI_GAME(ui->option_index).path);
         ui->manual_slot = runtime->feature ? runtime->feature->savestate_slot & 3U : 0U;
         PsAppUi_SetStatus(ctx, UI_TEXT("Launch options", "启动选项"));
         PsAppUi_UpdateSystemPanel(ctx);
@@ -2579,6 +2681,11 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
         if (s_ps_app_ui_runtime.system_page == PS_APP_UI_CONTROLLER_PAGE) {
             int action = PsUiController_Tick(cur_buttons & (u16)~prev_buttons,
                                              board_pressed, (u32)(PsAppTime_GetMetUs() / 1000ULL));
+            if (action == PS_PAD_DISMISS) {
+                PsAppUi_SetAboutVisible(ctx,0U);
+                state->last_buttons=cur_buttons;
+                return;
+            }
             if (action == PS_PAD_CLOSE) s_ps_app_ui_runtime.system_page = 0U;
             if (action != PS_PAD_STAY) PsAppUi_UpdateSystemPanel(ctx);
         } else if (s_ps_app_ui_runtime.system_page == 1U) {
@@ -2695,6 +2802,36 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
         }
     }
 
+    if (!state->refresh_requested && library_count) {
+        taskENTER_CRITICAL();
+        unsigned find=search_requested;
+        if (find) { strcpy(search,pending_search); search_requested=0; }
+        taskEXIT_CRITICAL();
+        u16 edge=cur_buttons & ~prev_buttons;
+        if (find || edge==PS_XINPUT_BUTTON_MASK_LEFT) {
+            LibraryView(ctx,find ? (*search ? VIEW_FIND : VIEW_ALL) : (library_view+1)%4);
+            state->last_buttons=cur_buttons;
+            return;
+        }
+        if (state->game_count && edge==PS_XINPUT_BUTTON_MASK_BACK) {
+            int mark=PsLibrary_Mark(UI_GAME(state->selected_index).path,LIB_STAR);
+            if (library_view==VIEW_FAVORITES && mark==0) LibraryView(ctx,VIEW_FAVORITES);
+            PsAppUi_SetStatus(ctx,mark<0 ? UI_TEXT("Favorites unavailable","收藏不可用") :
+                mark ? UI_TEXT("Added to favorites","已收藏") : UI_TEXT("Removed from favorites","已取消收藏"));
+            state->last_buttons=cur_buttons;
+            return;
+        }
+        if (state->game_count && library_view==VIEW_FOLDER && edge==PS_XINPUT_BUTTON_MASK_START) {
+            const PsAppUiGameEntry *first=&UI_GAME(state->selected_index);
+            unsigned next=state->selected_index+1;
+            while (next<state->game_count && UI_GAME(next).basename_offset==first->basename_offset &&
+                   !memcmp(UI_GAME(next).path,first->path,first->basename_offset)) next++;
+            state->selected_index=next==state->game_count ? 0 : next;
+            PsAppUi_RebuildList(ctx);
+            state->last_buttons=cur_buttons;
+            return;
+        }
+    }
     /* Repeat navigation only, never launch, confirm or change settings on hold. */
     PsAppUiRuntime *menu = &s_ps_app_ui_runtime;
     u16 dir = cur_buttons & (PS_XINPUT_BUTTON_MASK_UP | PS_XINPUT_BUTTON_MASK_DOWN);
@@ -2714,12 +2851,12 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
         cur_buttons == PS_XINPUT_BUTTON_MASK_RB) && !(prev_buttons & cur_buttons)) {
         int step = PsUi_ListLayout(menu->layout_height).rows;
         int target = state->selected_index + (cur_buttons == PS_XINPUT_BUTTON_MASK_LB ? -step : step);
-        state->selected_index = (u8)LV_CLAMP(0, target, (int)state->game_count - 1);
+        state->selected_index = (u16)LV_CLAMP(0, target, (int)state->game_count - 1);
         need_rebuild = 1U;
     }
     if ((state->game_count > 0U) && (up != 0U)) {
         if (state->selected_index == 0U) {
-            state->selected_index = (u8)(state->game_count - 1U);
+            state->selected_index = (u16)(state->game_count - 1U);
         } else {
             state->selected_index--;
         }
@@ -2727,7 +2864,7 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
     }
 
     if ((state->game_count > 0U) && (down != 0U)) {
-        state->selected_index = (u8)((state->selected_index + 1U) % state->game_count);
+        state->selected_index = (u16)((state->selected_index + 1U) % state->game_count);
         need_rebuild = 1U;
     }
 
@@ -2750,7 +2887,7 @@ launch_game:
             state->mode = (u8)PS_APP_UI_MODE_LOADING;
             PsAppUi_CopyText(state->launch_path,
                              sizeof(state->launch_path),
-                             s_ps_app_ui_runtime.games[state->launch_index].path);
+                             UI_GAME(state->launch_index).path);
             PsAppUi_SetStatus(ctx, UI_TEXT("Loading ROM...", "正在加载 ROM"));
             need_rebuild = 1U;
         }
@@ -2758,6 +2895,10 @@ launch_game:
 
     state->last_buttons = cur_buttons;
     if (need_rebuild != 0U) {
+        if (state->selected_index<menu->first_row || state->selected_index>=menu->game_button_count) {
+            PsAppUi_RebuildList(ctx);
+            return;
+        }
         PsAppUi_UpdateListVisuals(ctx, 1U);
         PsAppUi_UpdateDetailPanel(ctx);
     }
@@ -2982,6 +3123,7 @@ static void PsAppUi_UpdateRomLoadProgress(PsAppUiContext *ctx) {
         if ((ctx->runtime->rom->loaded != 0U) &&
             PsAppVideo_GameFrameScanning(ctx->video)) {
             PsAppUi_SetAboutVisible(ctx, 0U);
+            (void)PsLibrary_Mark(ctx->runtime->rom->path,LIB_RECENT);
             ctx->state->mode = (u8)PS_APP_UI_MODE_GAME;
             ctx->state->lt_hold_ms = 0U;
             ctx->state->lt_exit_latched = 0U;
@@ -3115,9 +3257,15 @@ static void PsAppUi_ProcessGameInput(PsAppUiContext *ctx) {
 
     /* A release between UI ticks or a reconnect invalidates the hold. */
     const u32 shortcut=runtime->input ? runtime->input->shortcut : 0U;
-    const u32 epoch=runtime->input ? runtime->input->shortcut_epoch : 0U;
-    const u32 generation = runtime->input ? runtime->input->device_generation : 0U;
-    const u8 source=shortcut==4 ? 1U : shortcut==8 ? 2U : 0U;
+    taskENTER_CRITICAL();
+    const VirtualPad serial=runtime->input_ctx->serial_pad;
+    const u32 serial_epoch=runtime->input_ctx->serial_epoch;
+    taskEXIT_CRITICAL();
+    const int serial_exit=serial.session && serial.keys==12u &&
+                          PsAppTime_GetNowMs()-serial.heartbeat<500u;
+    const u8 source=shortcut==4 ? 1U : shortcut==8 ? 2U : serial_exit ? 3U : 0U;
+    const u32 epoch=source==3 ? serial_epoch : runtime->input ? runtime->input->shortcut_epoch : 0U;
+    const u32 generation = source!=3 && runtime->input ? runtime->input->device_generation : 0U;
     const u32 duration=source==1 ? PS_APP_UI_PAD_EXIT_HOLD_MS : PS_APP_UI_PAD_EXIT_FALLBACK_MS;
     const u32 now_ms = (u32)(PsAppTime_GetMetUs() / 1000ULL);
     if (source != 0U) {
@@ -3312,8 +3460,11 @@ static void PsAppUi_UpdateAnimation(PsAppUiContext *ctx) {
 
     if (s_ps_app_ui_runtime.about_visible) return;
     PsAppUi_UpdateListVisuals(ctx, 0U);
-    if (ctx->state->selected_index < s_ps_app_ui_runtime.game_button_count) {
+    if (ctx->state->selected_index >= s_ps_app_ui_runtime.first_row && ctx->state->selected_index < s_ps_app_ui_runtime.game_button_count) {
         lv_obj_t *selected = s_ps_app_ui_runtime.game_buttons[ctx->state->selected_index];
+        if (selected && PsAppTime_GetNowMs()-s_ps_app_ui_runtime.focus_ms>=850u &&
+            lv_label_get_long_mode(selected)!=LV_LABEL_LONG_MODE_SCROLL_CIRCULAR)
+            lv_label_set_long_mode(selected,LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
         u32 phase = s_ps_app_ui_runtime.anim_elapsed_ms % 1200U;
         u32 triangle = phase <= 600U ? phase : 1200U - phase;
         lv_obj_set_style_border_color(selected,
@@ -3426,13 +3577,17 @@ static void PsAppUi_RefreshNative(void) {
         return;
     }
     PsAppRomLoadProgress_GetSnapshot(ctx->runtime->rom, &progress);
+    /* A held game has already yielded scanout to the UI. Keep the
+     * first-frame interlock for launch and for the return to gameplay. */
+    const int paused=ctx->runtime->input_ctx && ctx->runtime->input_ctx->play.paused &&
+                     s_ps_app_ui_runtime.pause_panel;
     /* Leave the loading frame parked while the game prepares its first frame. */
     if (ctx->runtime->rom->loaded != 0U &&
-        progress.result == (u8)PS_APP_ROM_LOAD_RESULT_SUCCESS) {
+        !paused && progress.result == (u8)PS_APP_ROM_LOAD_RESULT_SUCCESS) {
         PsAppVideo_EndUiRender();
         return;
     }
-    if (PsAppVideo_GameFrameSubmittedLocked(ctx->video) ||
+    if ((!paused && PsAppVideo_GameFrameSubmittedLocked(ctx->video)) ||
         (u32)lv_display_get_horizontal_resolution(display) != vdma->width ||
         (u32)lv_display_get_vertical_resolution(display) != vdma->height) {
         PsAppVideo_EndUiRender();
@@ -4190,7 +4345,12 @@ static void PsAppUi_SyncOutputModeLayout(PsAppUiContext *ctx) {
     mode = link->state->video_mode_active;
     u8 chinese = (u8)(PsSettings_Language() == 1U);
     u8 language_changed = chinese != s_ps_app_ui_runtime.chinese;
-    u8 mode_changed = mode != s_ps_app_ui_runtime.ui_video_mode;
+    /* HPD negotiation may finish between display creation and BuildScreen.
+     * Reconcile real buffer geometry even if the cached mode is already new. */
+    lv_display_t *display=s_ps_app_ui_runtime.display;
+    u8 mode_changed = mode != s_ps_app_ui_runtime.ui_video_mode ||
+        lv_display_get_horizontal_resolution(display)!=ctx->video->vdma->width ||
+        lv_display_get_vertical_resolution(display)!=ctx->video->vdma->height;
     if (link->state->present_enable &&
         s_ps_app_ui_runtime.ui_sink_generation != link->state->sink_generation) {
         s_ps_app_ui_runtime.ui_sink_generation = link->state->sink_generation;
@@ -4384,15 +4544,83 @@ void PsAppUiTask(void *arg) {
             }
         }
 
-        if ((state->mode == (u8)PS_APP_UI_MODE_MENU) ||
+        PlayControl paused={0};
+        if (state->mode==PS_APP_UI_MODE_GAME && ctx->runtime->input_ctx) {
+            taskENTER_CRITICAL();
+            paused=ctx->runtime->input_ctx->play;
+            taskEXIT_CRITICAL();
+        }
+        if (paused.paused || s_ps_app_ui_runtime.pause_panel ||
+            (state->mode == (u8)PS_APP_UI_MODE_MENU) ||
             (state->mode == (u8)PS_APP_UI_MODE_LOADING)) {
             PsAppUi_SyncOutputModeLayout(ctx);
             PsAppUi_EnsureMenuScreen();
         }
 
+        if (paused.paused && !PsAppUi_GameSourceOwnsScanout(ctx)) {
+            PsAppUiRuntime *ui=&s_ps_app_ui_runtime;
+            u8 reason=paused.fault ? 4 : (paused.reasons&PLAY_PAD) ? 1 :
+                      (paused.reasons&PLAY_MEDIA) ? 2 : (paused.reasons&PLAY_COPY) ? 5 : 3;
+            /* Run only the controller wizard over the paused game. Normal
+             * library navigation and launch commands stay inaccessible. */
+            if (reason==1 && PsUiController_AutoSetup()) {
+                u16 board=0;
+                u16 buttons=PsAppUi_ReadMenuButtons(ctx->runtime,&board);
+                if (ui->pause_panel!=6) {
+                    PsAppUi_OpenController(ctx);
+                    ui->pause_panel=6;
+                    PsAppUi_ForceFullRedraw();
+                } else {
+                    u16 edge=buttons & (u16)~state->last_buttons;
+                    u16 physical=board & (u16)~ui->last_board_buttons;
+                    int action=PsUiController_Tick(edge,physical,(u32)(PsAppTime_GetMetUs()/1000ULL));
+                    if (action==PS_PAD_REDRAW) PsAppUi_UpdateSystemPanel(ctx);
+                }
+                state->last_buttons=buttons;
+                ui->last_board_buttons=board;
+            } else if (ui->pause_panel!=reason || !ui->about_visible) {
+                ui->system_page=0;
+                PsAppUi_SetAboutVisible(ctx,1);
+                ui->pause_panel=reason;
+                lv_label_set_text(ui->about_title_label,UI_TEXT("Paused","游戏已暂停"));
+                lv_label_set_text(ui->about_body_label,reason==5 ?
+                    UI_TEXT("Backup failed","无法建立卡带保护副本") : reason==1 ?
+                    UI_TEXT("Controller disconnected","手柄已断开") : reason==2 ?
+                    UI_TEXT("SD unavailable\nSaving is blocked","SD 卡不可用\n已停止存档写入") : reason==4 ?
+                    UI_TEXT("Resume failed","恢复失败") : UI_TEXT("Release buttons","请松开按键"));
+                lv_label_set_text(ui->about_side_label,reason==5 ?
+                    UI_TEXT("Progress at risk","可能丢失进度") : reason==2 ?
+                    UI_TEXT("Reinsert original SD\nor risk losing progress","请插回原卡\n临时继续可能丢失进度") : "");
+                lv_label_set_text(ui->about_hint_label,reason==5 ?
+                    UI_TEXT("B Cancel   A Load once","B 取消   A 仅本次冒险读取") : reason==1 ?
+                    UI_TEXT("Connect, then press and release A","连接手柄后按 A 并松开") : reason==2 ?
+                    UI_TEXT("Hold B 1.2s to play without saving","长按 B 1.2 秒临时继续，不保存") : "");
+                PsAppUi_ForceFullRedraw();
+            }
+            (void)lv_timer_handler();
+            PsAppUi_RefreshNative();
+            vTaskDelay(delay_ticks);
+            continue;
+        } else if (!paused.paused && s_ps_app_ui_runtime.pause_panel) {
+            s_ps_app_ui_runtime.pause_panel=0;
+            PsAppUi_SetAboutVisible(ctx,0);
+        }
         if (state->mode == (u8)PS_APP_UI_MODE_MENU) {
+            static u32 observed_epoch;
+            u32 epoch=PsMedia_Epoch();
+            if (!observed_epoch && state->refresh_requested) observed_epoch=epoch;
+            if (epoch!=observed_epoch && !state->refresh_requested && !ctx->runtime->rom->loaded) {
+                observed_epoch=epoch;
+                state->refresh_requested=1;
+            }
             if (state->refresh_requested != 0U) {
                 (void)PsAppUi_RefreshGames(ctx);
+            }
+            if (!state->refresh_requested && PsLibrary_PreviewReady()) {
+                if (state->selected_index<state->game_count &&
+                    !UI_GAME(state->selected_index).header_checked)
+                    PsAppUi_UpdateDetailPanel(ctx);
+                else PsLibrary_InvalidatePreview();
             }
             PsAppUi_ProcessMenuInput(ctx);
             PsAppUi_UpdateAudioRouteView(ctx);
@@ -4484,7 +4712,7 @@ XStatus PsAppUi_GamePath(u32 index, char *path, u32 capacity) {
     taskENTER_CRITICAL();
     if (!ctx->state->refresh_requested && index < ctx->state->game_count &&
         index < PS_APP_UI_MAX_GAMES) {
-        const char *src = s_ps_app_ui_runtime.games[index].path;
+        const char *src = UI_GAME(index).path;
         size_t n = strlen(src);
         if (n && n < capacity) {
             memcpy(path, src, n+1);
@@ -4505,6 +4733,20 @@ void PsAppUi_PrintDiagnostics(void) {
     u32 rom_loaded = 0U;
     if (rom != NULL) {
         rom_loaded = rom->loaded;
+    }
+    if (ctx && ctx->runtime && ctx->runtime->input_ctx && ctx->runtime->regs) {
+        PsAppRuntimeContext *rt=ctx->runtime;
+        taskENTER_CRITICAL();
+        PlayControl p=rt->input_ctx->play;
+        VirtualPad v=rt->input_ctx->serial_pad;
+        taskEXIT_CRITICAL();
+        PsLog_Printf("[PLAY] held=%u reasons=%u fault=%u seq=%u hw=%u ack=%u session=%u keys=%u volatile=%u\r\n",
+            p.paused,(unsigned)p.reasons,p.fault,(unsigned)p.command,
+            (unsigned)PsGbaRegs_Read(rt->regs,GBA_REG_PAUSE_STATUS),
+            (unsigned)PsGbaRegs_Read(rt->regs,GBA_REG_PAUSE_ACK),v.session,(unsigned)v.keys,p.volatile_play);
+        PsLog_Printf("[MEDIA] epoch=%u present=%u fault=%u view=%u total=%u profile=%s\r\n",
+            (unsigned)PsMedia_Epoch(),PsMedia_Present(),PsMedia_Fault(),(unsigned)library_view,
+            (unsigned)library_count,rom && rom->loaded ? rom->profile_id : "-");
     }
     PsLog_Printf("[UI-DIAG] init=%u disp=%u root=%u loops=%u flush=%u done=%u "
                "pixel=0x%08x mode=%u games=%u refresh=%u scan=%u fs=%s rom=%u\r\n",
