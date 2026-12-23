@@ -4,15 +4,13 @@
 
 An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. The Zynq-7020 programmable logic (PL) runs the game hardware. The ARM processing system (PS) runs FreeRTOS and handles USB controllers, storage and the LVGL menu. The interface defaults to English and offers Simplified Chinese.
 
-> **v2.0.0 development branch**　Read the [menu and data safety notes](docs/en/v2-preview.md) before testing. The hardware interface and save format have changed. Downloads below refer to the stable release.
+**v2.0.0**　Rename a game or move it into a subfolder and pick up where you left off. Each game supports four independent profiles with separate cartridge saves, snapshots and exit states. [Library and save guide](docs/en/v2-preview.md)
 
-**v1.1.15** Play through HDMI and headphones together with independent volume and mute. Choose which output the volume keys control. LD5 flashes amber twice on disconnect and turns green after a fresh output frame on reconnect. [Changelog](CHANGELOG.md)
+> **Back up the entire SD card before upgrading.** v2.0.0 changes the hardware interface, save format and directory layout. Use the complete new image. The firmware does not import v1.x saves, snapshots or settings automatically.
 
-**v1.1.13** loads cartridge previews on demand. Median refresh time for 39 games fell from 993.5 ms to 132 ms. Page with LB/RB and press Right for launch options and full filenames. The 720p menu uses integer-scaled Fusion Pixel text. ROM loading computes CRC32 as it reads, preserving save identities. [Measurements and limitations](docs/en/performance.md)
+[Download v2.0.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v2.0.0) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md) · [Changelog](CHANGELOG.md)
 
-[Download v1.1.15](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.15) · [First boot](docs/en/getting-started.md) · [Build and test](docs/en/build-and-test.md) · [Test results](docs/en/verification.md)
-
-**v1.1.4** isolates save states from game memory and improves cartridge GPIO, Flash and RTC detection. Auto still prefers 1080p60. All 20 targeted images advanced beyond the title on hardware after button input, including four that stalled on v1.1.3. [Save migration and compatibility](docs/en/architecture.md#save-states-and-cartridge-compatibility) · [Gamepad setup](docs/en/input.md)
+Play through HDMI and headphones together with independent volume and mute. We recommend **720p60**. [Controllers](docs/en/input.md)
 
 ## Hardware and features
 
@@ -23,7 +21,7 @@ An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. 
 | Modes | 480p60, 720p60, 1080p30 and 1080p60 (preferred in Auto, serializer timing exception) |
 | Audio | Stereo PCM at 48 kHz, 24 bits per channel over HDMI and I²S to SSM2603 (J5) |
 | Controls | Board buttons, USB HID, XUSB, selected Switch modes and experimental protocol drivers |
-| Storage | SD card, FAT32 checks, cartridge saves and backup before first overwrite |
+| Storage | FAT32 and exFAT data cards, cartridge profiles, snapshots and rewind |
 | Development | Vivado/Vitis 2025.2.1, Python 3.15, FPGAFlow 2.0.1 |
 
 ## System architecture
@@ -34,7 +32,7 @@ An open-source Game Boy Advance implementation for the **Digilent Zybo Z7-20**. 
 
 ## Measured performance
 
-The four-mode measurements below are from v1.1.7. See the [v1.1.15 verification scope](docs/en/verification.md).
+The four-mode measurements below are from v1.1.7. See the [v2.0.0 verification scope](docs/en/verification.md).
 
 **Table I. MechPlatoon on the Zybo Z7-20, v1.1.7.** Each 10 s window starts after starting the game with `rom fresh`. Input counts start-of-frame events accepted by EmbeddedVideoIP.
 
@@ -49,7 +47,9 @@ All four modes stayed below 600 ppm with zero DMA errors or faults. [Methods](do
 
 ## Quick start
 
-Back up your card. Download [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.15/BOOT.BIN) or build it from v1.1.15 sources. Put it at the root of a FAT32 card and your legally obtained games in `games/`. Select SD boot with power off, connect HDMI and power on. **Avoid saving or loading snapshots on v1.1.3.** The loader rejects incompatible snapshots. In-game cartridge saves remain separate. [First boot](docs/en/getting-started.md)
+**SD boot**　Put [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v2.0.0/BOOT.BIN) at the root of the first FAT32 partition and legally obtained `.gba` files under `games/`. With power off, select SD boot and connect HDMI, then power on.
+
+**QSPI boot**　Program the same image into onboard flash and select QSPI with power off. Start without a card or use FAT32 or exFAT for data. A single exFAT partition cannot boot Zynq-7000 directly.
 
 ## Build from source
 
@@ -65,7 +65,7 @@ fpga-flow --project fpga-project.toml build --stage boot --with-deps
 
 ![Post-route utilization](docs/architecture/resource-use.svg)
 
-The design uses 121.5/140 BRAM tiles, 67.17% of LUTs and 36.58% of registers. Slice occupancy is 96.90%. WNS is +0.504 ns and WHS +0.246 ns. **We recommend 720p60.** Auto prefers 1080p60, whose static check still reports eight minimum-period violations with worst slack −0.320 ns. [Timing, utilization and test scope](docs/en/verification.md)
+The design uses 121.5/140 BRAM tiles, 67.44% of LUTs and 36.66% of registers. Slice occupancy is 96.26%. WNS is +0.503 ns and WHS +0.237 ns. **We recommend 720p60.** Auto prefers 1080p60, whose separate scenario still reports nine pulse-width violations with worst slack −0.320 ns. [Timing, utilization and test scope](docs/en/verification.md)
 
 ## Repository and guides
 

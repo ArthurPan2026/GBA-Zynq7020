@@ -4,15 +4,13 @@
 
 在 **Digilent Zybo Z7-20** 上用 FPGA 实现 Game Boy Advance。Zynq-7020 的可编程逻辑（PL）运行游戏硬件，ARM 处理系统（PS）运行 FreeRTOS，管理 USB 手柄、存储和 LVGL 菜单。界面默认使用英文，可在系统设置中切换为简体中文。
 
-> **v2.0.0 开发分支**　请先阅读[新菜单与数据安全说明](docs/zh-CN/v2-preview.md)。本分支更改了硬件接口和存档格式，暂未发布。下方下载对应稳定版。
+**v2.0.0**　把游戏移进子目录，改成喜欢的名字，再次打开时仍能接着玩。同一份游戏支持四个独立档案，每个档案都有自己的卡带进度、即时存档和退出现场。 [游戏库与存档指南](docs/zh-CN/v2-preview.md)
 
-**v1.1.15** HDMI 和耳机可以同时播放，音量与静音分别设置。游戏中可选择快捷键控制哪一路。拔下 HDMI 时右侧 LD5 琥珀色双闪，重新连接并确认新帧后短亮绿色。 [更新日志](CHANGELOG.zh-CN.md)
+> **升级前请完整备份 SD 卡。** v2.0.0 更改了硬件接口、存档格式和目录结构。请使用整套新版镜像。固件不会自动导入 v1.x 存档、即时存档或设置。
 
-**v1.1.13** 游戏库按需读取卡带信息，39 款游戏的刷新中位数从 993.5 ms 降至 132 ms。按 LB/RB 翻页，按右方向键查看启动选项和完整文件名。720p 菜单使用整数放大的 Fusion Pixel 字体。ROM 加载时同步计算 CRC32，保留原有存档身份。[实板数据与已知限制](docs/zh-CN/performance.md)
+[下载 v2.0.0](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v2.0.0) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md) · [更新日志](CHANGELOG.zh-CN.md)
 
-[下载 v1.1.15](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/tag/v1.1.15) · [首次启动](docs/zh-CN/getting-started.md) · [构建与测试](docs/zh-CN/build-and-test.md) · [实测记录](docs/zh-CN/verification.md)
-
-**v1.1.4**　修复即时存档与游戏数据重叠的问题，改进卡带 GPIO、Flash 和实时时钟识别。自动模式仍优先选择 1080p60。20 份重点样本均在实板按键后进入后续画面，其中 4 份在 v1.1.3 上曾受阻。[存档迁移与兼容性](docs/zh-CN/architecture.md#即时存档与卡带兼容性) · [手柄设置](docs/zh-CN/input.md)
+HDMI 和耳机可同时播放，音量和静音独立控制。游戏时建议使用 **720p60**。 [手柄设置](docs/zh-CN/input.md)
 
 ## 技术规格与功能
 
@@ -23,7 +21,7 @@
 | 模式 | 480p60、720p60、1080p30、1080p60（自动首选，有串行器时序例外） |
 | 音频 | 48 kHz、每声道 24 位立体声 PCM，HDMI 和 I²S 输出，SSM2603 驱动 J5 |
 | 输入 | 板载按键、USB HID、XUSB、部分 Switch 模式和实验性专用协议 |
-| 存储 | SD 卡、FAT32 检查、卡带存档和首次覆盖前备份 |
+| 存储 | FAT32、exFAT 数据卡，独立卡带档案、即时存档和回溯 |
 | 开发工具 | Vivado/Vitis 2025.2.1、Python 3.15、FPGAFlow 2.0.1 |
 
 ## 系统架构
@@ -34,7 +32,7 @@
 
 ## 性能实测
 
-下表为 v1.1.7 四模式历史实测。v1.1.15 的验证范围见[版本记录](docs/zh-CN/verification.md)。
+下表为 v1.1.7 四模式历史实测。v2.0.0 的验证范围见[版本记录](docs/zh-CN/verification.md)。
 
 **表 1　v1.1.7 在 Zybo Z7-20 上的四档实测。** 每档用 `rom fresh` 从头载入 MechPlatoon 后独立测量 10 秒。输入列按 EmbeddedVideoIP 接收的帧起始事件统计。
 
@@ -49,7 +47,9 @@
 
 ## 快速开始
 
-备份 SD 卡，下载 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v1.1.15/BOOT.BIN) 或从 v1.1.15 源码构建。将它放在 FAT32 卡根目录，合法取得的游戏放入 `games/`。断电时选择 SD 启动，连接 HDMI 后上电。**请勿在 v1.1.3 使用即时存取档。** 新版拒绝不兼容的快照，独立卡带存档仍可沿用。[首次启动](docs/zh-CN/getting-started.md)
+**从 SD 启动**　将 [BOOT.BIN](https://github.com/ArthurPan2026/GBA-Zynq7020/releases/download/v2.0.0/BOOT.BIN) 放在第一个 FAT32 分区的根目录，将自行合法取得的 `.gba` 放在 `games/` 下。断电选择 SD 启动，连接 HDMI 后上电。
+
+**从 QSPI 启动**　先将同一镜像写入板载 Flash，断电选择 QSPI。系统可无卡启动，也能使用 FAT32 或 exFAT 数据卡。单分区 exFAT 卡无法直接引导 Zynq-7000。
 
 ## 源码构建
 
@@ -65,7 +65,7 @@ fpga-flow --project fpga-project.toml build --stage boot --with-deps
 
 ![布线后资源用量](docs/architecture/resource-use.svg)
 
-布线后使用 121.5/140 块 BRAM、67.17% LUT 和 36.58% FF，Slice 占用 96.90%。WNS +0.504 ns，WHS +0.246 ns。**推荐 720p60**。自动模式优先 1080p60，但该档静态复验仍有 8 处最小周期违例，最差 −0.320 ns。[时序、资源及验证范围](docs/zh-CN/verification.md)
+布线后使用 121.5/140 块 BRAM、67.44% LUT 和 36.66% FF，Slice 占用 96.26%。WNS +0.503 ns，WHS +0.237 ns。**推荐 720p60**。自动模式优先 1080p60，但该档独立场景仍有 9 处脉宽违例，最差 −0.320 ns。[时序、资源及验证范围](docs/zh-CN/verification.md)
 
 ## 工程与文档
 

@@ -38,11 +38,11 @@ The VDMA ownership lock serializes menu refresh, game submission and scanout che
 
 ## Save protection
 
-Before recovery or writes, the storage task walks FAT32 directories and chains read-only. Shared clusters, loops, length mismatches, invalid links or inconsistent copies of accessed FAT sectors block access. On `[FATFS] unsafe FAT32`, stop and recover the card on a computer. The check supports 512-byte sectors, up to 8,388,608 FAT entries and 4096 directories. Other file systems keep their previous mount behavior.
+Storage checks FAT32 or exFAT directories, allocation chains and lengths before writes. exFAT checks include the boot checksum and allocation bitmap. Stop and back up the card on a computer if shared clusters or invalid links block access. Limits are 512-byte sectors, 8,388,608 FAT entries and 4096 directories.
 
-Give ROMs distinct base names even across directories. For a single FLASH1M signature, prefer a 128 KiB `.fla`. If absent, import an equal-sized `.sav`. Only confirmed absence permits a new game. EEPROM starts at offset 0x20000 in the expanded FLASH window. Restore one medium at a time.
+Save paths use the original ROM SHA-256, byte count and profile number. Filenames do not affect matching. See the [library and save guide](v2-preview.md).
 
-Before the first overwrite, reread the loaded file and compare length and checksum. Save the original in `0:/saves/previous/` and retain it during subsequent writes in this session. Protection or write failure keeps the dirty flag set. Keep independent backups against power loss or media failure.
+Before the first overwrite, reread the loaded file and compare length and checksum. Save the original in `0:/GBA/cartridges/previous/` and retain it during subsequent writes in this session. Protection or write failure keeps the dirty flag set. Keep independent backups against power loss or media failure.
 
 ## BIOS and reset
 
@@ -62,21 +62,21 @@ The [PS–PL contract](../../config/ps-pl-contract.json) generates C and RTL def
 
 ## LedController 1.0.0
 
-The AXI4-Lite LED controller at `0x43030000` uses 100 MHz FCLK1 and its synchronized reset. A passive PCM tap samples accepted transfers. Every 20 ms the existing request/acknowledge mailbox carries the peak in the upper 16 bits of the audio debug word. A single PS service writes all ten brightness levels. The PS–PL ABI is `0x00020003`.
+The AXI4-Lite LED controller at `0x43030000` uses 100 MHz FCLK1 and its synchronized reset. A passive PCM tap samples accepted transfers. Every 20 ms the existing request/acknowledge mailbox carries the peak in the upper 16 bits of the audio debug word. A single PS service writes all ten brightness levels. The PS–PL ABI is `0x00030000`.
 
 ## Save states and cartridge compatibility
 
-v1.1.8 uses PS–PL ABI `0x00020003` and build ID `0x8776FDAE`. PS addresses are in bytes. PL addresses count 32-bit words from DDR base `0x10000000`. Save states at `0x14000000` and rewind at `0x15000000` therefore use word offsets `0x01000000` and `0x01400000`. The user can select slots 0 through 3, each with a 512 KiB stride.
+v2.0.0 uses PS–PL ABI `0x00030000` and build ID `0x55F4BAFC`. PS addresses are in bytes. PL addresses count 32-bit words from DDR base `0x10000000`. Save states at `0x14000000` and rewind at `0x15000000` therefore use word offsets `0x01000000` and `0x01400000`. The user can select slots 0 through 3, each with a 512 KiB stride.
 
-On save, the PS clears the slot length, flushes the cache and confirms zero in DDR. Hardware writes the length last, after the entire payload. The PS waits for 0x18346 words, checks memory errors, refreshes the payload and appends a GSS1 marker, build ID, original ROM CRC32 and byte length, and record CRC32. A debug sample of bus activity cannot acknowledge a transaction. An ambiguous completion blocks further state operations until restart.
+On save, the PS clears the slot length, flushes the cache and confirms zero in DDR. Hardware writes the length last, after the entire payload. The PS waits for 0x18346 words, checks memory errors, refreshes the payload and appends a GSS2 marker, build ID, original ROM CRC32 and byte length, 76-byte profile ID and record CRC32. A debug sample of bus activity cannot acknowledge a transaction. An ambiguous completion blocks further state operations until restart.
 
-SD writes are transactional. Loading checks all fields, requires exactly 396,588 bytes, clears the old completion flag and waits for a fresh hardware acknowledgement. CRC32 detects accidental corruption. Back up the card and resume from in-game saves. v1.1.3 snapshots may contain unrelated data.
+SD writes are transactional. Loading checks all fields, requires exactly 396,664 bytes, clears the old completion flag and waits for a fresh hardware acknowledgement. CRC32 detects accidental corruption. Back up the card and resume from in-game saves. v1.1.3 snapshots may contain unrelated data.
 
 **Rewind and persistent checkpoints**　The core keeps 64 volatile snapshots in DDR. It normally schedules a write during vertical blank and holds its address through completion. A pending manual request survives a simultaneous register write. When display timing stalls, manual recovery can proceed after about 42 ms without vertical blank. See [cycle accounting](performance.md).
 
-While rewind is enabled and idle, the application also saves a checkpoint about every ten seconds through hardware slot 7. The SD card holds up to 120 such records per game. A 32-byte `GCK1` index binds the build, original game CRC32, game size, record size, next position and valid count to a CRC32. The application advances the index after the record and index writes succeed. Only a checkpoint request or an explicit Continue without a valid exit snapshot searches the index from newest to oldest. Unsupported or mismatched indices are skipped. A storage failure delays the next attempt. A hardware completion timeout requires a restart.
+While rewind is enabled and idle, the application also saves a checkpoint about every ten seconds through hardware slot 7. The SD card holds up to 120 such records per profile. A 32-byte `GCK1` index binds the build, original game CRC32, game size, record size, next position and valid count to a CRC32. The application advances the index after the record and index writes succeed. Only a checkpoint request or an explicit Continue without a valid exit snapshot searches the index from newest to oldest. Unsupported or mismatched indices are skipped. A storage failure delays the next attempt. A hardware completion timeout requires a restart.
 
-Since v1.1.8, the library and `rom load` start fresh by default. Only global auto-resume enables automatic restoration of the current game's `exit.ss`. The optional exit snapshot is saved before the core stops and uses neither a manual file nor a rewind entry. Existing settings migrate with auto-resume off. The loader checks original ROM identity, image length, version and CRC before restoration. An explicit slot failure never selects another manual slot.
+Auto-resume defaults to on. A normal exit saves `exit.ss` separately from manual slots and rewind records. Automatic launch starts fresh if the exit snapshot is invalid. Explicit slot requests never fall back to another slot.
 
 Use `rom fresh 0:/games/MechPlatoon.gba` to force a fresh start, `rom resume <path>` to continue, `rom checkpoint <path>` for a rewind checkpoint or `rom slot 2 <path>` for a manual slot. Use paths without whitespace. Each policy travels with a single runtime request and preserves cartridge saves, RTC, cheats and the checkpoint cursor.
 

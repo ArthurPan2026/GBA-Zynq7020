@@ -2,6 +2,15 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v2.0.0 (2026-12-23)
+
+**Back up the entire SD card before upgrading.** v2.0.0 changes the hardware interface, save format and directory layout. Use the complete new image. The firmware does not import v1.x saves, snapshots or settings automatically.
+
+- Browse subfolders, favorites and recent games. Customize titles independently of save identity. The index limit is 10,000 entries.
+- Auto-resume defaults to on. Loading a snapshot protects the current cartridge. Storage faults and loss of the last controller request a pause.
+- Physical and serial controls coexist. Temporary input and sustained control sessions have separate lifetimes.
+- Use FAT32 for SD boot. QSPI supports a card-free menu and FAT32 or exFAT data cards. Prefer 720p60. Pulse-width violations remain at 1080p60.
+
 ## v1.1.15 (2026-12-23)
 
 - Play through HDMI and headphones together with independent volume and mute. Choose which output the volume keys control. LD5 flashes amber twice on disconnect and turns green after a fresh output frame on reconnect.

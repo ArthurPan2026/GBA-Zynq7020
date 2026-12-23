@@ -4,9 +4,9 @@
 
 ## Library launch options in v1.1.13
 
-Page with LB/RB or hold Up/Down to scroll. The library can separate trailing region, optional language and matching size tags. Collisions retain the filename stem with a list number. Numbers can change after a refresh. Launch and save identity are unchanged. Press X to rescan and clear previews.
+Page with LB/RB or hold Up/Down to scroll. The library can separate trailing region, optional language and matching size tags. Collisions retain the filename stem with a list number. Numbers can change after a refresh. Launch uses the original path. Saves are keyed by content and profile. Press X to rescan and clear previews.
 
-Select a game and **press A to start from the beginning by default**. In-game cartridge saves are preserved. Press **Right** in the library for launch options, or B to return.
+Select a game and **press A to resume the active profile by default**. Without a valid exit snapshot the game starts fresh with its cartridge data. Press **Right** for options. On Continue, use Left/Right to select a profile. Press B to return.
 
 ![Snapshot order by launch option](../architecture/launch-options.svg)
 
@@ -16,7 +16,7 @@ Select a game and **press A to start from the beginning by default**. In-game ca
 | Continue | Try the exit snapshot and then the latest valid rewind checkpoint. Return to the library if neither is available |
 | Load slot | Use Left/Right to select 0–3. Press A to load without changing the quick-save cursor |
 | Manage snapshots | Select a slot, exit snapshot or newest checkpoint. Press A to verify and A again to load. After verification, X requests deletion. Press A alone to confirm or B to cancel |
-| Auto-resume | Global, off by default. When enabled, a normal exit or game switch attempts to save an exit snapshot. A uses that file or starts fresh if none is valid |
+| Auto-resume | Global, on by default. When enabled, a normal exit or game switch attempts to save an exit snapshot. A uses that file or starts fresh if none is valid |
 | Game details | Inspect the paged original path, cartridge codes, size, CRC32 status and BIOS |
 
 Auto-resume and rewind are independent. Switching off auto-resume preserves existing files. Power loss cannot create an exit snapshot. Exit normally and allow storage writes to finish before switching off. Deleting the latest checkpoint can reveal an older one. Cartridge saves are outside snapshot management.
@@ -54,7 +54,7 @@ Generic HID accepts report descriptors up to 2048 bytes and individual input rep
 
 Use 115200 8N1. Run `usb status` for endpoints, queue peak and deferrals, `input status` for valid reports and errors, and `input pad` for the profile key and state. Use `input inject` and `input detach` only when a physical device does not own input.
 
-Each profile under `0:/controllers/user/` alternates between two TOML records with a sequence number and CRC. The latest valid record takes priority. If neither is valid, an optional `0:/controllers/mappings.toml` file of up to 16 KiB supplies device defaults. Use one entry per line. Copy the key from `input pad`. This example uses a fictitious device.
+Each profile under `0:/GBA/controllers/user/` alternates between two TOML records with a sequence number and CRC. The latest valid record takes priority. If neither is valid, an optional `0:/GBA/controllers/mappings.toml` file of up to 16 KiB supplies device defaults. Use one entry per line. Copy the key from `input pad`. This example uses a fictitious device.
 
 ```toml
 p1234_5678_0100_00_01_abcd1234 = [2,25,0,0,1,65,66,67,68,3,2,5,6,10,9]
@@ -74,7 +74,7 @@ Y is the key used to open Settings. Hold Y first and use D-pad Up/Down or the le
 
 Hold Y, then START. An amber return arrow and four LEDs indicate progress. Release either key early to cancel. Completion uses the usual unload and save path. Holding LT alone no longer exits. A learned binding takes priority over the Y shortcut. Use the board controls if that key is occupied. The fallback START and SELECT combination remains visible to the game.
 
-## Audio settings (v1.1.15)
+## Audio settings (v2.0.0)
 
 In the library, press Y to open Settings, select the audio entry and press A. Volume is selected by default. Use Up/Down to select a row and B to go back.
 
@@ -101,4 +101,4 @@ Open Settings → Controller and scroll down, or press Up from the first item to
 - **Export profile** writes a single TOML mapping. Back up controllers/mappings.toml before merging and keep only one row per device key.
 - **Export diagnostics** includes interface details, settings and counters. Generic HID can include the descriptor and up to eight recent distinct valid samples. XUSB retains only the 14-byte control prefix. Other protocols omit raw reports. A device must bind successfully before export. Review data privately before sharing.
 
-Confirm to write to `0:/controllers/export/`. Another export of the same type for this identity replaces the previous file. Wait for “Saved and verified” before removing the card. UART commands are `input export-profile` and `input export-diag`. Check `input pad` for state 1 (writing), 2 (verified) or 3 (failed). Source 0 means protocol default, 1 user, 2 SD and 3 built-in. Run inspect_pad.py from EmbeddedGamepad on a computer to check an export offline.
+Confirm to write to `0:/GBA/controllers/export/`. Another export of the same type for this identity replaces the previous file. Wait for “Saved and verified” before removing the card. UART commands are `input export-profile` and `input export-diag`. Check `input pad` for state 1 (writing), 2 (verified) or 3 (failed). Source 0 means protocol default, 1 user, 2 SD and 3 built-in. Run inspect_pad.py from EmbeddedGamepad on a computer to check an export offline.

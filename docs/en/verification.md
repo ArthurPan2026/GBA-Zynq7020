@@ -2,6 +2,20 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v2.0.0 · Zybo Z7-20
+
+Zybo Z7-20 JTAG checks covered four display modes and pause recovery. Inserting an exFAT card exposed 39 games. Manual slot restore, exit snapshot write and resume succeeded. The same ROM loaded distinct P2 and P1 EEPROM files. A snapshot converted offline restored on hardware. The firmware has no legacy importer.
+
+All 104 host tests passed. The prepared FAT32 card passed file hashes and the firmware filesystem checker. QSPI programming reported success for 9,263,856 bytes without readback. The user confirmed acceptance. Separate SD and QSPI cold boot traces were not captured. The index holds up to 10,000 entries. The physical scan covered 39.
+
+Post-route WNS +0.503 ns and WHS +0.237 ns. The project reported 8 pulse-width violations and the separate 1080p60 scenario reported 9, both with worst slack −0.320 ns. Prefer 720p60.
+
+| Artifact | FPGAFlow | SHA-256 |
+|---|---|---|
+| bitstream.bit | `20261223T034809Z-2518d299c5` | `dfc45237ccb3b06f3065bc9701f72076fa35b634bbb1d73d5a75744585819b42` |
+| app.elf | `20261223T052724Z-d5913b20f8` | `ec33ea02a785512e6aa686672da8f4f82a0cf1a04c59777b399065283a47c538` |
+| BOOT.BIN | `20261223T055913Z-1d204648fe` | `7e393d869c733a258df286153929b3a4a5fa173920853fe55d0cae87bb29cb94` |
+
 ## v1.1.15 Dual audio and HDMI indicators
 
 The application and bitstream ran over JTAG. QSPI cold boot is unverified. Eight serializer clock endpoints have −0.320 ns minimum period slack at 1080p60. Use 720p60 for timing margin.
