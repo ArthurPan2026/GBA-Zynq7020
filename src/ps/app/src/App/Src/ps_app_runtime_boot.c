@@ -174,47 +174,85 @@ static u8 PsAppRuntime_IsAudioOwner(void) {
                 (PsAppRuntimeCommand_IsBootstrapTask() != 0U));
 }
 
-static XStatus PsAppRuntime_ApplyAudioOutputStateOwned(PsAppRuntimeContext *ctx) {
-    XStatus status;
-    u8 effective_mute;
-    u16 hdmi_gain_q15;
+static u8 HdmiAudioAvailable(PsAppRuntimeContext *ctx) {
+    return ctx->hdmi && ctx->vdma && ctx->vdma->is_ready &&
+        ctx->hdmi->hpd_level && ctx->hdmi->link_mode_request_written &&
+        PsAppHdmiEdid_IsValid(&ctx->hdmi->edid) &&
+        PsAppHdmiEdid_SinkType(&ctx->hdmi->edid)==PS_APP_HDMI_SINK_HDMI &&
+        ctx->hdmi->edid_audio_48k_24bit_supported &&
+        ctx->vdma->selection_valid && ctx->vdma->output_mode_valid &&
+        ctx->vdma->selected_mode.link_protocol==VIDEO_EDID_LINK_HDMI &&
+        ctx->vdma->selected_mode.lpcm_channels_by_rate_size[2][2]>=2U;
+}
 
-    if ((ctx == NULL) || (ctx->audio == NULL)) {
-        return XST_FAILURE;
+static void LoadAudioTarget(PsAppAudioState *a,u8 path) {
+    a->target=path;
+    a->volume=(u8)PsSettings_Volume(path);
+    a->mute=(u8)PsSettings_Mute(path);
+}
+
+static XStatus ApplyEndpoint(PsAppRuntimeContext *ctx,u8 route,u8 path) {
+    PsAppAudioState *a=ctx->audio;
+    u8 level=path==a->target ? a->volume : (u8)PsSettings_Volume(path);
+    u8 muted=path==a->target ? a->mute : (u8)PsSettings_Mute(path);
+    u8 on=route==path || route==PS_APP_AUDIO_PATH_BOTH;
+    muted=muted || !level || a->boot_hold || a->guard_hold || !on;
+    if (path==PS_APP_AUDIO_PATH_I2S_CODEC) {
+        if (!ctx->codec || !ctx->codec->is_ready) return XST_SUCCESS;
+        if (!on) return PsAudioCodec_SetMute(ctx->codec,1U);
+        if (PsAudioCodec_SetHeadphoneVolume(ctx->codec,level)!=XST_SUCCESS)
+            return XST_FAILURE;
+        return PsAudioCodec_SetDigitalMute(ctx->codec,muted);
     }
-
-    ctx->audio->volume = PsAppRuntime_ClampAudioVolumePercent(ctx->audio->volume);
-    effective_mute = ctx->audio->boot_hold || ctx->audio->mute || !ctx->audio->volume;
-    hdmi_gain_q15 = PsAppAudioRouteLogic_VolumeToGainQ15(ctx->audio->volume);
-
-    if (ctx->audio->route.active_path == (u8)PS_APP_AUDIO_PATH_HDMI) {
-        /* HDMI 为当前输出时，codec 保持静音；公共音量状态映射为 Q1.15 增益。 */
-        if ((ctx->codec != NULL) && (ctx->codec->is_ready != 0U)) {
-            status = PsAudioCodec_SetMute(ctx->codec, 1U);
-            if (status != XST_SUCCESS) {
-                return status;
-            }
-        }
-        status = PsHdmiVdma_SetAudioGainQ15(ctx->vdma, hdmi_gain_q15);
-        if (status != XST_SUCCESS) {
-            return status;
-        }
-        return PsHdmiVdma_SetAudioMute(ctx->vdma, effective_mute);
-    }
-
-    /* I2S codec 是默认输出；尽力关闭 HDMI 音频，但不能因此破坏原有模拟输出。 */
-    (void)PsHdmiVdma_SetAudioMute(ctx->vdma, 1U);
-    (void)PsHdmiVdma_SetHdmiAudioEnabled(ctx->vdma, 0U);
-    if ((ctx->codec == NULL) || (ctx->codec->is_ready == 0U)) {
-        /* codec 未就绪时保留用户设置，初始化完成后再下发。 */
+    if (!ctx->vdma || !ctx->vdma->is_ready) return XST_SUCCESS;
+    if (!on || !HdmiAudioAvailable(ctx)) {
+        if (ctx->vdma->audio_enabled &&
+            PsHdmiVdma_SetHdmiAudioEnabled(ctx->vdma,0U)!=XST_SUCCESS) return XST_FAILURE;
+        a->hdmi_live=0U;
         return XST_SUCCESS;
     }
+    if (PsHdmiVdma_SetAudioGainQ15(ctx->vdma,
+        PsAppAudioRouteLogic_VolumeToGainQ15(level))!=XST_SUCCESS) return XST_FAILURE;
+    if (!ctx->vdma->audio_enabled &&
+        PsHdmiVdma_SetHdmiAudioEnabled(ctx->vdma,1U)!=XST_SUCCESS) return XST_FAILURE;
+    if (PsHdmiVdma_SetAudioMute(ctx->vdma,muted)!=XST_SUCCESS) return XST_FAILURE;
+    a->hdmi_live=1U;
+    return XST_SUCCESS;
+}
 
-    status = PsAudioCodec_SetHeadphoneVolume(ctx->codec, ctx->audio->volume);
-    if (status != XST_SUCCESS) {
-        return status;
-    }
-    return PsAudioCodec_SetDigitalMute(ctx->codec, effective_mute);
+static int ChangeEndpoint(void *context,uint8_t route,uint8_t path) {
+    return ApplyEndpoint((PsAppRuntimeContext *)context,route,path)!=XST_SUCCESS;
+}
+
+static XStatus ApplyRoute(PsAppRuntimeContext *ctx,u8 route) {
+    XStatus hp=ApplyEndpoint(ctx,route,PS_APP_AUDIO_PATH_I2S_CODEC);
+    XStatus hdmi=ApplyEndpoint(ctx,route,PS_APP_AUDIO_PATH_HDMI);
+    return hp==XST_SUCCESS ? hdmi : hp;
+}
+
+static XStatus PsAppRuntime_ApplyAudioOutputStateOwned(PsAppRuntimeContext *ctx) {
+    return ApplyRoute(ctx,ctx->audio->route.active_path);
+}
+
+XStatus PsAppRuntime_SetAudioTarget(PsAppRuntimeContext *ctx,u8 target) {
+    if (!ctx || !ctx->audio || target>1U) return XST_INVALID_PARAM;
+    if (!PsAppRuntime_IsAudioOwner())
+        return PsAppRuntimeCommand_Submit(ctx,PS_APP_RUNTIME_COMMAND_AUDIO_TARGET,NULL,target);
+    if (ctx->audio->route.active_path!=PS_APP_AUDIO_PATH_BOTH ||
+        ctx->audio->route.status!=PS_APP_AUDIO_ROUTE_IDLE) return XST_DEVICE_BUSY;
+    taskENTER_CRITICAL();
+    PsSettings_SetTarget(target);
+    LoadAudioTarget(ctx->audio,target);
+    taskEXIT_CRITICAL();
+    return XST_SUCCESS;
+}
+
+XStatus PsAppRuntime_SetAudioGuard(PsAppRuntimeContext *ctx,u8 hold) {
+    if (!ctx || !ctx->audio || hold>1U) return XST_INVALID_PARAM;
+    if (!PsAppRuntime_IsAudioOwner())
+        return PsAppRuntimeCommand_Submit(ctx,PS_APP_RUNTIME_COMMAND_AUDIO_GUARD,NULL,hold);
+    ctx->audio->guard_hold=hold;
+    return PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
 }
 
 XStatus PsAppRuntime_ApplyAudioOutputState(PsAppRuntimeContext *ctx) {
@@ -243,12 +281,12 @@ static XStatus PsAppRuntime_SetAudioVolumeOwned(PsAppRuntimeContext *ctx,
         PsLed_ShowVolume(ctx->audio->volume);
         return XST_SUCCESS;
     }
-    status = PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
+    status = ApplyEndpoint(ctx,ctx->audio->route.active_path,ctx->audio->target);
     if (status != XST_SUCCESS) {
         ctx->audio->volume = previous_volume;
-        (void)PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
+        (void)ApplyEndpoint(ctx,ctx->audio->route.active_path,ctx->audio->target);
     } else {
-        PsSettings_SetVolume(ctx->audio->route.active_path,ctx->audio->volume);
+        PsSettings_SetVolume(ctx->audio->target,ctx->audio->volume);
         PsLed_ShowVolume(ctx->audio->volume);
     }
     return status;
@@ -276,11 +314,11 @@ static XStatus PsAppRuntime_SetAudioMuteOwned(PsAppRuntimeContext *ctx, u8 mute)
     }
     previous_mute = ctx->audio->mute;
     ctx->audio->mute = mute;
-    status = PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
+    status = ApplyEndpoint(ctx,ctx->audio->route.active_path,ctx->audio->target);
     if (status != XST_SUCCESS) {
         ctx->audio->mute = previous_mute;
-        (void)PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
-    }
+        (void)ApplyEndpoint(ctx,ctx->audio->route.active_path,ctx->audio->target);
+    } else PsSettings_SetMute(ctx->audio->target,mute);
     return status;
 }
 
@@ -309,7 +347,7 @@ static XStatus PsAppRuntime_ProgramAudioOwned(PsAppRuntimeContext *ctx) {
     if (status != XST_SUCCESS) {
         return status;
     }
-    return PsAppRuntime_ApplyAudioOutputStateOwned(ctx);
+    return ApplyEndpoint(ctx,ctx->audio->route.active_path,PS_APP_AUDIO_PATH_I2S_CODEC);
 }
 
 XStatus PsAppRuntime_ProgramAudio(PsAppRuntimeContext *ctx) {
@@ -376,69 +414,6 @@ XStatus PsAppRuntime_SetAudioFormat(PsAppRuntimeContext *ctx,
     return PsAppRuntime_SetAudioFormatOwned(ctx, sample_rate_hz, bits_per_sample);
 }
 
-typedef struct {
-    PsAppRuntimeContext *runtime;
-} PsAppRuntimeAudioRouteOpsContext;
-
-static int PsAppRuntime_AudioRouteSetHdmiEnabled(void *opaque, uint8_t enabled) {
-    PsAppRuntimeAudioRouteOpsContext *route_context =
-        (PsAppRuntimeAudioRouteOpsContext *)opaque;
-    if ((route_context == NULL) || (route_context->runtime == NULL)) {
-        return -1;
-    }
-    return (PsHdmiVdma_SetHdmiAudioEnabled(route_context->runtime->vdma, enabled) ==
-            XST_SUCCESS) ? 0 : -1;
-}
-
-static int PsAppRuntime_AudioRouteSetMute(void *opaque, uint8_t path, uint8_t mute) {
-    PsAppRuntimeAudioRouteOpsContext *route_context =
-        (PsAppRuntimeAudioRouteOpsContext *)opaque;
-    PsAppRuntimeContext *runtime;
-    XStatus status;
-
-    if ((route_context == NULL) || (route_context->runtime == NULL)) {
-        return -1;
-    }
-    runtime = route_context->runtime;
-    if (path == (uint8_t)PS_APP_AUDIO_PATH_HDMI) {
-        status = PsHdmiVdma_SetAudioMute(runtime->vdma, mute);
-        return (status == XST_SUCCESS) ? 0 : -1;
-    }
-    if (path != (uint8_t)PS_APP_AUDIO_PATH_I2S_CODEC) {
-        return -1;
-    }
-    if ((runtime->codec == NULL) || (runtime->codec->is_ready == 0U)) {
-        return (mute != 0U) ? 0 : -1;
-    }
-    status = PsAudioCodec_SetMute(runtime->codec, mute);
-    return (status == XST_SUCCESS) ? 0 : -1;
-}
-
-static int PsAppRuntime_AudioRouteSetLevel(void *opaque,
-                                            uint8_t path,
-                                            uint8_t volume_percent,
-                                            uint16_t hdmi_gain_q15) {
-    PsAppRuntimeAudioRouteOpsContext *route_context =
-        (PsAppRuntimeAudioRouteOpsContext *)opaque;
-    PsAppRuntimeContext *runtime;
-    XStatus status;
-
-    if ((route_context == NULL) || (route_context->runtime == NULL)) {
-        return -1;
-    }
-    runtime = route_context->runtime;
-    if (path == (uint8_t)PS_APP_AUDIO_PATH_HDMI) {
-        status = PsHdmiVdma_SetAudioGainQ15(runtime->vdma, hdmi_gain_q15);
-        return (status == XST_SUCCESS) ? 0 : -1;
-    }
-    if ((path != (uint8_t)PS_APP_AUDIO_PATH_I2S_CODEC) ||
-        (runtime->codec == NULL) || (runtime->codec->is_ready == 0U)) {
-        return -1;
-    }
-    status = PsAudioCodec_SetHeadphoneVolume(runtime->codec,volume_percent);
-    return (status == XST_SUCCESS) ? 0 : -1;
-}
-
 XStatus PsAppRuntime_RequestAudioOutputPath(PsAppRuntimeContext *ctx, u8 path) {
     PsAppAudioRouteResult result;
 
@@ -452,8 +427,6 @@ XStatus PsAppRuntime_RequestAudioOutputPath(PsAppRuntimeContext *ctx, u8 path) {
     }
     result = PsAppAudioRouteLogic_Request(&ctx->audio->route, path);
     if (result == PS_APP_AUDIO_ROUTE_RESULT_OK) {
-        /* A deliberate user choice overrides the boot-time HDMI preference. */
-        ctx->audio->auto_hdmi_pending = 0U;
         ctx->audio->save_route = ctx->audio->route.active_path!=path;
         if (!ctx->audio->save_route) PsSettings_AudioPath(path);
     }
@@ -475,97 +448,39 @@ void PsAppRuntime_GetAudioRouteSnapshot(PsAppRuntimeContext *ctx,
 }
 
 void PsAppRuntime_ProcessAudioOutputPathRequest(PsAppRuntimeContext *ctx) {
-    PsAppAudioRouteState route;
-    PsAppAudioRouteOps ops;
-    PsAppRuntimeAudioRouteOpsContext route_context;
-    u8 user_mute;
-    u8 volume;
-    u8 old_volume;
-    PsAppAudioRouteError error;
-
-    if ((ctx == NULL) || (ctx->audio == NULL) ||
-        (PsAppRuntimeCommand_IsOwnerTask() == 0U)) {
-        return;
-    }
+    if (!ctx || !ctx->audio || !PsAppRuntimeCommand_IsOwnerTask()) return;
+    PsAppAudioState *a=ctx->audio;
     taskENTER_CRITICAL();
-    if ((ctx->audio->route.active_path == (u8)PS_APP_AUDIO_PATH_HDMI) &&
-        (ctx->audio->route.status != (u8)PS_APP_AUDIO_ROUTE_PENDING) &&
-        (ctx->audio->route.status != (u8)PS_APP_AUDIO_ROUTE_SWITCHING) &&
-        ((ctx->hdmi == NULL) ||
-         (ctx->hdmi->hpd_level == 0U) ||
-         (PsAppHdmiEdid_IsValid(&ctx->hdmi->edid) == 0U) ||
-         (PsAppHdmiEdid_SinkType(&ctx->hdmi->edid) != (u8)PS_APP_HDMI_SINK_HDMI) ||
-         (ctx->hdmi->edid_audio_48k_24bit_supported == 0U))) {
-        PsAppAudioRouteResult safe_result =
-            PsAppAudioRouteLogic_Request(&ctx->audio->route,
-                                         (u8)PS_APP_AUDIO_PATH_I2S_CODEC);
-        if (safe_result == PS_APP_AUDIO_ROUTE_RESULT_OK) {
-            /* Re-evaluate HDMI routing automatically after the next EDID read. */
-            ctx->audio->auto_hdmi_pending = 1U;
-        }
-    }
-    if ((ctx->audio->auto_hdmi_pending != 0U) &&
-        (ctx->ui != NULL) &&
-        (ctx->ui->mode == (u8)PS_APP_UI_MODE_MENU) &&
-        (ctx->hdmi != NULL) &&
-        (ctx->hdmi->hpd_level != 0U) &&
-        (PsAppHdmiEdid_IsValid(&ctx->hdmi->edid) != 0U) &&
-        (PsAppHdmiEdid_SinkType(&ctx->hdmi->edid) == (u8)PS_APP_HDMI_SINK_HDMI) &&
-        (ctx->hdmi->link_mode_request_written != 0U) &&
-        (ctx->hdmi->edid_audio_48k_24bit_supported != 0U)) {
-        PsAppAudioRouteResult auto_result =
-            PsAppAudioRouteLogic_Request(&ctx->audio->route,
-                                         (u8)PS_APP_AUDIO_PATH_HDMI);
-        if (auto_result == PS_APP_AUDIO_ROUTE_RESULT_OK) {
-            ctx->audio->auto_hdmi_pending = 0U;
-        }
-    }
-    if (ctx->audio->route.status != (u8)PS_APP_AUDIO_ROUTE_PENDING) {
-        // Wait for the EDID decision without blocking the input service.
-        // A disconnected sink must never strand the default analog path.
-        int release=ctx->audio->boot_hold &&
-            (!ctx->audio->auto_hdmi_pending ||
-             (u32)(PsAppTime_GetNowMs()-ctx->audio->boot_started_ms)>=1500U);
-        if (release) ctx->audio->boot_hold=0;
-        taskEXIT_CRITICAL();
-        if (release && PsAppRuntime_ApplyAudioOutputStateOwned(ctx)!=XST_SUCCESS) {
-            ctx->audio->mute=1U;
-            PsLog_Event("audio",PS_LOG_ERROR,"[AUDIO] startup muted after error\r\n");
+    u8 old=a->route.active_path, next=a->route.requested_path;
+    u8 pending=a->route.status==PS_APP_AUDIO_ROUTE_PENDING;
+    u8 release=a->boot_hold;
+    a->boot_hold=0;
+    if (pending) a->route.status=PS_APP_AUDIO_ROUTE_SWITCHING;
+    taskEXIT_CRITICAL();
+    if (!pending) {
+        if (release) {
+            if (ApplyRoute(ctx,old)!=XST_SUCCESS)
+                PsLog_Event("audio",PS_LOG_ERROR,"[AUDIO] startup failed\r\n");
+        } else if ((a->hdmi_live && !ctx->vdma->audio_enabled) ||
+                   a->hdmi_live!=(old!=PS_APP_AUDIO_PATH_I2S_CODEC && HdmiAudioAvailable(ctx))) {
+            (void)ApplyEndpoint(ctx,old,PS_APP_AUDIO_PATH_HDMI);
         }
         return;
     }
-    route = ctx->audio->route;
-    ctx->audio->route.status = (u8)PS_APP_AUDIO_ROUTE_SWITCHING;
-    user_mute = ctx->audio->mute;
-    old_volume = ctx->audio->volume;
-    volume = (u8)PsSettings_Volume(route.requested_path);
-    ctx->audio->boot_hold=0;
-    taskEXIT_CRITICAL();
-
-    route_context.runtime = ctx;
-    ops.context = &route_context;
-    ops.set_hdmi_enabled = PsAppRuntime_AudioRouteSetHdmiEnabled;
-    ops.set_output_mute = PsAppRuntime_AudioRouteSetMute;
-    ops.set_output_level = PsAppRuntime_AudioRouteSetLevel;
-    error = PsAppAudioRouteLogic_Transition(&route,user_mute,old_volume,volume,&ops);
-
+    if (release) (void)ApplyRoute(ctx,old);
+    unsigned error=PsAppAudioRouteLogic_Transition(old,next,ChangeEndpoint,ctx);
     taskENTER_CRITICAL();
-    ctx->audio->route = route;
-    if (error==PS_APP_AUDIO_ROUTE_ERROR_NONE) {
-        ctx->audio->volume=volume;
-        if (ctx->audio->save_route) PsSettings_AudioPath(route.active_path);
+    if (!error) {
+        a->route.active_path=next;
+        LoadAudioTarget(a,(u8)PsSettings_Target(next));
+        if (a->save_route) PsSettings_AudioPath(next);
     }
-    ctx->audio->save_route=0;
+    a->route.last_error=error;
+    a->route.status=error ? PS_APP_AUDIO_ROUTE_FAILED : PS_APP_AUDIO_ROUTE_IDLE;
+    a->save_route=0;
     taskEXIT_CRITICAL();
-    if (error != PS_APP_AUDIO_ROUTE_ERROR_NONE) {
-        PsLog_Event("audio", PS_LOG_ERROR, "[AUDIO] route switch failed active=%s requested=%s err=%u\r\n",
-                   PsAppAudioRouteLogic_PathName(route.active_path),
-                   PsAppAudioRouteLogic_PathName(route.requested_path),
-                   (unsigned int)route.last_error);
-    } else {
-        PsLog_Event("audio", PS_LOG_INFO, "[AUDIO] output route=%s\r\n",
-                   PsAppAudioRouteLogic_PathName(route.active_path));
-    }
+    PsLog_Event("audio",error ? PS_LOG_ERROR : PS_LOG_INFO,"[AUDIO] output route=%s err=%u\r\n",
+                PsAppAudioRouteLogic_PathName(a->route.active_path),error);
 }
 
 XStatus PsAppRuntime_InitPsGpio(PsAppRuntimeContext *ctx) {
@@ -628,16 +543,12 @@ static void PsAppRuntime_InitDefaults(PsAppRuntimeContext *ctx) {
 
     ctx->audio->sample_rate_hz = 48000U;
     ctx->audio->bits_per_sample = 24U;
-    ctx->audio->mute = 0U;
-    /*
-     * Keep I2S as a safe startup fallback. Once valid HDMI EDID is available,
-     * the owner task automatically prefers HDMI unless the user selects a path.
-     */
-    PsAppAudioRouteLogic_Init(&ctx->audio->route,
-                              (u8)PS_APP_AUDIO_PATH_I2S_CODEC);
-    ctx->audio->pcm_source_overflow = 0U;
-    ctx->audio->volume = (u8)PsSettings_Init();
-    ctx->audio->auto_hdmi_pending = (u8)PsSettings_AutoHdmi();
+    (void)PsSettings_Init();
+    PsAppAudioRouteLogic_Init(&ctx->audio->route,(u8)PsSettings_Output());
+    LoadAudioTarget(ctx->audio,(u8)PsSettings_Target(ctx->audio->route.active_path));
+    ctx->audio->pcm_source_overflow=0U;
+    ctx->audio->guard_hold=0U;
+    ctx->audio->hdmi_live=0U;
     ctx->audio->boot_hold=1U;
     ctx->audio->save_route=0U;
 
@@ -941,7 +852,6 @@ XStatus PsAppRuntime_InitSystem(PsAppRuntimeContext *ctx) {
     }
 
     PsLog_Event("init", PS_LOG_INFO, "[INIT] 8: ps gpio BTN4/BTN5 init\r\n");
-    ctx->audio->boot_started_ms=PsAppTime_GetNowMs();
     status = PsAppRuntime_InitPsGpio(ctx);
     if (status != XST_SUCCESS) {
         PsLog_Event("init", PS_LOG_ERROR, "[INIT] 8 failed: %d\r\n", status);

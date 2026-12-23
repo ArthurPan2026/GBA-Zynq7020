@@ -73,10 +73,11 @@ typedef struct {
     u8 volume;
     PsAppAudioRouteState route;
     u8 pcm_source_overflow;
-    u8 auto_hdmi_pending;
+    u8 target;
+    u8 guard_hold;
+    u8 hdmi_live;
     u8 boot_hold;
     u8 save_route;
-    u32 boot_started_ms;
 } PsAppAudioState;
 
 typedef enum {
@@ -240,6 +241,7 @@ typedef struct {
     u8 dvi_recovery_preview;
     u8 dvi_recovery_failed;
     u8 video_frame_sampled;
+    u8 video_frame_confirmed; /* Fresh output frame for this display request. */
     u32 video_frame_baseline;
     u32 video_mode_request_tick;
     u32 video_mode_request_generation;

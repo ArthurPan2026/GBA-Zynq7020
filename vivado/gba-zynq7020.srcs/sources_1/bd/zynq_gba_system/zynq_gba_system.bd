@@ -63,6 +63,7 @@
       "audio": "",
       "audio_ready": "",
       "led_ctrl": "",
+      "pcm_split": "",
       "hdmi_video_mode_route": ""
     },
     "interface_ports": {
@@ -4121,15 +4122,21 @@
         }
       },
       "hdmi_video_pipeline": {
-        "vlnv": "ArthurPanFPGA:video:embedded_video_ip:2.1",
-        "ip_revision": "7",
+        "vlnv": "ArthurPanFPGA:video:embedded_video_ip:3.0",
+        "ip_revision": "1",
         "xci_name": "zynq_gba_system_hdmi_video_pipeline_3",
         "xci_path": "ip/zynq_gba_system_hdmi_video_pipeline_3/zynq_gba_system_hdmi_video_pipeline_3.xci",
         "inst_hier_path": "hdmi_video_pipeline",
         "has_run_ip_tcl": "true",
         "parameters": {
+          "AUDIO_REALTIME": {
+            "value": "1"
+          },
           "AUDIO_SAMPLE_RATE_HZ": {
             "value": "48000"
+          },
+          "AUDIO_TAGGED": {
+            "value": "1"
           },
           "AXI_ADDR_WIDTH": {
             "value": "12"
@@ -4144,6 +4151,12 @@
             "value": "0"
           },
           "ENABLE_HDMI_AUDIO": {
+            "value": "1"
+          },
+          "EXTERNAL_AUDIO_REF": {
+            "value": "1"
+          },
+          "MANAGED_AUDIO": {
             "value": "1"
           },
           "SUPPORTED_VICS": {
@@ -5482,7 +5495,7 @@
       },
       "audio": {
         "vlnv": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
-        "ip_revision": "4",
+        "ip_revision": "5",
         "xci_name": "zynq_gba_system_audio_1",
         "xci_path": "ip/zynq_gba_system_audio_1/zynq_gba_system_audio_1.xci",
         "inst_hier_path": "audio",
@@ -5550,11 +5563,252 @@
           }
         }
       },
+      "pcm_split": {
+        "vlnv": "xilinx.com:module_ref:gba_audio_fanout:1.0",
+        "ip_revision": "1",
+        "xci_name": "zynq_gba_system_pcm_split_0",
+        "xci_path": "ip/zynq_gba_system_pcm_split_0/zynq_gba_system_pcm_split_0.xci",
+        "inst_hier_path": "pcm_split",
+        "has_run_ip_tcl": "true",
+        "reference_info": {
+          "ref_type": "hdl",
+          "ref_name": "gba_audio_fanout",
+          "boundary_crc": "0x0"
+        },
+        "interface_ports": {
+          "hdmi_axis": {
+            "mode": "Master",
+            "vlnv_bus_definition": "xilinx.com:interface:axis:1.0",
+            "vlnv": "xilinx.com:interface:axis_rtl:1.0",
+            "parameters": {
+              "TDATA_NUM_BYTES": {
+                "value": "6",
+                "value_src": "constant"
+              },
+              "TDEST_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TID_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TUSER_WIDTH": {
+                "value": "32",
+                "value_src": "constant"
+              },
+              "HAS_TREADY": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_TSTRB": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TKEEP": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TLAST": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "CLK_DOMAIN": {
+                "value": "zynq_gba_system_ps_core_0_FCLK_CLK1",
+                "value_src": "default_prop"
+              }
+            },
+            "port_maps": {
+              "TDATA": {
+                "physical_name": "hdmi_axis_tdata",
+                "direction": "O",
+                "left": "47",
+                "right": "0"
+              },
+              "TUSER": {
+                "physical_name": "hdmi_axis_tuser",
+                "direction": "O",
+                "left": "31",
+                "right": "0"
+              },
+              "TVALID": {
+                "physical_name": "hdmi_axis_tvalid",
+                "direction": "O"
+              },
+              "TREADY": {
+                "physical_name": "hdmi_axis_tready",
+                "direction": "I"
+              }
+            }
+          },
+          "hp_axis": {
+            "mode": "Master",
+            "vlnv_bus_definition": "xilinx.com:interface:axis:1.0",
+            "vlnv": "xilinx.com:interface:axis_rtl:1.0",
+            "parameters": {
+              "TDATA_NUM_BYTES": {
+                "value": "6",
+                "value_src": "constant"
+              },
+              "TDEST_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TID_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TUSER_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TREADY": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_TSTRB": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TKEEP": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TLAST": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "CLK_DOMAIN": {
+                "value": "zynq_gba_system_ps_core_0_FCLK_CLK1",
+                "value_src": "default_prop"
+              }
+            },
+            "port_maps": {
+              "TDATA": {
+                "physical_name": "hp_axis_tdata",
+                "direction": "O",
+                "left": "47",
+                "right": "0"
+              },
+              "TVALID": {
+                "physical_name": "hp_axis_tvalid",
+                "direction": "O"
+              },
+              "TREADY": {
+                "physical_name": "hp_axis_tready",
+                "direction": "I"
+              }
+            }
+          },
+          "s_axis": {
+            "mode": "Slave",
+            "vlnv_bus_definition": "xilinx.com:interface:axis:1.0",
+            "vlnv": "xilinx.com:interface:axis_rtl:1.0",
+            "parameters": {
+              "TDATA_NUM_BYTES": {
+                "value": "6",
+                "value_src": "constant"
+              },
+              "TDEST_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TID_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "TUSER_WIDTH": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TREADY": {
+                "value": "1",
+                "value_src": "constant"
+              },
+              "HAS_TSTRB": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TKEEP": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "HAS_TLAST": {
+                "value": "0",
+                "value_src": "constant"
+              },
+              "CLK_DOMAIN": {
+                "value": "zynq_gba_system_ps_core_0_FCLK_CLK1",
+                "value_src": "default_prop"
+              }
+            },
+            "port_maps": {
+              "TDATA": {
+                "physical_name": "s_axis_tdata",
+                "direction": "I",
+                "left": "47",
+                "right": "0"
+              },
+              "TVALID": {
+                "physical_name": "s_axis_tvalid",
+                "direction": "I"
+              },
+              "TREADY": {
+                "physical_name": "s_axis_tready",
+                "direction": "O"
+              }
+            }
+          }
+        },
+        "ports": {
+          "clk": {
+            "type": "clk",
+            "direction": "I",
+            "parameters": {
+              "ASSOCIATED_BUSIF": {
+                "value": "s_axis:hp_axis:hdmi_axis",
+                "value_src": "constant"
+              },
+              "ASSOCIATED_RESET": {
+                "value": "aresetn",
+                "value_src": "constant"
+              },
+              "FREQ_HZ": {
+                "value": "100000000",
+                "value_src": "constant"
+              },
+              "CLK_DOMAIN": {
+                "value": "zynq_gba_system_ps_core_0_FCLK_CLK1",
+                "value_src": "default_prop"
+              }
+            }
+          },
+          "aresetn": {
+            "type": "rst",
+            "direction": "I",
+            "parameters": {
+              "POLARITY": {
+                "value": "ACTIVE_LOW",
+                "value_src": "constant"
+              }
+            }
+          },
+          "sample_ce": {
+            "direction": "O"
+          },
+          "ref_valid": {
+            "direction": "O"
+          },
+          "sync_ack": {
+            "direction": "O"
+          }
+        }
+      },
       "hdmi_video_mode_route": {
         "vlnv": "xilinx.com:module_ref:gba_axis_video_mode_route_bd:1.0",
         "ip_revision": "1",
-        "xci_name": "zynq_gba_system_hdmi_video_mode_route_21",
-        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_21/zynq_gba_system_hdmi_video_mode_route_21.xci",
+        "xci_name": "zynq_gba_system_hdmi_video_mode_route_22",
+        "xci_path": "ip/zynq_gba_system_hdmi_video_mode_route_22/zynq_gba_system_hdmi_video_mode_route_22.xci",
         "inst_hier_path": "hdmi_video_mode_route",
         "has_run_ip_tcl": "true",
         "reference_info": {
@@ -5941,12 +6195,6 @@
       }
     },
     "interface_nets": {
-      "audio_m_axis_pcm_monitor1": {
-        "interface_ports": [
-          "audio/m_axis_pcm_monitor",
-          "hdmi_video_pipeline/s_axis_audio_pcm"
-        ]
-      },
       "axi_ctrl_ic_M00_AXI": {
         "interface_ports": [
           "axi_ctrl_ic/M00_AXI",
@@ -5989,10 +6237,10 @@
           "gba_ddr_pc/S_AXI"
         ]
       },
-      "gba_pl_top_0_audio_pcm": {
+      "gba_pl_top_0_audio_pcm1": {
         "interface_ports": [
           "gba_pl_top_0/audio_pcm",
-          "audio/s_axis_pcm_tx"
+          "pcm_split/s_axis"
         ]
       },
       "hdmi_ddr_pc_M_AXI": {
@@ -6073,6 +6321,18 @@
           "hdmi_video_mode_route/s_axis_raw"
         ]
       },
+      "pcm_split_hdmi_axis": {
+        "interface_ports": [
+          "pcm_split/hdmi_axis",
+          "hdmi_video_pipeline/s_axis_audio_pcm"
+        ]
+      },
+      "pcm_split_hp_axis": {
+        "interface_ports": [
+          "pcm_split/hp_axis",
+          "audio/s_axis_pcm_tx"
+        ]
+      },
       "ps_core_DDR": {
         "interface_ports": [
           "ps_core/DDR",
@@ -6085,13 +6345,13 @@
           "FIXED_IO"
         ]
       },
-      "ps_core_IIC_0": {
+      "ps_core_IIC_1": {
         "interface_ports": [
           "ps_core/IIC_0",
           "AUDIO_IIC"
         ]
       },
-      "ps_core_IIC_3": {
+      "ps_core_IIC_2": {
         "interface_ports": [
           "ps_core/IIC_1",
           "HDMI_DDC_IIC"
@@ -6132,7 +6392,8 @@
       "audio_ready_dout1": {
         "ports": [
           "audio_ready/dout",
-          "audio/m_axis_pcm_rx_tready"
+          "audio/m_axis_pcm_rx_tready",
+          "audio/m_axis_pcm_monitor_tready"
         ]
       },
       "audio_rx_lrclk1": {
@@ -6143,8 +6404,7 @@
       },
       "audio_sample_ce": {
         "ports": [
-          "audio/sample_ce",
-          "gba_pl_top_0/audio_sample_ce"
+          "audio/sample_ce"
         ]
       },
       "audio_tx_lrclk1": {
@@ -6241,6 +6501,25 @@
           "leds"
         ]
       },
+      "pcm_split_ref_valid": {
+        "ports": [
+          "pcm_split/ref_valid",
+          "hdmi_video_pipeline/audio_ref_valid"
+        ]
+      },
+      "pcm_split_sample_ce": {
+        "ports": [
+          "pcm_split/sample_ce",
+          "hdmi_video_pipeline/audio_ref_ce",
+          "gba_pl_top_0/audio_sample_ce"
+        ]
+      },
+      "pcm_split_sync_ack": {
+        "ports": [
+          "pcm_split/sync_ack",
+          "hdmi_video_pipeline/audio_sync_ack"
+        ]
+      },
       "pl_irq_concat_dout": {
         "ports": [
           "pl_irq_concat/dout",
@@ -6258,11 +6537,11 @@
           "ps_core/M_AXI_GP0_ACLK",
           "rst_50M/slowest_sync_clk",
           "axi_ctrl_ic/M03_ACLK",
+          "hdmi_video_ctrl_clock/s_axi_aclk",
           "axi_ctrl_ic/M02_ACLK",
           "fb_cap_bram_ctrl/s_axi_aclk",
-          "hdmi_video_ctrl_clock/s_axi_aclk",
-          "gba_pl_top_0/s_axi_aclk",
-          "hdmi_video_pipeline/hdmi_ref_clk"
+          "hdmi_video_pipeline/hdmi_ref_clk",
+          "gba_pl_top_0/s_axi_aclk"
         ]
       },
       "ps_core_FCLK_CLK1": {
@@ -6273,11 +6552,12 @@
           "rst_100M/slowest_sync_clk",
           "hdmi_video_ctrl_ic/M03_ACLK",
           "led_ctrl/s_axi_aclk",
-          "gba_pl_top_0/clk_100",
           "audio/audio_ref_clk",
+          "gba_pl_top_0/clk_100",
           "hdmi_video_pipeline/audio_pcm_clk",
           "hdmi_video_ctrl_ic/M02_ACLK",
-          "audio/aclk"
+          "audio/aclk",
+          "pcm_split/clk"
         ]
       },
       "ps_core_FCLK_CLK2": {
@@ -6322,8 +6602,9 @@
           "hdmi_video_ctrl_ic/M02_ARESETN",
           "hdmi_video_ctrl_ic/M03_ARESETN",
           "led_ctrl/s_axi_aresetn",
+          "audio/aresetn",
           "gba_pl_top_0/rst_n",
-          "audio/aresetn"
+          "pcm_split/aresetn"
         ]
       },
       "rst_50M_peripheral_aresetn": {
@@ -6335,9 +6616,9 @@
           "axi_ctrl_ic/M01_ARESETN",
           "hdmi_vdma/axi_resetn",
           "axi_ctrl_ic/M03_ARESETN",
+          "hdmi_video_ctrl_clock/s_axi_aresetn",
           "axi_ctrl_ic/M02_ARESETN",
           "fb_cap_bram_ctrl/s_axi_aresetn",
-          "hdmi_video_ctrl_clock/s_axi_aresetn",
           "gba_pl_top_0/s_axi_aresetn"
         ]
       },

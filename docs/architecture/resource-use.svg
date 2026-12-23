@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="376" viewBox="0 0 900 376" role="img" aria-labelledby="title desc">
-<title id="title">Zybo Z7-20 · v1.1.8 → v1.1.9</title>
+<title id="title">Zybo Z7-20 · v1.1.14 → v1.1.15</title>
 <desc id="desc">BRAM 121.5 → 121.5, LUT 35330 → 35188, FF 38394 → 38375, DSP 31 → 31, Slice 12812 → 12848.</desc>
 <rect width="900" height="376" fill="#f8fafc" rx="14"/>
 <g font-family="Arial,sans-serif" font-size="17" fill="#142b42">
 <text x="25" y="37" font-size="21" font-weight="bold">Zybo Z7-20 · XC7Z020</text>
 <text x="312" y="36" font-size="15" fill="#475569">Post-route utilization</text>
-<rect x="581" y="24" width="29" height="11" fill="#7085a1"/><text x="619" y="37">v1.1.8</text>
-<rect x="733" y="24" width="29" height="11" fill="#00776f"/><text x="771" y="37">v1.1.9</text>
+<rect x="581" y="24" width="29" height="11" fill="#7085a1"/><text x="619" y="37">v1.1.14</text>
+<rect x="733" y="24" width="29" height="11" fill="#00776f"/><text x="771" y="37">v1.1.15</text>
 <path d="M120 79V352" stroke="#cbd5e1"/><text x="120" y="70" text-anchor="middle" font-size="14">0%</text>
 <path d="M245 79V352" stroke="#cbd5e1"/><text x="245" y="70" text-anchor="middle" font-size="14">25%</text>
 <path d="M370 79V352" stroke="#cbd5e1"/><text x="370" y="70" text-anchor="middle" font-size="14">50%</text>
@@ -23,21 +23,21 @@
 </g>
 <g transform="translate(0,143)">
 <text x="25" y="24" font-weight="bold">LUT</text>
-<rect x="120" width="332.05" height="13" fill="#7085a1"/>
-<rect x="120" y="20" width="330.71" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">66.41%</text>
-<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">66.14%</text>
-<text text-anchor="end" x="868" y="13">35,330</text>
-<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">35,188</text>
+<rect x="120" width="330.71" height="13" fill="#7085a1"/>
+<rect x="120" y="20" width="335.86" height="13" fill="#00776f"/>
+<text text-anchor="end" x="724" y="13">66.14%</text>
+<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">67.17%</text>
+<text text-anchor="end" x="868" y="13">35,188</text>
+<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">35,735</text>
 </g>
 <g transform="translate(0,198)">
 <text x="25" y="24" font-weight="bold">FF</text>
-<rect x="120" width="180.42" height="13" fill="#7085a1"/>
-<rect x="120" y="20" width="180.33" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">36.08%</text>
-<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">36.07%</text>
-<text text-anchor="end" x="868" y="13">38,394</text>
-<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">38,375</text>
+<rect x="120" width="180.33" height="13" fill="#7085a1"/>
+<rect x="120" y="20" width="182.91" height="13" fill="#00776f"/>
+<text text-anchor="end" x="724" y="13">36.07%</text>
+<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">36.58%</text>
+<text text-anchor="end" x="868" y="13">38,375</text>
+<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">38,923</text>
 </g>
 <g transform="translate(0,253)">
 <text x="25" y="24" font-weight="bold">DSP</text>
@@ -50,12 +50,12 @@
 </g>
 <g transform="translate(0,308)">
 <text x="25" y="24" font-weight="bold">Slice</text>
-<rect x="120" width="481.65" height="13" fill="#7085a1"/>
-<rect x="120" y="20" width="483.01" height="13" fill="#00776f"/>
-<text text-anchor="end" x="724" y="13">96.33%</text>
-<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">96.60%</text>
-<text text-anchor="end" x="868" y="13">12,812</text>
-<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">12,848</text>
+<rect x="120" width="483.01" height="13" fill="#7085a1"/>
+<rect x="120" y="20" width="484.51" height="13" fill="#00776f"/>
+<text text-anchor="end" x="724" y="13">96.60%</text>
+<text text-anchor="end" x="724" y="34" font-weight="bold" fill="#006058">96.90%</text>
+<text text-anchor="end" x="868" y="13">12,848</text>
+<text text-anchor="end" x="868" y="34" font-weight="bold" fill="#006058">12,888</text>
 </g>
 </g>
 </svg>

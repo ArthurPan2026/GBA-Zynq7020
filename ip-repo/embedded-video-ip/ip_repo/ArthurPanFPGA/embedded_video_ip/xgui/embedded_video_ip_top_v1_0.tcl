@@ -3,12 +3,17 @@ proc init_gui { IPINST } {
   ipgui::add_param $IPINST -name "Component_Name"
   #Adding Page
   set Page_0 [ipgui::add_page $IPINST -name "Page 0"]
+  ipgui::add_param $IPINST -name "AUDIO_REALTIME" -parent ${Page_0}
   ipgui::add_param $IPINST -name "AUDIO_SAMPLE_RATE_HZ" -parent ${Page_0}
+  ipgui::add_param $IPINST -name "AUDIO_STOP_ON_LOSS" -parent ${Page_0}
+  ipgui::add_param $IPINST -name "AUDIO_TAGGED" -parent ${Page_0}
   ipgui::add_param $IPINST -name "AXI_ADDR_WIDTH" -parent ${Page_0}
   ipgui::add_param $IPINST -name "COLORIMETRY" -parent ${Page_0}
   ipgui::add_param $IPINST -name "DIRECTION" -parent ${Page_0}
   ipgui::add_param $IPINST -name "DVI_ONLY" -parent ${Page_0}
   ipgui::add_param $IPINST -name "ENABLE_HDMI_AUDIO" -parent ${Page_0}
+  ipgui::add_param $IPINST -name "EXTERNAL_AUDIO_REF" -parent ${Page_0}
+  ipgui::add_param $IPINST -name "MANAGED_AUDIO" -parent ${Page_0}
   ipgui::add_param $IPINST -name "MAX_INPUT_HEIGHT" -parent ${Page_0}
   ipgui::add_param $IPINST -name "MAX_INPUT_WIDTH" -parent ${Page_0}
   ipgui::add_param $IPINST -name "RX_ENABLE_YCC" -parent ${Page_0}
@@ -18,12 +23,39 @@ proc init_gui { IPINST } {
 
 }
 
+proc update_PARAM_VALUE.AUDIO_REALTIME { PARAM_VALUE.AUDIO_REALTIME } {
+	# Procedure called to update AUDIO_REALTIME when any of the dependent parameters in the arguments change
+}
+
+proc validate_PARAM_VALUE.AUDIO_REALTIME { PARAM_VALUE.AUDIO_REALTIME } {
+	# Procedure called to validate AUDIO_REALTIME
+	return true
+}
+
 proc update_PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ { PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ } {
 	# Procedure called to update AUDIO_SAMPLE_RATE_HZ when any of the dependent parameters in the arguments change
 }
 
 proc validate_PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ { PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ } {
 	# Procedure called to validate AUDIO_SAMPLE_RATE_HZ
+	return true
+}
+
+proc update_PARAM_VALUE.AUDIO_STOP_ON_LOSS { PARAM_VALUE.AUDIO_STOP_ON_LOSS } {
+	# Procedure called to update AUDIO_STOP_ON_LOSS when any of the dependent parameters in the arguments change
+}
+
+proc validate_PARAM_VALUE.AUDIO_STOP_ON_LOSS { PARAM_VALUE.AUDIO_STOP_ON_LOSS } {
+	# Procedure called to validate AUDIO_STOP_ON_LOSS
+	return true
+}
+
+proc update_PARAM_VALUE.AUDIO_TAGGED { PARAM_VALUE.AUDIO_TAGGED } {
+	# Procedure called to update AUDIO_TAGGED when any of the dependent parameters in the arguments change
+}
+
+proc validate_PARAM_VALUE.AUDIO_TAGGED { PARAM_VALUE.AUDIO_TAGGED } {
+	# Procedure called to validate AUDIO_TAGGED
 	return true
 }
 
@@ -69,6 +101,24 @@ proc update_PARAM_VALUE.ENABLE_HDMI_AUDIO { PARAM_VALUE.ENABLE_HDMI_AUDIO } {
 
 proc validate_PARAM_VALUE.ENABLE_HDMI_AUDIO { PARAM_VALUE.ENABLE_HDMI_AUDIO } {
 	# Procedure called to validate ENABLE_HDMI_AUDIO
+	return true
+}
+
+proc update_PARAM_VALUE.EXTERNAL_AUDIO_REF { PARAM_VALUE.EXTERNAL_AUDIO_REF } {
+	# Procedure called to update EXTERNAL_AUDIO_REF when any of the dependent parameters in the arguments change
+}
+
+proc validate_PARAM_VALUE.EXTERNAL_AUDIO_REF { PARAM_VALUE.EXTERNAL_AUDIO_REF } {
+	# Procedure called to validate EXTERNAL_AUDIO_REF
+	return true
+}
+
+proc update_PARAM_VALUE.MANAGED_AUDIO { PARAM_VALUE.MANAGED_AUDIO } {
+	# Procedure called to update MANAGED_AUDIO when any of the dependent parameters in the arguments change
+}
+
+proc validate_PARAM_VALUE.MANAGED_AUDIO { PARAM_VALUE.MANAGED_AUDIO } {
+	# Procedure called to validate MANAGED_AUDIO
 	return true
 }
 
@@ -161,6 +211,31 @@ proc update_MODELPARAM_VALUE.ENABLE_HDMI_AUDIO { MODELPARAM_VALUE.ENABLE_HDMI_AU
 proc update_MODELPARAM_VALUE.AUDIO_SAMPLE_RATE_HZ { MODELPARAM_VALUE.AUDIO_SAMPLE_RATE_HZ PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ } {
 	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
 	set_property value [get_property value ${PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ}] ${MODELPARAM_VALUE.AUDIO_SAMPLE_RATE_HZ}
+}
+
+proc update_MODELPARAM_VALUE.EXTERNAL_AUDIO_REF { MODELPARAM_VALUE.EXTERNAL_AUDIO_REF PARAM_VALUE.EXTERNAL_AUDIO_REF } {
+	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
+	set_property value [get_property value ${PARAM_VALUE.EXTERNAL_AUDIO_REF}] ${MODELPARAM_VALUE.EXTERNAL_AUDIO_REF}
+}
+
+proc update_MODELPARAM_VALUE.MANAGED_AUDIO { MODELPARAM_VALUE.MANAGED_AUDIO PARAM_VALUE.MANAGED_AUDIO } {
+	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
+	set_property value [get_property value ${PARAM_VALUE.MANAGED_AUDIO}] ${MODELPARAM_VALUE.MANAGED_AUDIO}
+}
+
+proc update_MODELPARAM_VALUE.AUDIO_REALTIME { MODELPARAM_VALUE.AUDIO_REALTIME PARAM_VALUE.AUDIO_REALTIME } {
+	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
+	set_property value [get_property value ${PARAM_VALUE.AUDIO_REALTIME}] ${MODELPARAM_VALUE.AUDIO_REALTIME}
+}
+
+proc update_MODELPARAM_VALUE.AUDIO_STOP_ON_LOSS { MODELPARAM_VALUE.AUDIO_STOP_ON_LOSS PARAM_VALUE.AUDIO_STOP_ON_LOSS } {
+	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
+	set_property value [get_property value ${PARAM_VALUE.AUDIO_STOP_ON_LOSS}] ${MODELPARAM_VALUE.AUDIO_STOP_ON_LOSS}
+}
+
+proc update_MODELPARAM_VALUE.AUDIO_TAGGED { MODELPARAM_VALUE.AUDIO_TAGGED PARAM_VALUE.AUDIO_TAGGED } {
+	# Procedure called to set VHDL generic/Verilog parameter value(s) based on TCL parameter value
+	set_property value [get_property value ${PARAM_VALUE.AUDIO_TAGGED}] ${MODELPARAM_VALUE.AUDIO_TAGGED}
 }
 
 proc update_MODELPARAM_VALUE.COLORIMETRY { MODELPARAM_VALUE.COLORIMETRY PARAM_VALUE.COLORIMETRY } {
@@ -264,8 +339,14 @@ proc init_gui {IPINST} {
     "Include HDMI Audio" \
     "Compile the HDMI PCM packet path. DVI-only forces audio off and disables this control; the stored selection is restored when DVI-only is cleared." checkBox
   _evip_add_param $IPINST AUDIO_SAMPLE_RATE_HZ $Audio_Group \
-    "Audio Sample Rate" "Supported rates: 32 kHz, 44.1 kHz, 48 kHz, 96 kHz, and 192 kHz." comboBox
+    "Audio Sample Rate" "Supported rates: 32, 44.1, 48, 88.2, 96, 176.4 and 192 kHz." comboBox
+  _evip_add_param $IPINST EXTERNAL_AUDIO_REF $Audio_Group \
+    "External sample reference" "One audio_ref_ce pulse per stereo sample in audio_pcm_clk." checkBox
 
+  _evip_add_param $IPINST MANAGED_AUDIO $Audio_Group "Runtime audio engine (100 MHz audio_pcm_clk)" "Runtime audio engine (100 MHz audio_pcm_clk)" checkBox
+  _evip_add_param $IPINST AUDIO_REALTIME $Audio_Group "Real time instead of content preservation" "Real time instead of content preservation" checkBox
+  _evip_add_param $IPINST AUDIO_TAGGED $Audio_Group "32 bit sample sequence in TUSER" "32 bit sample sequence in TUSER" checkBox
+  _evip_add_param $IPINST AUDIO_STOP_ON_LOSS $Audio_Group "Stop after holdover expires" "Stop after holdover expires" checkBox
   set Color_Group [_evip_add_group $IPINST "ycbcr_profile" $Page_HDMI \
     "色彩参数 / YCbCr Parameters" \
     "PS selects RGB or YCbCr at runtime. These settings apply only when YCbCr is selected."]

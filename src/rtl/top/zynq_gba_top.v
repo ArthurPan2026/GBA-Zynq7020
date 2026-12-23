@@ -1568,18 +1568,13 @@ module zynq_gba_top #(
   // ==========================================================================
   // --- 第二层：音频处理单元 (Audio Unit) ---
   // ==========================================================================
-  // Prime the TX queue once when the codec path starts.
-  reg audio_started;
-  always @(posedge clk_100)
-    if (!rst_n) audio_started <= 1'b0;
-    else if (audio_pcm_tready) audio_started <= 1'b1;
-
+  // A system sample tick drives transitions and PCM even with both sinks off.
   gba_pcm_audio_axis #(
     .CLEAN(1), .FIFO_DEPTH(16)
   ) u_gba_pcm_audio_axis (
     .clk_100          (clk_100),
     .rst_n            (rst_n),
-    .sample_ce        (audio_started ? audio_sample_ce : audio_pcm_tready),
+    .sample_ce        (audio_sample_ce),
     .sample_left      (audio_out_l),
     .sample_right     (audio_out_r),
     .m_axis_tdata     (audio_pcm_tdata),

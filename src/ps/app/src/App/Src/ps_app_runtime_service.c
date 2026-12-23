@@ -133,8 +133,8 @@ static void PsAppRuntime_ServicePcGuard(PsAppRuntimeContext *ctx,
         }
         if ((ctx->diag->pc_guard_audio_restore_pending != 0U) &&
             (ctx->audio != NULL) &&
-            (ctx->audio->mute != 0U)) {
-            (void)PsAppRuntime_SetAudioMute(ctx, 0U);
+            (ctx->audio->guard_hold != 0U)) {
+            (void)PsAppRuntime_SetAudioGuard(ctx, 0U);
             ctx->diag->pc_guard_audio_restore_pending = 0U;
         }
         ctx->diag->pc_guard_invalid_streak = 0U;
@@ -157,8 +157,8 @@ static void PsAppRuntime_ServicePcGuard(PsAppRuntimeContext *ctx,
         if ((ctx->diag->pc_guard_audio_restore_pending != 0U) &&
             (ctx->diag->pc_guard_cooldown_ticks == 0U) &&
             (ctx->audio != NULL) &&
-            (ctx->audio->mute != 0U)) {
-            (void)PsAppRuntime_SetAudioMute(ctx, 0U);
+            (ctx->audio->guard_hold != 0U)) {
+            (void)PsAppRuntime_SetAudioGuard(ctx, 0U);
             ctx->diag->pc_guard_audio_restore_pending = 0U;
             PsLog_Event("runtime", PS_LOG_INFO, "[GUARD] audio restored after cooldown\r\n");
         }
@@ -195,9 +195,9 @@ static void PsAppRuntime_ServicePcGuard(PsAppRuntimeContext *ctx,
     ctx->diag->pc_guard_cooldown_ticks = PS_APP_PC_GUARD_COOLDOWN_TICKS;
     ctx->diag->pc_guard_invalid_streak = 0U;
 
-    if ((ctx->audio != NULL) && (ctx->audio->mute == 0U) && (ctx->audio->volume > 0U)) {
+    if ((ctx->audio != NULL) && !ctx->audio->guard_hold) {
         ctx->diag->pc_guard_audio_restore_pending = 1U;
-        (void)PsAppRuntime_SetAudioMute(ctx, 1U);
+        (void)PsAppRuntime_SetAudioGuard(ctx, 1U);
     } else {
         ctx->diag->pc_guard_audio_restore_pending = 0U;
     }
@@ -432,7 +432,8 @@ static void PsAppRuntime_ServiceSlow(PsAppRuntimeContext *ctx) {
         if (delta) {
             unsigned next = PsVolumeKeys_Next(ctx->audio->volume,delta);
             if (PsAppRuntime_SetAudioVolume(ctx,next)==XST_SUCCESS && !repeat)
-                PsLog_Event("audio",PS_LOG_INFO,"[AUDIO] volume=%u mute=%u\r\n",
+                PsLog_Event("audio",PS_LOG_INFO,"[AUDIO] target=%s volume=%u mute=%u\r\n",
+                    PsAppAudioRouteLogic_PathName(ctx->audio->target),
                     next,(unsigned)(ctx->audio->mute || !next));
         }
         if (ctx->ps_btn_last_mask != ps_btn_mask) {

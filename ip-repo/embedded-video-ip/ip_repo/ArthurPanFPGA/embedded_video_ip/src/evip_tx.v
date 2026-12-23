@@ -8,6 +8,11 @@ module evip_tx #(
   parameter integer DVI_ONLY = 0,
   parameter integer ENABLE_HDMI_AUDIO = 0,
   parameter integer AUDIO_SAMPLE_RATE_HZ = 48000,
+  parameter integer EXTERNAL_AUDIO_REF = 0,
+  parameter integer MANAGED_AUDIO = 0,
+  parameter integer AUDIO_REALTIME = 0,
+  parameter integer AUDIO_STOP_ON_LOSS = 0,
+  parameter integer AUDIO_TAGGED = 0,
   parameter integer COLORIMETRY = 0,
   parameter integer YCC_RANGE = 0
 ) (
@@ -22,6 +27,11 @@ module evip_tx #(
   input wire s_axis_video_tlast,
 
   input wire audio_pcm_clk,
+  input wire audio_ref_ce,
+  input wire audio_ref_valid,
+  input wire audio_sync_ack,
+  output wire audio_sync_req,
+  input wire [31:0] s_axis_audio_pcm_tuser,
   input wire [47:0] s_axis_audio_pcm_tdata,
   input wire s_axis_audio_pcm_tvalid,
   output wire s_axis_audio_pcm_tready,
@@ -69,6 +79,37 @@ module evip_tx #(
   wire audio_underflow_aclk;
   wire audio_overflow_aclk;
   wire tx_audio_pcm_tready;
+  wire [16:0] audio_command,command_pcm,audio_status,status_ctrl;
+  wire [47:0] pcm_word;
+  wire pcm_present,play_tick,stream_request,stream_ack;
+  wire [2:0] play_rate;
+  localparam USE_ENGINE=MANAGED_AUDIO && ENABLE_HDMI_AUDIO && !DVI_ONLY;
+  generate if(USE_ENGINE) begin : g_engine
+    hdmi_gain_bus_cdc command_sync(
+      .src_clk(aclk),.src_resetn(aresetn),.src_gain_q15(audio_command),
+      .dst_clk(audio_pcm_clk),.dst_resetn(audio_pcm_resetn_sync),.dst_gain_q15(command_pcm));
+    hdmi_gain_bus_cdc status_sync(
+      .src_clk(audio_pcm_clk),.src_resetn(audio_pcm_resetn_sync),.src_gain_q15(audio_status),
+      .dst_clk(aclk),.dst_resetn(aresetn),.dst_gain_q15(status_ctrl));
+    evip_audio_engine #(.FIXED_HZ(AUDIO_SAMPLE_RATE_HZ),
+      .STOP_ON_LOSS(AUDIO_STOP_ON_LOSS!=0),.TAGGED(AUDIO_TAGGED!=0),.CAN_PAUSE(AUDIO_REALTIME==0),.PRESERVE(AUDIO_REALTIME==0)) engine(
+      .clk(audio_pcm_clk),.rst_n(audio_pcm_resetn_sync),.control(command_pcm),
+      .sample_ce(audio_ref_ce),.source_valid(audio_ref_valid),.sync_ack(audio_sync_ack),
+      .data(s_axis_audio_pcm_tdata),.seq_id(s_axis_audio_pcm_tuser),
+      .valid(s_axis_audio_pcm_tvalid),.ready(s_axis_audio_pcm_tready),
+      .pcm(pcm_word),.pcm_valid(pcm_present),.pcm_ready(tx_audio_pcm_tready),
+      .tick(play_tick),.rate_id(play_rate),.stream_on(stream_request),
+      .pixel_accept(stream_ack),.sync_req(audio_sync_req),.status(audio_status));
+  end else begin : g_direct_pcm
+    assign s_axis_audio_pcm_tready=tx_audio_pcm_tready;
+    assign pcm_word=s_axis_audio_pcm_tdata;
+    assign pcm_present=s_axis_audio_pcm_tvalid;
+    assign play_tick=audio_ref_ce;
+    assign play_rate=0;
+    assign stream_request=0;
+    assign audio_sync_req=0;
+    assign status_ctrl=0;
+  end endgenerate
   wire [23:0] video_rgb;
   wire video_de;
   wire video_hsync;
@@ -127,9 +168,10 @@ module evip_tx #(
     .MAX_INPUT_HEIGHT(MAX_INPUT_HEIGHT),
     .OUTPUT_MODE_MASK(OUTPUT_MODE_MASK),
     .DVI_ONLY(DVI_ONLY != 0),
-    .ENABLE_HDMI_AUDIO(ENABLE_HDMI_AUDIO != 0),
+    .ENABLE_HDMI_AUDIO(ENABLE_HDMI_AUDIO != 0),.MANAGED_AUDIO(USE_ENGINE),
     .AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ)
   ) video_core (
+    .audio_command(audio_command),.audio_engine_status(status_ctrl),
     .aclk(aclk), .aresetn(aresetn),
     .s_axis_video_tdata(s_axis_video_tdata),
     .s_axis_video_tvalid(s_axis_video_tvalid),
@@ -226,6 +268,8 @@ module evip_tx #(
   );
 
   embedded_video_ip_7series_tx #(
+    .MANAGED_AUDIO(USE_ENGINE),
+    .EXTERNAL_AUDIO_REF(EXTERNAL_AUDIO_REF!=0),
     .ENABLE_HDMI_AUDIO(ENABLE_HDMI_AUDIO && (DVI_ONLY == 0)),
     .AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ),
     .PIXEL_CLOCK_HZ(EVIP_PIXEL_CLOCK_HZ),
@@ -235,14 +279,16 @@ module evip_tx #(
     .COLORIMETRY(COLORIMETRY),
     .YCC_RANGE(YCC_RANGE)
   ) hdmi_tx (
+    .audio_ref_ce(play_tick),.audio_rate_id(play_rate),
+    .audio_request(stream_request),.audio_accept(stream_ack),
     .pixel_clk(pixel_clk), .serial_clk(serial_clk), .serdes_pixel_clk(serdes_pixel_clk), .aresetn(pixel_aresetn),
     .phy_errors(phy_errors_async),
     .hdmi_mode_request(tx_hdmi_mode_request),
     .output_color_ycbcr(tx_output_color_ycbcr),
     .video_rgb(video_rgb), .video_de(video_de), .hsync(video_hsync),
     .vsync(video_vsync), .mode_timing_profile(mode_profile_sync_pixel),
-    .audio_pcm_clk(audio_pcm_clk), .audio_pcm_tdata(s_axis_audio_pcm_tdata),
-    .audio_pcm_tvalid(s_axis_audio_pcm_tvalid), .audio_pcm_tready(tx_audio_pcm_tready),
+    .audio_pcm_clk(audio_pcm_clk), .audio_pcm_tdata(pcm_word),
+    .audio_pcm_tvalid(pcm_present), .audio_pcm_tready(tx_audio_pcm_tready),
     .hdmi_audio_enable(tx_hdmi_audio_enable), .audio_mute(tx_audio_mute),
     .audio_gain_q15(audio_gain_pixel),
     .tmds_tx_clk_p(tmds_tx_clk_p), .tmds_tx_clk_n(tmds_tx_clk_n),
@@ -253,7 +299,6 @@ module evip_tx #(
 
   generate
     if ((ENABLE_HDMI_AUDIO != 0) && (DVI_ONLY == 0)) begin : gen_hdmi_audio_events
-      assign s_axis_audio_pcm_tready = tx_audio_pcm_tready;
       embedded_video_ip_reset_sync audio_event_reset_sync (
         .clk(audio_pcm_clk), .async_aresetn(aresetn),
         .sync_aresetn(audio_pcm_resetn_sync)
@@ -269,8 +314,6 @@ module evip_tx #(
         .dst_resetn(aresetn), .dst_pulse(audio_overflow_aclk)
       );
     end else begin : gen_hdmi_audio_disabled
-      // Audio 关闭时仍接收并丢弃样本，避免阻塞外部 PCM 源。
-      assign s_axis_audio_pcm_tready = 1'b1;
       assign audio_underflow_aclk = 1'b0;
       assign audio_overflow_aclk = 1'b0;
     end

@@ -13,7 +13,8 @@ HASHES = {
     "SyncRamDual.vhd": "126a9e71eace640ba6ca0957397617399421e1e25258b2fb1bac069205bd3f32",
     "gba_top.vhd": "df68fe31320ac092a93f2722bac60e184c665a04124c4b7c899de998f45b7a32",
     "gba_gpu.vhd": "89b70dca4a187cb155e27439f9ddcfa1f915eca7514ff5e21767563721e11dae",
-    "zynq_gba_top.v": "05734de69952da435a4c6ba220207eb87a20f9146f176fc998368eab04d4c935",
+    # v1.1.15 changes only PCM sample enable, not the OBJ clock or draw controls.
+    "zynq_gba_top.v": "8c73a64719a19ead4ab2239f8c661810d93577b1a918d9a6e47539b7596d7ae2",
 }
 
 

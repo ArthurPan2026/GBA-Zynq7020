@@ -2,6 +2,11 @@
 
 **English** · [简体中文](CHANGELOG.zh-CN.md)
 
+## v1.1.15 (2026-12-23)
+
+- Play through HDMI and headphones together with independent volume and mute. Choose which output the volume keys control. LD5 flashes amber twice on disconnect and turns green after a fresh output frame on reconnect.
+- Integrate EmbeddedVideoIP 3.0.0 and EmbeddedAudioIP 1.2.0. Update firmware and hardware together. Prefer 720p60 because 1080p60 still violates serializer minimum periods.
+
 ## v1.1.14 (2026-12-22)
 
 - Fix a black screen when the initial or reconnected display selects the same mode that the disabled transmitter reports, especially 640×480. Check stream enable, configuration readiness and HDMI/DVI framing before reusing a mode.

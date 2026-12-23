@@ -52,7 +52,7 @@ class ProjectProfileTests(unittest.TestCase):
         lock = json.loads((ROOT / lock_file).read_text(encoding="utf-8"))
         self.assertEqual(hardware["version"], lock["version"])
         self.assertEqual(ps_library["version"], lock["version"])
-        self.assertEqual(lock["vlnv"], "ArthurPanFPGA:video:embedded_video_ip:2.1")
+        self.assertEqual(lock["vlnv"], "ArthurPanFPGA:video:embedded_video_ip:3.0")
         self.assertEqual(
             (ROOT / hardware["package_dir"] / "VERSION").read_text().strip(),
             hardware["version"],

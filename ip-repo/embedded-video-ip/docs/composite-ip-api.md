@@ -2,9 +2,13 @@
 
 **English** · [简体中文](composite-ip-api.zh-CN.md)
 
+[v3 audio wiring, clocking and control](audio-v3.md)
+
 ## RX receiver
 
 Select DIRECTION=1. Supply 100 MHz aclk, active-low aresetn and 200 MHz each on rx_ref_clk and rx_axis_clk. Connect tmds_rx, rx_ddc_scl, rx_ddc_sda and rx_hpd with board-specific pull-ups and level translation. Drain m_axis_video and optional m_axis_audio_pcm continuously. PCM carries two 24-bit samples per beat. Monitor drops and packet errors. Buffer and adapt the incoming rate before playback on a separate clock.
+
+`m_axis_audio_pcm`, `rx_audio_ref_ce` and `rx_audio_ref_valid` use `aclk`. Only the video stream uses `rx_axis_clk`.
 
 Compile Video/Lib/Src/video_rx.c. Call evip_rx_read for locked dimensions, frames, drops and estimated sample rate. Submit a 256-byte EDID with both checksums via evip_rx_set_edid. Each instance has one direction.
 

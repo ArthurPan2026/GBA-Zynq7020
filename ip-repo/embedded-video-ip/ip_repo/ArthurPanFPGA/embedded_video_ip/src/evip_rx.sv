@@ -36,7 +36,8 @@ module evip_rx #(parameter AXI_ADDR_WIDTH=12, AUDIO=1,YCC=1)(
   output wire m_axis_video_tlast,
   output wire [47:0] m_axis_audio_pcm_tdata,
   output wire m_axis_audio_pcm_tvalid,
-  input wire m_axis_audio_pcm_tready
+  input wire m_axis_audio_pcm_tready,
+  output wire rx_audio_ref_ce,rx_audio_ref_valid
 );
   wire pixel_clk,pixel_rst,locked,calibrated;
   wire [29:0] words;
@@ -51,7 +52,12 @@ module evip_rx #(parameter AXI_ADDR_WIDTH=12, AUDIO=1,YCC=1)(
   evip_rx_stream #(.AUDIO(AUDIO),.YCC(YCC)) stream(
     pixel_clk,pixel_rst||!(&aligned),rx_axis_clk,aresetn,words,
     m_axis_video_tdata,m_axis_video_tvalid,m_axis_video_tuser,m_axis_video_tlast,m_axis_video_tready,
-    m_axis_audio_pcm_tdata,m_axis_audio_pcm_tvalid,m_axis_audio_pcm_tready,status);
+    m_axis_audio_pcm_tdata,m_axis_audio_pcm_tvalid,m_axis_audio_pcm_tready,status,
+    rx_audio_ref_ce,rx_audio_ref_valid,aclk);
+  (* ASYNC_REG="TRUE" *) reg [1:0] ref_sync;
+  always @(posedge aclk)
+    if(!aresetn) ref_sync<=0;
+    else ref_sync<={ref_sync[0],rx_audio_ref_valid};
   // Handshake publishes coherent status even during asynchronous mode changes.
   reg send=0;
   wire ack;
@@ -135,7 +141,7 @@ module evip_rx #(parameter AXI_ADDR_WIDTH=12, AUDIO=1,YCC=1)(
       end else if(s_axi_arvalid&&s_axi_arready) begin
         rvalid<=1;
         case(ar)
-          'h000: rdata<=32'h45560210;
+          'h000: rdata<=32'h45560300;
           'h004: rdata<=control;
           'h008: rdata<={24'd0,snapshot[386:384],rejected,busy,rx_hpd,lock_sync};
           'h00c: rdata<=events;
@@ -143,6 +149,7 @@ module evip_rx #(parameter AXI_ADDR_WIDTH=12, AUDIO=1,YCC=1)(
           'h014: rdata<=reads;
           'h040: rdata<=clock_khz;
           'h044: rdata<=snapshot[401:387];
+          'h048: rdata<={31'b0,ref_sync[1]};
           'h80: rdata<=snapshot[31:0];
           'h84: rdata<=snapshot[63:32];
           'h88: rdata<=snapshot[95:64];

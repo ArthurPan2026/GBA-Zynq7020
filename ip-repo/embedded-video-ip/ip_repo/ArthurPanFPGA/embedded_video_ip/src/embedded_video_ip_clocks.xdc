@@ -152,5 +152,20 @@ set_bus_skew -quiet $evip_audio_gain_bus_skew_ns \
   -from [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/src_gain_hold_reg*}] \
   -to [get_cells -quiet -hier -filter {NAME =~ *u_audio_gain_cdc/gain_meta_reg*}]
 
+# Runtime audio control and status are separate held-data handshakes.
+foreach bridge {command_sync status_sync} {
+  set held [get_cells -quiet -hier -filter "NAME =~ *$bridge/src_gain_hold_reg*"]
+  set sampled [get_cells -quiet -hier -filter "NAME =~ *$bridge/gain_meta_reg*"]
+  if {[llength $held] && [llength $sampled]} {
+    set_max_delay -datapath_only 8.000 -from $held -to $sampled
+    set_bus_skew 5.500 -from $held -to $sampled
+  }
+}
+# Limit only the first sampling edge of the three single-bit event chains.
+set evip_audio_events [get_pins -quiet -hier -regexp {.*(measure/edge_sync|u_audio_packet_source/.*req_sync|engine/accept_sync)_reg\[0\]/D}]
+if {[llength $evip_audio_events]} {
+  set_max_delay -datapath_only 6.000 -to $evip_audio_events
+}
+
 # CLKINSEL selects the active MMCM reference only while the MMCM is reset.
 set_false_path -quiet -to [get_pins -quiet -hier -filter {NAME =~ *serializer_mmcm/CLKINSEL}]

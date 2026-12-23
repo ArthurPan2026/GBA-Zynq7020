@@ -162,6 +162,8 @@ typedef struct {
     lv_obj_t *audio_fill;
     lv_obj_t *audio_thumb;
     u8 audio_last_level;
+    u8 audio_last_live;
+    u8 audio_last_target;
     u8 audio_last_mute;
     u8 chinese;
     u16 last_board_buttons;
@@ -266,7 +268,8 @@ static const char *PsAppUi_LedMode(void) {
 }
 
 static const char *PsAppUi_AudioPath(u8 path) {
-    if (path == PS_APP_AUDIO_PATH_I2S_CODEC) return "I2S";
+    if (path == PS_APP_AUDIO_PATH_I2S_CODEC) return UI_TEXT("Jack","耳机");
+    if (path == PS_APP_AUDIO_PATH_BOTH) return UI_TEXT("Jack + HDMI","耳机 + HDMI");
     if (path == PS_APP_AUDIO_PATH_HDMI) return "HDMI";
     return UI_TEXT("N/A", "未知");
 }
@@ -893,9 +896,7 @@ static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
         return;
     }
     PsAppRuntime_GetAudioRouteSnapshot(ctx->runtime, &route);
-    active_path_name = ctx->runtime->audio->mute ? UI_TEXT("Mute", "静音") :
-        route.active_path == PS_APP_AUDIO_PATH_I2S_CODEC ? UI_TEXT("Jack", "耳机") :
-        PsAppUi_AudioPath(route.active_path);
+    active_path_name = PsAppUi_AudioPath(ctx->runtime->audio->target);
     unsigned volume=ctx->runtime->audio->mute ? 0U : ctx->runtime->audio->volume;
     if(s_ps_app_ui_runtime.volume_image && volume!=s_ps_app_ui_runtime.displayed_volume) {
         PsHud_Paint(volume_pixels,HUD_WIDTH,volume,0,16);
@@ -903,7 +904,9 @@ static void PsAppUi_UpdateAudioRouteView(PsAppUiContext *ctx) {
         lv_obj_invalidate(s_ps_app_ui_runtime.volume_image);
     }
     if (s_ps_app_ui_runtime.about_visible && s_ps_app_ui_runtime.system_page==2U &&
-        (s_ps_app_ui_runtime.audio_last_level!=ctx->runtime->audio->volume ||
+        (s_ps_app_ui_runtime.audio_last_live!=ctx->runtime->audio->hdmi_live ||
+         s_ps_app_ui_runtime.audio_last_target!=ctx->runtime->audio->target ||
+         s_ps_app_ui_runtime.audio_last_level!=ctx->runtime->audio->volume ||
          s_ps_app_ui_runtime.audio_last_mute!=ctx->runtime->audio->mute))
         PsAppUi_UpdateSystemPanel(ctx);
     if ((s_ps_app_ui_runtime.audio_route_label != NULL) &&
@@ -2122,19 +2125,26 @@ static void PsAppUi_UpdateSystemPanel(PsAppUiContext *ctx) {
         unsigned level=ctx->runtime->audio->volume;
         unsigned muted=ctx->runtime->audio->mute;
         s_ps_app_ui_runtime.audio_last_level=level;
+        s_ps_app_ui_runtime.audio_last_target=ctx->runtime->audio->target;
+        s_ps_app_ui_runtime.audio_last_live=ctx->runtime->audio->hdmi_live;
         s_ps_app_ui_runtime.audio_last_mute=muted;
-        const char *device=route.active_path==PS_APP_AUDIO_PATH_HDMI ? "HDMI" :
-                            UI_TEXT("Headphones","耳机 J5");
+        const char *device=PsAppUi_AudioPath(route.active_path);
+        const char *keys=PsAppUi_AudioPath(ctx->runtime->audio->target);
         lv_label_set_text(s_ps_app_ui_runtime.about_title_label,UI_TEXT("Audio settings","音频设置"));
-        (void)snprintf(body,sizeof(body),UI_TEXT("%c Output   %s\n%c Volume   < %u%% >\n%c Mute     %s",
-                    "%c 输出设备    %s\n%c 音量        < %u%% >\n%c 静音        %s"),
-                    row==0?'>':' ',device,row==1?'>':' ',level,row==2?'>':' ',
+        (void)snprintf(body,sizeof(body),UI_TEXT("%c Output  %s\n%c %s    < %u%% >\n%c Mute    %s",
+                    "%c 输出设备  %s\n%c %s 音量   < %u%% >\n%c 静音      %s"),
+                    row==0?'>':' ',device,row==1?'>':' ',keys,level,row==2?'>':' ',
                     muted?UI_TEXT("On","开启"):UI_TEXT("Off","关闭"));
-        (void)snprintf(side,sizeof(side),UI_TEXT("Rate   48 kHz\nDepth  24 bit\nStereo\n\n%s","采样率  48 kHz\n位深    24 位\n声道    立体声\n\n%s"),
-                PsAppAudioRouteLogic_IsTransitionInProgress(&route)?UI_TEXT("Switching","切换中"):
-                (muted||!level)?UI_TEXT("[X] Muted","[X] 已静音"):PsAppUi_AudioPath(route.active_path));
-        (void)snprintf(hint,sizeof(hint),UI_TEXT("Up/Down Select  Left/Right Adjust  A Set  B Back",
-                "上下选择   左右调节   A 切换   B 返回"));
+        (void)snprintf(side,sizeof(side),UI_TEXT("Keys   %s\nJack   %u%% %s\nHDMI   %u%% %s\n\n%s",
+            "调节   %s\n耳机   %u%% %s\nHDMI   %u%% %s\n\n%s"),keys,
+            PsSettings_Volume(0),PsSettings_Mute(0)?"[X]":"",
+            PsSettings_Volume(1),PsSettings_Mute(1)?"[X]":"",
+            route.active_path!=0 && !ctx->runtime->audio->hdmi_live ?
+                (ctx->runtime->hdmi && ctx->runtime->hdmi->hpd_level ?
+                 UI_TEXT("Check 48k/24","检查 48k/24") : UI_TEXT("HDMI offline","HDMI 未连接")):"48 kHz  24 bit");
+        (void)snprintf(hint,sizeof(hint),"%s",route.active_path==PS_APP_AUDIO_PATH_BOTH ?
+            UI_TEXT("Volume: A switch keys   Left/Right adjust   B back","音量行 A 切换调节设备   左右调节   B 返回") :
+            UI_TEXT("Up/Down Select  Left/Right Adjust  A Set  B Back","上下选择   左右调节   A 切换   B 返回"));
         unsigned width=294U*level/100U;
         PsAppUi_Width(s_ps_app_ui_runtime.audio_fill,(lv_coord_t)(width?width:1));
         PsAppUi_Pos(s_ps_app_ui_runtime.audio_thumb,(lv_coord_t)(20+width),129);
@@ -2626,7 +2636,11 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                 int next=(int)runtime->audio->volume + delta*(keys->repeating?5:1);
                 if (PsAppRuntime_SetAudioVolume(runtime,(u32)(next<0?0:next>100?100:next))!=XST_SUCCESS)
                     PsAppUi_SetStatus(ctx,UI_TEXT("Volume change failed","音量调节失败"));
-            } else if (row!=0U && (accept || (row==2U && side_edge && mask!=3U))) {
+            } else if (row==1U && accept && runtime->audio->route.active_path==PS_APP_AUDIO_PATH_BOTH) {
+                if (PsAppRuntime_SetAudioTarget(runtime,!runtime->audio->target)!=XST_SUCCESS)
+                    PsAppUi_SetStatus(ctx,UI_TEXT("Switching","切换中"));
+                PsAppUi_UpdateSystemPanel(ctx);
+            } else if ((row==1U && accept) || (row==2U && (accept || (side_edge && mask!=3U)))) {
                 if (PsAppRuntime_SetAudioMute(runtime,!runtime->audio->mute)!=XST_SUCCESS)
                     PsAppUi_SetStatus(ctx,UI_TEXT("Mute change failed","静音切换失败"));
                 PsAppUi_UpdateSystemPanel(ctx);
@@ -2634,8 +2648,7 @@ static void PsAppUi_ProcessMenuInput(PsAppUiContext *ctx) {
                 PsAppAudioRouteState route;
                 u8 target_path;
                 PsAppRuntime_GetAudioRouteSnapshot(runtime, &route);
-                target_path = (route.active_path == (u8)PS_APP_AUDIO_PATH_I2S_CODEC) ?
-                              (u8)PS_APP_AUDIO_PATH_HDMI : (u8)PS_APP_AUDIO_PATH_I2S_CODEC;
+                target_path = (u8)((route.active_path+(mask==2U?2U:1U))%3U);
                 if (PsAppRuntime_RequestAudioOutputPath(runtime, target_path) != XST_SUCCESS) {
                     PsAppUi_SetStatus(ctx, UI_TEXT("Switching audio. Try again shortly.", "正在切换音频，请稍后再试"));
                 }

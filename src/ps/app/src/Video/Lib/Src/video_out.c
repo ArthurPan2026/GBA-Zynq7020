@@ -148,7 +148,9 @@ int VideoOut_GetBuildCapabilities(const VideoOutIo *io,
         capabilities->lpcm_max_channels = 2U;
         capabilities->lpcm_sample_sizes = 0x04U; /* 24-bit LPCM */
         rate_code = (uint8_t)((state >> STATUS_AUDIO_RATE_SHIFT) & 0x07U);
-        switch (rate_code) {
+        if (io->read_reg(io->context, 0x28U) == 0x45560301U)
+            capabilities->lpcm_sample_rates = 0x7fU;
+        else switch (rate_code) {
         case 0U:
             capabilities->lpcm_sample_rates = 0x01U; /* 32 kHz */
             break;
@@ -163,6 +165,12 @@ int VideoOut_GetBuildCapabilities(const VideoOutIo *io,
             break;
         case 4U:
             capabilities->lpcm_sample_rates = 0x40U; /* 192 kHz */
+            break;
+        case 5U:
+            capabilities->lpcm_sample_rates = 0x08U; /* 88.2 kHz */
+            break;
+        case 6U:
+            capabilities->lpcm_sample_rates = 0x20U; /* 176.4 kHz */
             break;
         default:
             return -1;
@@ -461,8 +469,18 @@ int VideoOut_GetStatus(const VideoOutIo *io, VideoOutStatus *status)
         (capabilities.lpcm_sample_rates == 0x01U) ? 32000U :
         (capabilities.lpcm_sample_rates == 0x02U) ? 44100U :
         (capabilities.lpcm_sample_rates == 0x04U) ? 48000U :
+        (capabilities.lpcm_sample_rates == 0x08U) ? 88200U :
+        (capabilities.lpcm_sample_rates == 0x20U) ? 176400U :
         (capabilities.lpcm_sample_rates == 0x10U) ? 96000U :
         (capabilities.lpcm_sample_rates == 0x40U) ? 192000U : 0U;
+    if (capabilities.lpcm_sample_rates == 0x7fU) {
+        static const uint32_t rates[] = {32000,44100,48000,88200,96000,176400,192000,0};
+        uint32_t engine = io->read_reg(io->context, 0x24U);
+        if (!(engine & 0x10000U)) status->hdmi_audio_enabled = 0;
+        if ((io->read_reg(io->context, 0x20U) & 7U) != VIDEO_AUDIO_RUN)
+            control |= CTRL_AUDIO_MUTE;
+        status->audio_sample_rate_hz = (engine & 0x10000U) ? rates[engine & 7U] : 0U;
+    }
     status->audio_muted = (uint8_t)(((control & CTRL_AUDIO_MUTE) != 0U) ||
                                     !status->hdmi_link_mode ||
                                     !status->hdmi_audio_enabled);
@@ -487,5 +505,66 @@ int VideoOut_SetAudioGainQ15(const VideoOutIo *io, uint32_t gain_q15)
     if (!VideoOut_ValidIo(io) || gain_q15 > AUDIO_GAIN_Q15_UNITY)
         return -1;
     io->write_reg(io->context, REG_AUDIO_GAIN_Q15, gain_q15);
+    return 0;
+}
+
+static unsigned VideoOut_Stereo24Mask(const VideoEdidSelection *selection)
+{
+    unsigned i, mask = 0;
+    if (!selection || selection->link_protocol != VIDEO_EDID_LINK_HDMI) return 0;
+    for (i = 0; i < 7; ++i)
+        if (selection->lpcm_channels_by_rate_size[i][2] >= 2U)
+            mask |= 1U << i;
+    return mask;
+}
+
+int VideoOut_BridgeAudioEdid(uint8_t edid[256], const VideoEdidSelection *selection)
+{
+    unsigned i, mask = VideoOut_Stereo24Mask(selection);
+    uint8_t sum = 0;
+    if (!edid || edid[126]!=1 || edid[128]!=2 || edid[129]!=3 ||
+        edid[130]!=28 || edid[148]!=0x23 || edid[149]!=9 ||
+        edid[152]!=0x83 || edid[153]!=1) return -1;
+    for (i=128; i<256; ++i) sum += edid[i];
+    if (sum) return -1;
+    for (i=156; i<255; ++i) if (edid[i]) return -1;
+    edid[131] &= 0xbfU;
+    mask &= edid[150];
+    if (mask && (edid[151] & 4U)) {
+        edid[150] = (uint8_t)mask;
+        edid[151] = 4U;
+    } else {
+        edid[130] = 20;
+        memset(edid+148,0,8);
+    }
+    for (i=128; i<255; ++i) sum -= edid[i];
+    edid[255] = sum;
+    return 0;
+}
+
+int VideoOut_SetAudioStream(const VideoOutIo *io, const VideoEdidSelection *selection,
+                            VideoAudioPolicy policy, unsigned rate_index,
+                            unsigned local_clock, VideoAudioCommand command)
+{
+    static const unsigned fixed_index[] = {0,1,2,4,6,3,5,7};
+    unsigned mask = 0;
+    if (!VideoOut_ValidIo(io) || io->read_reg(io->context, 0x28U) != 0x45560301U ||
+        (unsigned)command > VIDEO_AUDIO_DISABLE || (unsigned)policy > VIDEO_AUDIO_AUTO ||
+        rate_index >= 7U || local_clock > 1U || (local_clock && policy == VIDEO_AUDIO_AUTO))
+        return -1;
+    if (command == VIDEO_AUDIO_STOP) {
+        uint32_t old = io->read_reg(io->context, 0x20U);
+        io->write_reg(io->context, 0x20U, (old & ~7U) | VIDEO_AUDIO_STOP);
+        return 0;
+    }
+    if (command < VIDEO_AUDIO_STOP) {
+        mask = VideoOut_Stereo24Mask(selection);
+        if (policy == VIDEO_AUDIO_FIXED)
+            rate_index = fixed_index[(io->read_reg(io->context, REG_STATUS) >> STATUS_AUDIO_RATE_SHIFT) & 7U];
+        if (!mask || (policy != VIDEO_AUDIO_AUTO && !(mask & (1U << rate_index)))) return -1;
+    }
+    io->write_reg(io->context, 0x20U, (command == VIDEO_AUDIO_DISABLE ? 0U : 0x10000U) |
+                  (mask << 9) | (local_clock << 8) | ((unsigned)policy << 6) |
+                  (rate_index << 3) | (unsigned)command);
     return 0;
 }

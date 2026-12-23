@@ -74,17 +74,17 @@ Y is the key used to open Settings. Hold Y first and use D-pad Up/Down or the le
 
 Hold Y, then START. An amber return arrow and four LEDs indicate progress. Release either key early to cancel. Completion uses the usual unload and save path. Holding LT alone no longer exits. A learned binding takes priority over the Y shortcut. Use the board controls if that key is occupied. The fallback START and SELECT combination remains visible to the game.
 
-## Audio settings (v1.1.13)
+## Audio settings (v1.1.15)
 
 In the library, press Y to open Settings, select the audio entry and press A. Volume is selected by default. Use Up/Down to select a row and B to go back.
 
 | Row | Controls |
 | --- | --- |
-| Output | A or Left/Right switches between HDMI and headphones on J5. Return to the library before changing outputs. |
-| Volume | Tap Left/Right for one percentage point or hold for five points per repeat. A toggles mute. |
+| Output | Use A or Left/Right in the library to select J5, HDMI or both. |
+| Volume | Tap Left/Right for 1% or hold for 5% per repeat. A changes the key target in dual mode and toggles mute in single mode. |
 | Mute | A or Left/Right toggles mute without changing the level. |
 
-HDMI and headphones remember separate levels. Both start at the saved volume when loading a legacy configuration. At 0% the output remains silent even with mute off. Headphones retain the previous 1 dB steps, so some adjacent percentages have the same gain.
+Each output remembers its level and mute. Volume keys follow a single active output. Dual mode defaults to headphones and remembers its target across mode changes and restarts. HDMI disconnects do not redirect volume commands. A zero level is silent.
 
 ## Board volume controls
 

@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 /* Firmware version shown in the system menu. */
-#define PS_APP_VERSION                  "1.1.14"
+#define PS_APP_VERSION                  "1.1.15"
 
 #define PS_APP_FB_REGION_BASE_ADDR      PS_PL_DDR_VIDEO
 #define PS_APP_FB_FRAME_COUNT           3U

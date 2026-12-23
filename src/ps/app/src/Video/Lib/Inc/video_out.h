@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#define VIDEO_OUT_VERSION "2.1.1"
+#define VIDEO_OUT_VERSION "3.0.0"
 
 #define VIDEO_OUT_MODE_VIC_1_MASK  (1U << 0)
 #define VIDEO_OUT_MODE_VIC_4_MASK  (1U << 1)
@@ -146,6 +146,17 @@ int VideoOut_Start(const VideoOutIo *io);
 int VideoOut_Stop(const VideoOutIo *io);
 int VideoOut_GetStatus(const VideoOutIo *io, VideoOutStatus *status);
 int VideoOut_SetAudioMute(const VideoOutIo *io, uint8_t muted);
+/* Narrow the audio blocks of an unmodified EVIP RX EDID template.
+ * This does not negotiate the upstream video formats. */
+int VideoOut_BridgeAudioEdid(uint8_t edid[256], const VideoEdidSelection *selection);
+typedef enum { VIDEO_AUDIO_FIXED, VIDEO_AUDIO_MANUAL, VIDEO_AUDIO_AUTO } VideoAudioPolicy;
+typedef enum { VIDEO_AUDIO_RUN, VIDEO_AUDIO_MUTE, VIDEO_AUDIO_PAUSE,
+               VIDEO_AUDIO_STOP, VIDEO_AUDIO_DISABLE } VideoAudioCommand;
+/* rate_index follows the CTA SAD bit order. Pass the negotiated EDID
+ * selection. STOP and DISABLE also work after unplug with selection=NULL. */
+int VideoOut_SetAudioStream(const VideoOutIo *io, const VideoEdidSelection *selection,
+                            VideoAudioPolicy policy, unsigned rate_index,
+                            unsigned local_clock, VideoAudioCommand command);
 int VideoOut_SetAudioGainQ15(const VideoOutIo *io, uint32_t gain_q15);
 
 #ifdef __cplusplus

@@ -65,6 +65,72 @@ static void bar(uint8_t *levels, unsigned amount) {
     }
 }
 
+/* Only debounced sink changes start an effect. Never replay a hidden event. */
+void PsLed_UpdateDisplay(PsDisplayLed *d, unsigned now, unsigned generation,
+                         PsDisplayPhase phase, unsigned animate) {
+    unsigned connected = phase != DISPLAY_OFFLINE;
+    if (!d->initialized || d->generation != generation || d->connected != connected) {
+        d->event = d->initialized && animate;
+        d->start = now;
+        d->success = now;
+        d->initialized = 1;
+        d->generation = generation;
+        d->connected = connected;
+    } else if (phase == DISPLAY_READY && d->phase != DISPLAY_READY) {
+        d->success = now;
+    }
+    d->phase = phase;
+    if (!animate || phase == DISPLAY_FAILED ||
+        (!connected && now - d->start >= 650) ||
+        (phase == DISPLAY_READY && now - d->start >= 760 && now - d->success >= 400))
+        d->event = 0;
+}
+
+static void display_feedback(uint8_t *l, const PsLedView *v) {
+    const PsDisplayLed *d = &v->display;
+    unsigned t = v->ms - d->start;
+    unsigned full = v->mode == PS_LED_CLASSIC || v->mode == PS_LED_MUSIC;
+    unsigned effect = full && d->event;
+    unsigned success = d->phase == DISPLAY_READY;
+    if (success && (!d->event || v->mode == PS_LED_DIAGNOSTIC)) return;
+    if (v->mode == PS_LED_MINIMAL && d->connected && !success &&
+        d->phase != DISPLAY_FAILED) {
+        l[4] = l[5] = l[6] = 0;
+        return;
+    }
+    l[4] = l[5] = l[6] = 0;
+    if (d->phase == DISPLAY_FAILED) {
+        unsigned p = v->ms % 2200;
+        if (p < 300 || (p >= 550 && p < 850)) l[4] = 7;
+    } else if (!d->connected) {
+        if (!effect) { l[4] = 4; l[5] = 1; }
+        else if (t < 150 || t >= 250) {
+            unsigned fade = t > 400 ? t - 400 : 0;
+            l[4] = 7 - fade * 3 / 250;
+            l[5] = 3 - fade * 2 / 250;
+        }
+    } else if (effect && t < 140) {
+        l[6] = 7;
+    } else if (d->phase == DISPLAY_DETECT) {
+        unsigned p = t % 1000;
+        l[6] = full ? 1 + (p <= 500 ? p : 1000-p) * 6 / 500 : 7;
+    } else if (d->phase == DISPLAY_CONFIG) {
+        l[5] = 3; l[6] = 7;
+    } else if (!success || (effect && t < 320)) {
+        l[5] = l[6] = 7;
+    } else {
+        l[5] = 7;
+    }
+    if (effect && !v->loading && !(v->game && v->exit_progress)) {
+        unsigned middle = !d->connected ? t < 400 : t >= 140;
+        unsigned outer = !d->connected ? t < 150 : success && t >= 320;
+        if (success && t >= 620 && v->ms - d->success >= 260)
+            middle = outer = 0;
+        l[0] = l[3] = outer ? 7 : 0;
+        l[1] = l[2] = middle ? 7 : 0;
+    }
+}
+
 uint32_t PsLed_Render(const PsLedView *v) {
     uint8_t l[10] = {0};
     unsigned phase = v->ms / 250 % 12;
@@ -99,7 +165,7 @@ uint32_t PsLed_Render(const PsLedView *v) {
                 bar(l, x >= 16384 ? 28 : x >= 4096 ? 14 + (x-4096)/878 : x*14/4096);
             }
         }
-        if (!v->video_ok) l[4] = 7;
+        display_feedback(l, v);
         if (v->cart == CART_FAILURE) l[7] = 7;
         else if (v->cart == CART_WRITE) { l[7] = 7; l[8] = 3; }
         else if (v->cart == CART_OK) l[8] = 7;

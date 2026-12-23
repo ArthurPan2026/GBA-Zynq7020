@@ -572,6 +572,7 @@ static void PsAppHdmiLink_QueueVideoProfileAtEdge(PsAppHdmiLinkContext *ctx,
     state->selected_vic = profile->vic;
     state->video_mode_request_generation = state->sink_generation;
     state->video_mode_request_hpd_edge_generation = hpd_edge_generation;
+    state->video_frame_confirmed = 0U;
     state->video_mode_apply_pending = 1U;
     state->video_mode_commit_sent = reuse;
     state->video_frame_sampled = reuse;
@@ -826,6 +827,7 @@ static void PsAppHdmiLink_ServiceVideoMode(PsAppHdmiLinkContext *ctx, u32 now_ti
         }
         state->video_mode_apply_pending = 0U;
         state->video_mode_commit_sent = 0U;
+        state->video_frame_confirmed = state->video_mode_present_after;
         state->present_enable = state->video_mode_present_after;
         /* The successful VideoOut_ConfigureMode commit already contains the
          * selected DVI/HDMI framing and audio policy. */
@@ -1142,6 +1144,7 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
         rejected_modes = 0U;
         preview_pending = 0U;
         state->hpd_level = 0U;
+        state->video_frame_confirmed = 0U;
         state->sink_generation = state->hpd_debounce.generation;
         state->last_hpd_change_tick = now_tick;
         state->edid_read_fail_count = 0U;
@@ -1181,6 +1184,7 @@ void PsAppHdmiLink_Service(PsAppHdmiLinkContext *ctx) {
 
     if (hpd_result == PS_APP_HDMI_HPD_RISING) {
         state->hpd_level = 1U;
+        state->video_frame_confirmed = 0U;
         state->sink_generation = state->hpd_debounce.generation;
         state->last_hpd_change_tick = now_tick;
         state->edid_read_fail_count = 0U;

@@ -6,6 +6,29 @@ enum { HUD_WIDTH=80, HUD_HEIGHT=14 };
 void PsHud_Exit(unsigned progress);
 void PsHud_Game(uint32_t *frame,unsigned stride_bytes);
 
+/* Five-row pixel labels for the native 240-wide game canvas. */
+static inline void PsHud_Target(uint32_t *dst,unsigned stride,unsigned hdmi,unsigned alpha) {
+    static const unsigned char rows[2][5][4]={
+        {{0,5,6,0},{0,5,5,0},{0,7,6,0},{0,5,4,0},{0,5,4,0}},
+        {{5,6,17,7},{5,5,27,2},{7,5,21,2},{5,5,17,2},{5,6,17,7}}
+    };
+    for(unsigned y=0;y<14;y++) for(unsigned x=0;x<20;x++) {
+        unsigned color=(!x || !y || y==13) ? 0x314d3a : 0x14221b;
+        if(y>=4 && y<9) {
+            for(unsigned k=0;k<4;k++) {
+                unsigned w=k==2 && hdmi ? 5 : 3;
+                unsigned begin=2+k*4+(k==3 && hdmi ? 2 : 0);
+                if(x>=begin && x<begin+w &&
+                   (rows[!!hdmi][y-4][k] & (1U<<(begin+w-1-x)))) color=0xf2f7e8;
+            }
+        }
+        uint32_t old=dst[y*stride+x];
+        unsigned rb=0xff00ff,g=0xff00;
+        dst[y*stride+x]=((((color&rb)*alpha+(old&rb)*(16-alpha))>>4)&rb) |
+                        ((((color&g)*alpha+(old&g)*(16-alpha))>>4)&g);
+    }
+}
+
 static inline void PsHud_Paint(uint32_t *dst,unsigned stride,unsigned level,
                                unsigned returning,unsigned alpha) {
     if(!alpha || stride<HUD_WIDTH || !dst) return;

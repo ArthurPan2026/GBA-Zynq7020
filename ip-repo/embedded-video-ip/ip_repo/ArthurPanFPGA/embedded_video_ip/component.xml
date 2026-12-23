@@ -3,7 +3,7 @@
   <spirit:vendor>ArthurPanFPGA</spirit:vendor>
   <spirit:library>video</spirit:library>
   <spirit:name>embedded_video_ip</spirit:name>
-  <spirit:version>2.1</spirit:version>
+  <spirit:version>3.0</spirit:version>
   <spirit:busInterfaces>
     <spirit:busInterface>
       <spirit:name>tmds_rx</spirit:name>
@@ -217,6 +217,14 @@
           </spirit:logicalPort>
           <spirit:physicalPort>
             <spirit:name>s_axis_audio_pcm_tdata</spirit:name>
+          </spirit:physicalPort>
+        </spirit:portMap>
+        <spirit:portMap>
+          <spirit:logicalPort>
+            <spirit:name>TUSER</spirit:name>
+          </spirit:logicalPort>
+          <spirit:physicalPort>
+            <spirit:name>s_axis_audio_pcm_tuser</spirit:name>
           </spirit:physicalPort>
         </spirit:portMap>
         <spirit:portMap>
@@ -485,7 +493,7 @@
       <spirit:parameters>
         <spirit:parameter>
           <spirit:name>ASSOCIATED_BUSIF</spirit:name>
-          <spirit:value spirit:id="BUSIFPARAM_VALUE.ACLK.ASSOCIATED_BUSIF">S_AXI:S_AXIS_VIDEO</spirit:value>
+          <spirit:value spirit:id="BUSIFPARAM_VALUE.ACLK.ASSOCIATED_BUSIF">S_AXI:S_AXIS_VIDEO:M_AXIS_AUDIO_PCM</spirit:value>
         </spirit:parameter>
         <spirit:parameter>
           <spirit:name>FREQ_HZ</spirit:name>
@@ -581,7 +589,7 @@
         </spirit:parameter>
         <spirit:parameter>
           <spirit:name>ASSOCIATED_BUSIF</spirit:name>
-          <spirit:value spirit:id="BUSIFPARAM_VALUE.RX_AXIS_CLK.ASSOCIATED_BUSIF">M_AXIS_VIDEO:M_AXIS_AUDIO_PCM</spirit:value>
+          <spirit:value spirit:id="BUSIFPARAM_VALUE.RX_AXIS_CLK.ASSOCIATED_BUSIF">M_AXIS_VIDEO</spirit:value>
         </spirit:parameter>
       </spirit:parameters>
       <spirit:vendorExtensions>
@@ -672,7 +680,7 @@
         <spirit:parameters>
           <spirit:parameter>
             <spirit:name>viewChecksum</spirit:name>
-            <spirit:value>6e2b0429</spirit:value>
+            <spirit:value>1091e0ee</spirit:value>
           </spirit:parameter>
         </spirit:parameters>
       </spirit:view>
@@ -688,7 +696,7 @@
         <spirit:parameters>
           <spirit:parameter>
             <spirit:name>viewChecksum</spirit:name>
-            <spirit:value>04856a21</spirit:value>
+            <spirit:value>68b4da5c</spirit:value>
           </spirit:parameter>
         </spirit:parameters>
       </spirit:view>
@@ -702,7 +710,7 @@
         <spirit:parameters>
           <spirit:parameter>
             <spirit:name>viewChecksum</spirit:name>
-            <spirit:value>6d4d73e3</spirit:value>
+            <spirit:value>b84c4359</spirit:value>
           </spirit:parameter>
         </spirit:parameters>
       </spirit:view>
@@ -891,6 +899,113 @@
           <xilinx:portInfo>
             <xilinx:enablement>
               <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.audio_pcm_clk" xilinx:dependency="($DIRECTION == 0) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0)">true</xilinx:isEnabled>
+            </xilinx:enablement>
+          </xilinx:portInfo>
+        </spirit:vendorExtensions>
+      </spirit:port>
+      <spirit:port>
+        <spirit:name>audio_ref_ce</spirit:name>
+        <spirit:wire>
+          <spirit:direction>in</spirit:direction>
+          <spirit:wireTypeDefs>
+            <spirit:wireTypeDef>
+              <spirit:typeName>wire</spirit:typeName>
+              <spirit:viewNameRef>xilinx_anylanguagesynthesis</spirit:viewNameRef>
+              <spirit:viewNameRef>xilinx_anylanguagebehavioralsimulation</spirit:viewNameRef>
+            </spirit:wireTypeDef>
+          </spirit:wireTypeDefs>
+        </spirit:wire>
+        <spirit:vendorExtensions>
+          <xilinx:portInfo>
+            <xilinx:enablement>
+              <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.audio_ref_ce" xilinx:dependency="($DIRECTION == 0) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0) and (($EXTERNAL_AUDIO_REF == 1) or ($MANAGED_AUDIO == 1))">false</xilinx:isEnabled>
+            </xilinx:enablement>
+          </xilinx:portInfo>
+        </spirit:vendorExtensions>
+      </spirit:port>
+      <spirit:port>
+        <spirit:name>audio_ref_valid</spirit:name>
+        <spirit:wire>
+          <spirit:direction>in</spirit:direction>
+          <spirit:wireTypeDefs>
+            <spirit:wireTypeDef>
+              <spirit:typeName>wire</spirit:typeName>
+              <spirit:viewNameRef>xilinx_anylanguagesynthesis</spirit:viewNameRef>
+              <spirit:viewNameRef>xilinx_anylanguagebehavioralsimulation</spirit:viewNameRef>
+            </spirit:wireTypeDef>
+          </spirit:wireTypeDefs>
+        </spirit:wire>
+        <spirit:vendorExtensions>
+          <xilinx:portInfo>
+            <xilinx:enablement>
+              <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.audio_ref_valid" xilinx:dependency="($DIRECTION == 0) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0) and ($MANAGED_AUDIO == 1)">false</xilinx:isEnabled>
+            </xilinx:enablement>
+          </xilinx:portInfo>
+        </spirit:vendorExtensions>
+      </spirit:port>
+      <spirit:port>
+        <spirit:name>audio_sync_ack</spirit:name>
+        <spirit:wire>
+          <spirit:direction>in</spirit:direction>
+          <spirit:wireTypeDefs>
+            <spirit:wireTypeDef>
+              <spirit:typeName>wire</spirit:typeName>
+              <spirit:viewNameRef>xilinx_anylanguagesynthesis</spirit:viewNameRef>
+              <spirit:viewNameRef>xilinx_anylanguagebehavioralsimulation</spirit:viewNameRef>
+            </spirit:wireTypeDef>
+          </spirit:wireTypeDefs>
+        </spirit:wire>
+        <spirit:vendorExtensions>
+          <xilinx:portInfo>
+            <xilinx:enablement>
+              <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.audio_sync_ack" xilinx:dependency="($DIRECTION == 0) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0) and ($MANAGED_AUDIO == 1)">false</xilinx:isEnabled>
+            </xilinx:enablement>
+          </xilinx:portInfo>
+        </spirit:vendorExtensions>
+      </spirit:port>
+      <spirit:port>
+        <spirit:name>audio_sync_req</spirit:name>
+        <spirit:wire>
+          <spirit:direction>out</spirit:direction>
+          <spirit:wireTypeDefs>
+            <spirit:wireTypeDef>
+              <spirit:typeName>wire</spirit:typeName>
+              <spirit:viewNameRef>xilinx_anylanguagesynthesis</spirit:viewNameRef>
+              <spirit:viewNameRef>xilinx_anylanguagebehavioralsimulation</spirit:viewNameRef>
+            </spirit:wireTypeDef>
+          </spirit:wireTypeDefs>
+        </spirit:wire>
+        <spirit:vendorExtensions>
+          <xilinx:portInfo>
+            <xilinx:enablement>
+              <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.audio_sync_req" xilinx:dependency="($DIRECTION == 0) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0) and ($MANAGED_AUDIO == 1)">false</xilinx:isEnabled>
+            </xilinx:enablement>
+          </xilinx:portInfo>
+        </spirit:vendorExtensions>
+      </spirit:port>
+      <spirit:port>
+        <spirit:name>s_axis_audio_pcm_tuser</spirit:name>
+        <spirit:wire>
+          <spirit:direction>in</spirit:direction>
+          <spirit:vector>
+            <spirit:left spirit:format="long">31</spirit:left>
+            <spirit:right spirit:format="long">0</spirit:right>
+          </spirit:vector>
+          <spirit:wireTypeDefs>
+            <spirit:wireTypeDef>
+              <spirit:typeName>wire</spirit:typeName>
+              <spirit:viewNameRef>xilinx_anylanguagesynthesis</spirit:viewNameRef>
+              <spirit:viewNameRef>xilinx_anylanguagebehavioralsimulation</spirit:viewNameRef>
+            </spirit:wireTypeDef>
+          </spirit:wireTypeDefs>
+          <spirit:driver>
+            <spirit:defaultValue spirit:format="long">0</spirit:defaultValue>
+          </spirit:driver>
+        </spirit:wire>
+        <spirit:vendorExtensions>
+          <xilinx:portInfo>
+            <xilinx:enablement>
+              <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.s_axis_audio_pcm_tuser" xilinx:dependency="($DIRECTION == 0) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0) and ($MANAGED_AUDIO == 1) and ($AUDIO_TAGGED == 1)">false</xilinx:isEnabled>
             </xilinx:enablement>
           </xilinx:portInfo>
         </spirit:vendorExtensions>
@@ -1720,6 +1835,46 @@
           </xilinx:portInfo>
         </spirit:vendorExtensions>
       </spirit:port>
+      <spirit:port>
+        <spirit:name>rx_audio_ref_ce</spirit:name>
+        <spirit:wire>
+          <spirit:direction>out</spirit:direction>
+          <spirit:wireTypeDefs>
+            <spirit:wireTypeDef>
+              <spirit:typeName>wire</spirit:typeName>
+              <spirit:viewNameRef>xilinx_anylanguagesynthesis</spirit:viewNameRef>
+              <spirit:viewNameRef>xilinx_anylanguagebehavioralsimulation</spirit:viewNameRef>
+            </spirit:wireTypeDef>
+          </spirit:wireTypeDefs>
+        </spirit:wire>
+        <spirit:vendorExtensions>
+          <xilinx:portInfo>
+            <xilinx:enablement>
+              <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.rx_audio_ref_ce" xilinx:dependency="($DIRECTION == 1) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0)">false</xilinx:isEnabled>
+            </xilinx:enablement>
+          </xilinx:portInfo>
+        </spirit:vendorExtensions>
+      </spirit:port>
+      <spirit:port>
+        <spirit:name>rx_audio_ref_valid</spirit:name>
+        <spirit:wire>
+          <spirit:direction>out</spirit:direction>
+          <spirit:wireTypeDefs>
+            <spirit:wireTypeDef>
+              <spirit:typeName>wire</spirit:typeName>
+              <spirit:viewNameRef>xilinx_anylanguagesynthesis</spirit:viewNameRef>
+              <spirit:viewNameRef>xilinx_anylanguagebehavioralsimulation</spirit:viewNameRef>
+            </spirit:wireTypeDef>
+          </spirit:wireTypeDefs>
+        </spirit:wire>
+        <spirit:vendorExtensions>
+          <xilinx:portInfo>
+            <xilinx:enablement>
+              <xilinx:isEnabled xilinx:resolve="dependent" xilinx:id="PORT_ENABLEMENT.rx_audio_ref_valid" xilinx:dependency="($DIRECTION == 1) and ($ENABLE_HDMI_AUDIO == 1) and ($DVI_ONLY == 0)">false</xilinx:isEnabled>
+            </xilinx:enablement>
+          </xilinx:portInfo>
+        </spirit:vendorExtensions>
+      </spirit:port>
     </spirit:ports>
     <spirit:modelParameters>
       <spirit:modelParameter xsi:type="spirit:nameValueTypeType" spirit:dataType="integer">
@@ -1768,6 +1923,31 @@
         <spirit:value spirit:format="long" spirit:resolve="generated" spirit:id="MODELPARAM_VALUE.AUDIO_SAMPLE_RATE_HZ">48000</spirit:value>
       </spirit:modelParameter>
       <spirit:modelParameter spirit:dataType="integer">
+        <spirit:name>EXTERNAL_AUDIO_REF</spirit:name>
+        <spirit:displayName>External Audio Ref</spirit:displayName>
+        <spirit:value spirit:format="long" spirit:resolve="generated" spirit:id="MODELPARAM_VALUE.EXTERNAL_AUDIO_REF">0</spirit:value>
+      </spirit:modelParameter>
+      <spirit:modelParameter spirit:dataType="integer">
+        <spirit:name>MANAGED_AUDIO</spirit:name>
+        <spirit:displayName>Managed Audio</spirit:displayName>
+        <spirit:value spirit:format="long" spirit:resolve="generated" spirit:id="MODELPARAM_VALUE.MANAGED_AUDIO">0</spirit:value>
+      </spirit:modelParameter>
+      <spirit:modelParameter spirit:dataType="integer">
+        <spirit:name>AUDIO_REALTIME</spirit:name>
+        <spirit:displayName>Audio Realtime</spirit:displayName>
+        <spirit:value spirit:format="long" spirit:resolve="generated" spirit:id="MODELPARAM_VALUE.AUDIO_REALTIME">0</spirit:value>
+      </spirit:modelParameter>
+      <spirit:modelParameter spirit:dataType="integer">
+        <spirit:name>AUDIO_STOP_ON_LOSS</spirit:name>
+        <spirit:displayName>Audio Stop On Loss</spirit:displayName>
+        <spirit:value spirit:format="long" spirit:resolve="generated" spirit:id="MODELPARAM_VALUE.AUDIO_STOP_ON_LOSS">0</spirit:value>
+      </spirit:modelParameter>
+      <spirit:modelParameter spirit:dataType="integer">
+        <spirit:name>AUDIO_TAGGED</spirit:name>
+        <spirit:displayName>Audio Tagged</spirit:displayName>
+        <spirit:value spirit:format="long" spirit:resolve="generated" spirit:id="MODELPARAM_VALUE.AUDIO_TAGGED">0</spirit:value>
+      </spirit:modelParameter>
+      <spirit:modelParameter spirit:dataType="integer">
         <spirit:name>COLORIMETRY</spirit:name>
         <spirit:displayName>Colorimetry</spirit:displayName>
         <spirit:value spirit:format="long" spirit:resolve="generated" spirit:id="MODELPARAM_VALUE.COLORIMETRY">0</spirit:value>
@@ -1808,11 +1988,13 @@
       <spirit:enumeration spirit:text="On">1</spirit:enumeration>
     </spirit:choice>
     <spirit:choice>
-      <spirit:name>choice_pairs_72329905</spirit:name>
+      <spirit:name>choice_pairs_4d49d66c</spirit:name>
       <spirit:enumeration spirit:text="32 kHz">32000</spirit:enumeration>
       <spirit:enumeration spirit:text="44.1 kHz">44100</spirit:enumeration>
       <spirit:enumeration spirit:text="48 kHz">48000</spirit:enumeration>
+      <spirit:enumeration spirit:text="88.2 kHz">88200</spirit:enumeration>
       <spirit:enumeration spirit:text="96 kHz">96000</spirit:enumeration>
+      <spirit:enumeration spirit:text="176.4 kHz">176400</spirit:enumeration>
       <spirit:enumeration spirit:text="192 kHz">192000</spirit:enumeration>
     </spirit:choice>
     <spirit:choice>
@@ -1887,6 +2069,21 @@
       </spirit:file>
       <spirit:file>
         <spirit:name>src/embedded_video_ip_reset_sync.sv</spirit:name>
+        <spirit:fileType>systemVerilogSource</spirit:fileType>
+        <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
+      </spirit:file>
+      <spirit:file>
+        <spirit:name>src/evip_audio_engine.sv</spirit:name>
+        <spirit:fileType>systemVerilogSource</spirit:fileType>
+        <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
+      </spirit:file>
+      <spirit:file>
+        <spirit:name>src/evip_audio_playout.sv</spirit:name>
+        <spirit:fileType>systemVerilogSource</spirit:fileType>
+        <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
+      </spirit:file>
+      <spirit:file>
+        <spirit:name>src/evip_rate_monitor.sv</spirit:name>
         <spirit:fileType>systemVerilogSource</spirit:fileType>
         <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
       </spirit:file>
@@ -2003,7 +2200,7 @@
       <spirit:file>
         <spirit:name>src/embedded_video_ip_top.v</spirit:name>
         <spirit:fileType>verilogSource</spirit:fileType>
-        <spirit:userFileType>CHECKSUM_390515ca</spirit:userFileType>
+        <spirit:userFileType>CHECKSUM_02e58db2</spirit:userFileType>
         <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
       </spirit:file>
       <spirit:file>
@@ -2055,6 +2252,21 @@
       </spirit:file>
       <spirit:file>
         <spirit:name>src/embedded_video_ip_reset_sync.sv</spirit:name>
+        <spirit:fileType>systemVerilogSource</spirit:fileType>
+        <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
+      </spirit:file>
+      <spirit:file>
+        <spirit:name>src/evip_audio_engine.sv</spirit:name>
+        <spirit:fileType>systemVerilogSource</spirit:fileType>
+        <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
+      </spirit:file>
+      <spirit:file>
+        <spirit:name>src/evip_audio_playout.sv</spirit:name>
+        <spirit:fileType>systemVerilogSource</spirit:fileType>
+        <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
+      </spirit:file>
+      <spirit:file>
+        <spirit:name>src/evip_rate_monitor.sv</spirit:name>
         <spirit:fileType>systemVerilogSource</spirit:fileType>
         <spirit:userFileType>IMPORTED_FILE</spirit:userFileType>
       </spirit:file>
@@ -2189,7 +2401,7 @@
       <spirit:file>
         <spirit:name>xgui/embedded_video_ip_top_v1_0.tcl</spirit:name>
         <spirit:fileType>tclSource</spirit:fileType>
-        <spirit:userFileType>CHECKSUM_c8822cf8</spirit:userFileType>
+        <spirit:userFileType>CHECKSUM_45862695</spirit:userFileType>
         <spirit:userFileType>XGUI_VERSION_2</spirit:userFileType>
       </spirit:file>
     </spirit:fileSet>
@@ -2201,7 +2413,7 @@
       </spirit:file>
     </spirit:fileSet>
 </spirit:fileSets>
-  <spirit:description>EmbeddedVideoIP 2.1.1: Static HDMI/DVI TX or RX with AXI4-Stream video and optional PCM.</spirit:description>
+  <spirit:description>EmbeddedVideoIP 3.0.0: Static HDMI/DVI TX or RX with AXI4-Stream video and optional PCM.</spirit:description>
   <spirit:parameters>
     <spirit:parameter>
       <spirit:name>DIRECTION</spirit:name>
@@ -2246,7 +2458,32 @@
     <spirit:parameter>
       <spirit:name>AUDIO_SAMPLE_RATE_HZ</spirit:name>
       <spirit:displayName>Audio Sample Rate Hz</spirit:displayName>
-      <spirit:value spirit:format="long" spirit:resolve="user" spirit:id="PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ" spirit:choiceRef="choice_pairs_72329905">48000</spirit:value>
+      <spirit:value spirit:format="long" spirit:resolve="user" spirit:id="PARAM_VALUE.AUDIO_SAMPLE_RATE_HZ" spirit:choiceRef="choice_pairs_4d49d66c">48000</spirit:value>
+    </spirit:parameter>
+    <spirit:parameter>
+      <spirit:name>EXTERNAL_AUDIO_REF</spirit:name>
+      <spirit:displayName>External Audio Ref</spirit:displayName>
+      <spirit:value spirit:format="long" spirit:resolve="user" spirit:id="PARAM_VALUE.EXTERNAL_AUDIO_REF" spirit:choiceRef="choice_pairs_4cd72aff">0</spirit:value>
+    </spirit:parameter>
+    <spirit:parameter>
+      <spirit:name>MANAGED_AUDIO</spirit:name>
+      <spirit:displayName>Managed Audio</spirit:displayName>
+      <spirit:value spirit:format="long" spirit:resolve="user" spirit:id="PARAM_VALUE.MANAGED_AUDIO" spirit:choiceRef="choice_pairs_4cd72aff">0</spirit:value>
+    </spirit:parameter>
+    <spirit:parameter>
+      <spirit:name>AUDIO_REALTIME</spirit:name>
+      <spirit:displayName>Audio Realtime</spirit:displayName>
+      <spirit:value spirit:format="long" spirit:resolve="user" spirit:id="PARAM_VALUE.AUDIO_REALTIME" spirit:choiceRef="choice_pairs_4cd72aff">0</spirit:value>
+    </spirit:parameter>
+    <spirit:parameter>
+      <spirit:name>AUDIO_STOP_ON_LOSS</spirit:name>
+      <spirit:displayName>Audio Stop On Loss</spirit:displayName>
+      <spirit:value spirit:format="long" spirit:resolve="user" spirit:id="PARAM_VALUE.AUDIO_STOP_ON_LOSS" spirit:choiceRef="choice_pairs_4cd72aff">0</spirit:value>
+    </spirit:parameter>
+    <spirit:parameter>
+      <spirit:name>AUDIO_TAGGED</spirit:name>
+      <spirit:displayName>Audio Tagged</spirit:displayName>
+      <spirit:value spirit:format="long" spirit:resolve="user" spirit:id="PARAM_VALUE.AUDIO_TAGGED" spirit:choiceRef="choice_pairs_4cd72aff">0</spirit:value>
     </spirit:parameter>
     <spirit:parameter>
       <spirit:name>COLORIMETRY</spirit:name>
@@ -2271,24 +2508,24 @@
       <xilinx:taxonomies>
         <xilinx:taxonomy>/Video</xilinx:taxonomy>
       </xilinx:taxonomies>
-      <xilinx:displayName>EmbeddedVideoIP 2.1.1</xilinx:displayName>
+      <xilinx:displayName>EmbeddedVideoIP 3.0.0</xilinx:displayName>
       <xilinx:definitionSource>package_project</xilinx:definitionSource>
       <xilinx:xpmLibraries>
         <xilinx:xpmLibrary>XPM_CDC</xilinx:xpmLibrary>
         <xilinx:xpmLibrary>XPM_FIFO</xilinx:xpmLibrary>
       </xilinx:xpmLibraries>
       <xilinx:vendorDisplayName>ArthurPanFPGA</xilinx:vendorDisplayName>
-      <xilinx:coreRevision>7</xilinx:coreRevision>
-      <xilinx:coreCreationDateTime>2026-12-21T11:36:37Z</xilinx:coreCreationDateTime>
+      <xilinx:coreRevision>1</xilinx:coreRevision>
+      <xilinx:coreCreationDateTime>2026-12-21T23:10:50Z</xilinx:coreCreationDateTime>
     </xilinx:coreExtensions>
     <xilinx:packagingInfo>
       <xilinx:xilinxVersion>2025.2.1</xilinx:xilinxVersion>
-      <xilinx:checksum xilinx:scope="busInterfaces" xilinx:value="9947d22c"/>
+      <xilinx:checksum xilinx:scope="busInterfaces" xilinx:value="db6246da"/>
       <xilinx:checksum xilinx:scope="memoryMaps" xilinx:value="6a6443ca"/>
-      <xilinx:checksum xilinx:scope="fileGroups" xilinx:value="139f0f85"/>
-      <xilinx:checksum xilinx:scope="ports" xilinx:value="3d137cf5"/>
-      <xilinx:checksum xilinx:scope="hdlParameters" xilinx:value="36991179"/>
-      <xilinx:checksum xilinx:scope="parameters" xilinx:value="a72deef9"/>
+      <xilinx:checksum xilinx:scope="fileGroups" xilinx:value="61ab6601"/>
+      <xilinx:checksum xilinx:scope="ports" xilinx:value="bdcbcb3c"/>
+      <xilinx:checksum xilinx:scope="hdlParameters" xilinx:value="8c5834f9"/>
+      <xilinx:checksum xilinx:scope="parameters" xilinx:value="4204c082"/>
     </xilinx:packagingInfo>
   </spirit:vendorExtensions>
 </spirit:component>

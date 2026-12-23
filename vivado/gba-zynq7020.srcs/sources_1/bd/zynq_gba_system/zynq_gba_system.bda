@@ -280,7 +280,7 @@
                 "SX": "/hdmi_video_pipeline",
                 "SI": "s_axi",
                 "SS": "reg0",
-                "SV": "ArthurPanFPGA:video:embedded_video_ip:2.1",
+                "SV": "ArthurPanFPGA:video:embedded_video_ip:3.0",
                 "TM": "both",
                 "TU": "register"
             },

@@ -9,6 +9,7 @@ module embedded_video_ip_axis_core #(
   parameter int unsigned MAX_INPUT_HEIGHT = 480,
   parameter logic [8:0] OUTPUT_MODE_MASK = 9'h1ff,
   parameter bit DVI_ONLY = 1'b0,
+  parameter bit MANAGED_AUDIO = 1'b0,
   parameter bit ENABLE_HDMI_AUDIO = 1'b0,
   parameter int unsigned AUDIO_SAMPLE_RATE_HZ = 48000
 ) (
@@ -45,6 +46,8 @@ module embedded_video_ip_axis_core #(
   input  logic s_axi_rready,
 
   output logic hdmi_audio_enable,
+  output logic [16:0] audio_command,
+  input logic [16:0] audio_engine_status,
   output logic hdmi_link_mode,
   output logic output_color_ycbcr,
   output logic audio_mute,
@@ -200,11 +203,16 @@ module embedded_video_ip_axis_core #(
       48000: status_value[24:22] = 3'd2;
       96000: status_value[24:22] = 3'd3;
       192000: status_value[24:22] = 3'd4;
+      88200: status_value[24:22] = 3'd5;
+      176400: status_value[24:22] = 3'd6;
       default: status_value[24:22] = 3'd7;
     endcase
 
     case (s_axi_araddr)
       'h1c: read_value = {23'd0, OUTPUT_MODE_MASK};
+      'h20: read_value = {15'd0,audio_command};
+      'h24: read_value = {15'd0,audio_engine_status};
+      'h28: read_value = {24'h455603,7'd0,MANAGED_AUDIO};
       REG_CONTROL: read_value = control_reg;
       REG_INPUT_SIZE: read_value = input_size_reg;
       REG_STATUS: read_value = status_value;
@@ -225,6 +233,7 @@ module embedded_video_ip_axis_core #(
       input_size_reg <= {16'd480, 16'd640};
       size_modes <= matching_modes({16'd480, 16'd640});
       audio_gain_reg <= 17'd32768;
+      audio_command <= 0;
       audio_underflow_sticky <= 1'b0;
       audio_overflow_sticky <= 1'b0;
       aw_saved <= 1'b0;
@@ -259,6 +268,14 @@ module embedded_video_ip_axis_core #(
         s_axi_bvalid <= 1'b1;
         bresp_reg <= 2'b00;
         case (write_addr)
+          'h20: begin
+            if (!MANAGED_AUDIO || !ENABLE_HDMI_AUDIO || DVI_ONLY || write_strb!=4'hf ||
+                write_data[31:17]!=0 || write_data[2:0]>4 ||
+                write_data[7:6]==3 || (write_data[7:6]==2 && write_data[8]) ||
+                (write_data[7:6]==1 && write_data[5:3]==7))
+              bresp_reg <= 2'b10;
+            else audio_command <= write_data[16:0];
+          end
           REG_CONTROL: begin
             logic config_fields_changed;
             logic candidate_ok;
@@ -383,7 +400,9 @@ module embedded_video_ip_axis_core #(
         (AUDIO_SAMPLE_RATE_HZ != 44100) &&
         (AUDIO_SAMPLE_RATE_HZ != 48000) &&
         (AUDIO_SAMPLE_RATE_HZ != 96000) &&
+        (AUDIO_SAMPLE_RATE_HZ != 88200) &&
+        (AUDIO_SAMPLE_RATE_HZ != 176400) &&
         (AUDIO_SAMPLE_RATE_HZ != 192000))
-      $fatal(1, "HDMI audio supports 32, 44.1, 48, 96 or 192 kHz in this release");
+      $fatal(1, "Unsupported HDMI LPCM sample rate");
   end
 endmodule

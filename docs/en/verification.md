@@ -2,6 +2,26 @@
 
 **English** · [简体中文](../zh-CN/verification.md) · [Home](../../README.md)
 
+## v1.1.15 Dual audio and HDMI indicators
+
+The application and bitstream ran over JTAG. QSPI cold boot is unverified. Eight serializer clock endpoints have −0.320 ns minimum period slack at 1080p60. Use 720p60 for timing margin.
+
+| Artifact | FPGAFlow | SHA-256 |
+|---|---|---|
+| bitstream.bit | `20261223T010238Z-385a98bbb9` | `df220403711e913b1dfe32bb68322a1b2e5d33c02d072ed409ebedd1e07954da` |
+| app.elf | `20261223T020607Z-92849f8093` | `ea2d86c05a3d234f54c255cb4c0814737340f1270f3a8eaeafea30b9951c5f78` |
+| BOOT.BIN | `20261223T030335Z-d3f7aba649` | `4d39678b9465a9007e412b192c30af80df5acd8ff1dc7b63d48e31f026142d60` |
+
+The Zybo Z7-20 ran a temporary JTAG image with EAIP 1.2.0 and EVIP 3.0.0. No flash write. The original HDMI-only preference and both levels were restored.
+
+- HDMI indicators, application run `20261223T020607Z-92849f8093`. With the same bitstream, one physical unplug/replug at 1080p60 in the menu (Classic, 25%, HDMI only) was confirmed visually and through UART. Sink generations advanced from 1 to 2 to 3. The bar contracted, expanded and returned to idle. After recovery, frame errors, HDMI audio underflow, overflow and PHY errors were zero. Host tests covered delayed frames, rapid reconnection, timer wrap, failure and progress priorities. No physical fault injection or acoustic measurement.
+- FPGAFlow hardware run `20261223T010238Z-385a98bbb9` reused synthesis after correcting timing constraints and replicating the save-state reset driver. Final setup and hold slack were +0.504 ns and +0.246 ns. TNS and THS were zero. The additional Tcl check covered 32 payload bits and three event inputs. The packaged XDC still reports unsupported control statements.
+- XSim covered isolated sink stalls and reset. Induction proved output stability and independence. Host tests covered all nine route combinations and legacy settings.
+- The receiver reported two-channel 48 kHz, 24-bit LPCM. The external reference stayed selected across 480p60, 720p60, 1080p30 and 1080p60. With game audio at 480p60, Y + Down changed J5 from 60% to 55%. HDMI stayed at Q15 8192. The menu tests exercised 480p, 720p and 1080p.
+- During a physical disconnect and reconnect at 1080p60, HDMI audio went active → inactive → active. Headphone playback advanced without an underrun. A second JTAG boot restored the dual-mode key preference.
+
+These are transmitter and codec counters. HDMI sample-by-sample capture, analog fidelity, absolute synchronization and TV listening remain separate. The splitter has no independent hardware loss counters.
+
 ## v1.1.14 HDMI regression
 
 Same Zybo Z7-20, C1-1 capture device, SD settings and v1.1.9 PL bitstream. Use a saved 640×480 preference. After JTAG startup, inspect `hdmi diag` twice and capture the menu **before** any mode command. A mode switch can hide the original fault.

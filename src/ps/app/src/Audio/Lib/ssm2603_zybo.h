@@ -42,6 +42,18 @@ static inline int ssm_zybo_Enable(const SsmBus *bus) {
     return 0;
 }
 
+// 48 kHz / 24-bit duplex. Keep codec_muten low until the TX path is primed.
+// Do not enable the line ADC until the muted headphone bias sequence finishes.
+static inline int ssm_zybo_PrepareLine(const SsmBus *bus) {
+    if (ssm_zybo_Prepare(bus)) return -1;
+    if (!ssm_zybo_Enable(bus) && !ssm_set(bus,6,0x62) &&
+        !ssm_set(bus,0,0x117)) return 0;
+    (void)ssm_mute(bus,1);
+    (void)ssm_volume(bus,0);
+    (void)ssm_set(bus,6,0x77);
+    return -1;
+}
+
 // Same 1 dB steps as the old 0x30..0x79 mapping, expressed in Q15.
 // 20675 * 10^((round(73*p/100)-73)/20), with explicit silence at 0.
 static inline uint16_t ssm_zybo_Gain(unsigned percent) {

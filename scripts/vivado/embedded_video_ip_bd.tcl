@@ -66,6 +66,8 @@ proc evip_bd_set_tx_config {cell} {
 
     set_property -dict [list \
         CONFIG.DIRECTION 0 \
+        CONFIG.MANAGED_AUDIO 1 CONFIG.AUDIO_REALTIME 1 \
+        CONFIG.AUDIO_TAGGED 1 CONFIG.EXTERNAL_AUDIO_REF 1 \
         CONFIG.SUPPORTED_VICS $evip_supported_vics \
         CONFIG.DVI_ONLY $evip_dvi_only \
         CONFIG.ENABLE_HDMI_AUDIO $evip_enable_hdmi_audio \
@@ -97,6 +99,11 @@ proc evip_bd_configure_composite {} {
     set existing_gpio [get_bd_cells -quiet hdmi_video_cfg_gpio]
     set existing_cfg_slice [get_bd_cells -quiet hdmi_video_cfg_slice]
     set existing_cfg_bus_slice [get_bd_cells -quiet hdmi_video_cfg_bus_slice]
+    if {[llength $existing_pipeline] && [get_property VLNV $existing_pipeline] ne $evip_vlnv} {
+        evip_bd_disconnect_intf hdmi_video_pipeline/s_axis_audio_pcm
+        upgrade_bd_cells -vlnv $evip_vlnv $existing_pipeline
+        set existing_pipeline [get_bd_cells hdmi_video_pipeline]
+    }
     set existing_stream_reset_slice [get_bd_cells -quiet hdmi_video_stream_reset_slice]
     if {[llength $existing_pipeline] == 1 && [llength $existing_clock] == 1 &&
         [llength $existing_ctrl_ic] == 1 && [llength $existing_subset] == 1 &&
@@ -183,6 +190,10 @@ proc evip_bd_configure_composite {} {
             [get_bd_pins $existing_gpio/gpio2_io_i]] {
             evip_bd_disconnect_pin $pin
         }
+        # Module refresh can propagate the upstream XRGB width through the converter.
+        set_property -dict [list CONFIG.M_TDATA_NUM_BYTES.VALUE_SRC USER \
+            CONFIG.M_TDATA_NUM_BYTES 3 CONFIG.M_HAS_TKEEP 0 \
+            CONFIG.TDATA_REMAP {tdata[23:16],tdata[7:0],tdata[15:8]}] $existing_subset
         connect_bd_intf_net [get_bd_intf_pins hdmi_xrgb_to_rbg/M_AXIS] \
             [get_bd_intf_pins $existing_route/s_axis_raw]
         connect_bd_intf_net [get_bd_intf_pins $existing_route/m_axis_scaler] \
@@ -571,6 +582,31 @@ proc evip_bd_apply_z7_clock_constraints {} {
 }
 
 # Both the regenerated seed and the fresh video hierarchy use this adapter.
+proc gba_bd_wire_pcm {} {
+    if {[llength [get_bd_cells -quiet pcm_split]]} {
+        update_module_reference [get_ips zynq_gba_system_pcm_split_0]
+        return
+    }
+    foreach pin {gba_pl_top_0/audio_pcm audio/s_axis_pcm_tx audio/m_axis_pcm_monitor hdmi_video_pipeline/s_axis_audio_pcm} {
+        evip_bd_disconnect_intf $pin
+    }
+    evip_bd_disconnect_pin gba_pl_top_0/audio_sample_ce
+    create_bd_cell -type module -reference gba_audio_fanout pcm_split
+    foreach {src dst} {
+        ps_core/FCLK_CLK1 pcm_split/clk
+        rst_100M/peripheral_aresetn pcm_split/aresetn
+        pcm_split/sample_ce gba_pl_top_0/audio_sample_ce
+        pcm_split/sample_ce hdmi_video_pipeline/audio_ref_ce
+        pcm_split/ref_valid hdmi_video_pipeline/audio_ref_valid
+        pcm_split/sync_ack hdmi_video_pipeline/audio_sync_ack
+        audio_ready/dout audio/m_axis_pcm_monitor_tready
+    } { connect_bd_net [get_bd_pins $src] [get_bd_pins $dst] }
+    foreach {src dst} {
+        gba_pl_top_0/audio_pcm pcm_split/s_axis
+        pcm_split/hp_axis audio/s_axis_pcm_tx
+        pcm_split/hdmi_axis hdmi_video_pipeline/s_axis_audio_pcm
+    } { connect_bd_intf_net [get_bd_intf_pins $src] [get_bd_intf_pins $dst] }
+}
 proc gba_bd_connect_audio {} {
     set profile {CONFIG.CLOCK_SOURCE 1 CONFIG.RATE 48000 CONFIG.BITS 24 CONFIG.SLOT 32 CONFIG.DEPTH 32 CONFIG.RX_DEPTH 16 CONFIG.MON_DEPTH 32 CONFIG.ENABLE_TX 1 CONFIG.ENABLE_RX 1 CONFIG.ENABLE_MONITOR 1}
     if {[llength [get_bd_cells -quiet audio]]} {
@@ -580,6 +616,7 @@ proc gba_bd_connect_audio {} {
             evip_bd_disconnect_pin $pin
             connect_bd_net [get_bd_pins ps_core/FCLK_CLK1] [get_bd_pins $pin]
         }
+        gba_bd_wire_pcm
         return
     }
     evip_bd_disconnect_intf gba_pl_top_0/audio_pcm
@@ -587,12 +624,10 @@ proc gba_bd_connect_audio {} {
     create_bd_cell -type ip -vlnv ArthurPanFPGA:audio:embedded_audio_ip:1.0 audio
     set_property -dict $profile [get_bd_cells audio]
     connect_bd_intf_net [get_bd_intf_pins hdmi_video_ctrl_ic/M02_AXI] [get_bd_intf_pins audio/s_axi]
-    connect_bd_intf_net [get_bd_intf_pins gba_pl_top_0/audio_pcm] [get_bd_intf_pins audio/s_axis_pcm_tx]
-    connect_bd_intf_net [get_bd_intf_pins audio/m_axis_pcm_monitor] [get_bd_intf_pins hdmi_video_pipeline/s_axis_audio_pcm]
-    connect_bd_net [get_bd_pins audio/sample_ce] [get_bd_pins gba_pl_top_0/audio_sample_ce]
     connect_bd_net [get_bd_pins audio/errors] [get_bd_pins gba_pl_top_0/audio_errors]
     create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 audio_ready
     connect_bd_net [get_bd_pins audio_ready/dout] [get_bd_pins audio/m_axis_pcm_rx_tready]
+    gba_bd_wire_pcm
     foreach pin {mclk_out bclk tx_lrclk rx_lrclk tx_sdata rx_sdata codec_muten} {
         set direction [expr {$pin eq "rx_sdata" ? "I" : "O"}]
         connect_bd_net [create_bd_port -dir $direction $pin] [get_bd_pins audio/$pin]

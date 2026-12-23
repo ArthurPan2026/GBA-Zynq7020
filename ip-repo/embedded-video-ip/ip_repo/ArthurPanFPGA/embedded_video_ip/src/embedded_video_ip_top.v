@@ -10,6 +10,11 @@ module embedded_video_ip_top #(
   parameter integer DVI_ONLY = 0,
   parameter integer ENABLE_HDMI_AUDIO = 0,
   parameter integer AUDIO_SAMPLE_RATE_HZ = 48000,
+  parameter integer EXTERNAL_AUDIO_REF = 0,
+  parameter integer MANAGED_AUDIO = 0,
+  parameter integer AUDIO_REALTIME = 0,
+  parameter integer AUDIO_STOP_ON_LOSS = 0,
+  parameter integer AUDIO_TAGGED = 0,
   parameter integer COLORIMETRY = 0,
   parameter integer YCC_RANGE = 0
 ) (
@@ -24,6 +29,11 @@ module embedded_video_ip_top #(
   input wire s_axis_video_tlast,
 
   input wire audio_pcm_clk,
+  input wire audio_ref_ce,
+  input wire audio_ref_valid,
+  input wire audio_sync_ack,
+  output wire audio_sync_req,
+  input wire [31:0] s_axis_audio_pcm_tuser,
   input wire [47:0] s_axis_audio_pcm_tdata,
   input wire s_axis_audio_pcm_tvalid,
   output wire s_axis_audio_pcm_tready,
@@ -67,11 +77,14 @@ module embedded_video_ip_top #(
   output wire m_axis_video_tlast,
   output wire [47:0] m_axis_audio_pcm_tdata,
   output wire m_axis_audio_pcm_tvalid,
-  input wire m_axis_audio_pcm_tready
+  input wire m_axis_audio_pcm_tready,
+  output wire rx_audio_ref_ce,rx_audio_ref_valid
 );
   generate
     if (DIRECTION == 0) begin : g_tx
       evip_tx #(
+      .MANAGED_AUDIO(MANAGED_AUDIO),.AUDIO_REALTIME(AUDIO_REALTIME),.AUDIO_STOP_ON_LOSS(AUDIO_STOP_ON_LOSS),.AUDIO_TAGGED(AUDIO_TAGGED),
+      .EXTERNAL_AUDIO_REF(EXTERNAL_AUDIO_REF),
       .MAX_INPUT_WIDTH(MAX_INPUT_WIDTH),
       .MAX_INPUT_HEIGHT(MAX_INPUT_HEIGHT),
       .AXI_ADDR_WIDTH(AXI_ADDR_WIDTH),
@@ -82,6 +95,9 @@ module embedded_video_ip_top #(
       .COLORIMETRY(COLORIMETRY),
       .YCC_RANGE(YCC_RANGE)
       ) tx (
+      .audio_ref_valid(audio_ref_valid),.audio_sync_ack(audio_sync_ack),
+      .audio_sync_req(audio_sync_req),.s_axis_audio_pcm_tuser(s_axis_audio_pcm_tuser),
+      .audio_ref_ce(audio_ref_ce),
       .aclk(aclk),
       .aresetn(aresetn),
       .hdmi_ref_clk(hdmi_ref_clk),
@@ -125,6 +141,8 @@ module embedded_video_ip_top #(
       assign m_axis_video_tlast = 0;
       assign m_axis_audio_pcm_tdata = 0;
       assign m_axis_audio_pcm_tvalid = 0;
+      assign rx_audio_ref_ce = 0;
+      assign rx_audio_ref_valid = 0;
     end else begin : g_rx
       evip_rx #(.AXI_ADDR_WIDTH(AXI_ADDR_WIDTH),.AUDIO(ENABLE_HDMI_AUDIO && !DVI_ONLY),
         .YCC(RX_ENABLE_YCC && !DVI_ONLY)) rx (
@@ -164,9 +182,11 @@ module embedded_video_ip_top #(
       .m_axis_video_tlast(m_axis_video_tlast),
       .m_axis_audio_pcm_tdata(m_axis_audio_pcm_tdata),
       .m_axis_audio_pcm_tvalid(m_axis_audio_pcm_tvalid),
-      .m_axis_audio_pcm_tready(m_axis_audio_pcm_tready)
+      .m_axis_audio_pcm_tready(m_axis_audio_pcm_tready),
+      .rx_audio_ref_ce(rx_audio_ref_ce), .rx_audio_ref_valid(rx_audio_ref_valid)
       );
       assign s_axis_audio_pcm_tready=0;
+      assign audio_sync_req=0;
       assign s_axis_video_tready=0;
       assign tmds_tx_clk_p=0;
       assign tmds_tx_clk_n=0;

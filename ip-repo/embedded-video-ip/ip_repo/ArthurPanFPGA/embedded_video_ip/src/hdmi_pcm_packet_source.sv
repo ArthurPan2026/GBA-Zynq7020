@@ -3,6 +3,8 @@
 module hdmi_pcm_packet_source #(
   parameter bit ENABLE_HDMI_AUDIO = 1'b1,
   parameter integer AUDIO_SAMPLE_RATE_HZ = 48_000,
+  parameter bit EXTERNAL_AUDIO_REF = 1'b0,
+  parameter bit MANAGED_AUDIO = 1'b0,
   parameter integer FIFO_ADDR_WIDTH = 4,
   parameter integer MAX_AUDIO_SAMPLES_PER_PACKET =
       (AUDIO_SAMPLE_RATE_HZ >= 96_000) ? 2 : 4,
@@ -11,6 +13,8 @@ module hdmi_pcm_packet_source #(
   parameter integer ACR_N =
       (AUDIO_SAMPLE_RATE_HZ == 32_000) ? 4_096 :
       (AUDIO_SAMPLE_RATE_HZ == 44_100) ? 6_272 :
+      (AUDIO_SAMPLE_RATE_HZ == 88_200) ? 12_544 :
+      (AUDIO_SAMPLE_RATE_HZ == 176_400) ? 25_088 :
       (AUDIO_SAMPLE_RATE_HZ == 96_000) ? 12_288 :
       (AUDIO_SAMPLE_RATE_HZ == 192_000) ? 24_576 : 6_144,
   parameter bit USE_VIDEO_PROFILE_CLOCKS = 1'b0,
@@ -23,6 +27,10 @@ module hdmi_pcm_packet_source #(
 ) (
   input  logic        pixel_clk,
   input  logic        audio_pcm_clk,
+  input  logic        audio_ref_ce,
+  input  logic [2:0]  audio_rate_id,
+  input  logic        audio_request,
+  output wire         audio_accept,
   input  logic [31:0] pixel_clock_hz,
   input  logic [31:0] h_total,
   input  logic [7:0]  video_vic,
@@ -461,8 +469,37 @@ module hdmi_pcm_packet_source #(
     integer sample_index;
 
     // HDMI 请求分别同步到 PCM 与像素时钟域，再与像素域的实际链路状态组合。
-    assign pixel_audio_enable = pixel_enable_sync && hdmi_mode_active;
-    assign audio_run_enable = audio_enable_sync && audio_link_sync;
+    (* ASYNC_REG="TRUE" *) logic [2:0] req_sync;
+    (* ASYNC_REG="TRUE" *) logic [2:0] rate_meta,rate_sync;
+    logic [2:0] active_rate;
+    logic accepting;
+    wire [7:0] intervals = active_rate==0 ? 32 : active_rate==1 ? 49 :
+      active_rate==2 ? 48 : active_rate==3 ? 98 : active_rate==4 ? 96 :
+      active_rate==5 ? 196 : 192;
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
+      if(!pixel_aresetn) begin
+        req_sync<=0;rate_meta<=0;rate_sync<=0;active_rate<=2;accepting<=0;
+      end else begin
+        req_sync<={req_sync[1:0],audio_request};
+        rate_meta<=audio_rate_id; rate_sync<=rate_meta;
+        if(!accepting && req_sync[2] && !packet_active && !rd_flush_pending) begin
+          active_rate<=rate_sync;
+          accepting<=1;
+        end else if(accepting && !req_sync[2] && !packet_active) accepting<=0;
+      end
+    end
+    // Register the complete acknowledgement in its source domain.
+    // A combinational AND here could glitch at the first CDC flip-flop.
+    logic accept_q;
+    always_ff @(posedge pixel_clk or negedge pixel_aresetn)
+      if(!pixel_aresetn) accept_q<=0;
+      else accept_q<=accepting && pixel_enable_sync && hdmi_mode_active &&
+                     !rd_flush_pending && pixel_enable_prev;
+    assign audio_accept = MANAGED_AUDIO && accept_q;
+    assign pixel_audio_enable = pixel_enable_sync && hdmi_mode_active &&
+                                (!MANAGED_AUDIO || (accepting && req_sync[2]));
+    assign audio_run_enable = audio_enable_sync && audio_link_sync &&
+                              (!MANAGED_AUDIO || audio_request);
     assign profile_params_changed = USE_VIDEO_PROFILE_CLOCKS ?
                                     (video_vic != video_vic_prev) :
                                     ((pixel_clock_hz != pixel_clock_hz_prev) ||
@@ -745,19 +782,80 @@ module hdmi_pcm_packet_source #(
       end
     end
 
-    hdmi_audio_sample_packet #(.AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ)) u_sample_packet (
+    hdmi_audio_sample_packet #(.AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ),
+      .RUNTIME_RATE(MANAGED_AUDIO)) u_sample_packet (
+      .rate_id(active_rate),
       .stereo_sample(sample_buffer), .sample_count(packet_sample_count_q),
       .sample_flat(4'b0000),
       .first_frame_index(first_buffer_frame_index), .header(sample_header),
       .subpacket(sample_sub)
     );
+    logic [55:0] nominal_acr [0:3];
     hdmi_acr_packet #(
       .AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ), .ACR_N(ACR_N),
       .USE_VIDEO_PROFILE_CLOCKS(USE_VIDEO_PROFILE_CLOCKS),
       .VGA_PROFILE_CLOCK_HZ(VGA_PROFILE_CLOCK_HZ),
       .HD_PROFILE_CLOCK_HZ(HD_PROFILE_CLOCK_HZ)
     ) u_acr_packet (.pixel_clock_hz(pixel_clock_hz), .video_vic(video_vic),
-                    .header(acr_header), .subpacket(acr_sub));
+                    .header(acr_header), .subpacket(nominal_acr));
+
+    // Advance on accepted ACR packets only. No phase movement while stalled
+    // or while a sample packet wins the slot.
+    wire [55:0] local_acr [0:3];
+    if (USE_VIDEO_PROFILE_CLOCKS && VGA_PROFILE_CLOCK_HZ == 25_169_492 &&
+        (128*AUDIO_SAMPLE_RATE_HZ) % ACR_N == 0 &&
+        1_485_000_000 % ACR_PACKET_RATE_HZ == 0) begin : g_fractional_vga
+      localparam integer NUM = 1_485_000_000 / ACR_PACKET_RATE_HZ;
+      wire [19:0] cts;
+      hdmi_fractional_cts #(.NUM(NUM),.DEN(59)) u_fraction (
+        .clk(pixel_clk), .rst_n(pixel_aresetn),
+        .clear(rd_clear || profile_params_changed || !audio_packets_enabled || video_vic != 8'd1),
+        .advance(packet_handshake && select_acr_q), .cts(cts));
+      for (genvar k=0;k<4;k++) begin : g_replica
+        assign local_acr[k] = video_vic == 8'd1 ?
+          {nominal_acr[k][55:32],cts[7:0],cts[15:8],4'b0,cts[19:16],8'b0} : nominal_acr[k];
+      end
+    end else begin : g_nominal
+      for (genvar k=0;k<4;k++) assign local_acr[k] = nominal_acr[k];
+    end
+    wire ref_locked,ref_update;
+    if (MANAGED_AUDIO) begin : g_runtime_ref
+      wire [19:0] measured_cts;
+      wire [19:0] dynamic_n={5'd0,intervals,7'd0};
+      wire family44=(active_rate==1 || active_rate==3 || active_rate==5);
+      logic [19:0] nominal;
+      always_comb case (evip_modes::clock_for(evip_modes::from_vic(video_vic)))
+        0: nominal=family44 ? 27966 : 25169;
+        1: nominal=family44 ? 82500 : 74250;
+        2: nominal=family44 ? 30000 : 27000;
+        default: nominal=family44 ? 165000 : 148500;
+      endcase
+      hdmi_ref_interval #(.DYNAMIC(1)) measure(
+        .source_clk(audio_pcm_clk),.source_rst_n(audio_pcm_aresetn),.sample_ce(audio_ref_ce),
+        .clk(pixel_clk),.rst_n(pixel_aresetn),.clear(!audio_packets_enabled || profile_params_changed),
+        .nominal(nominal),.sample_periods(intervals),
+        .measured(measured_cts),.valid(ref_locked),.update(ref_update));
+      wire [19:0] chosen=ref_locked ? measured_cts : nominal;
+      for(genvar k=0;k<4;k++) assign acr_sub[k]=
+        {dynamic_n[7:0],dynamic_n[15:8],4'b0,dynamic_n[19:16],
+         chosen[7:0],chosen[15:8],4'b0,chosen[19:16],8'b0};
+    end else if (EXTERNAL_AUDIO_REF) begin : g_external_ref
+      wire [19:0] ref_cts;
+      wire [19:0] nominal = {nominal_acr[0][11:8],nominal_acr[0][23:16],nominal_acr[0][31:24]};
+      hdmi_ref_interval #(.N(ACR_N)) measure(
+        .source_clk(audio_pcm_clk),.source_rst_n(audio_pcm_aresetn),.sample_ce(audio_ref_ce),
+        .clk(pixel_clk),.rst_n(pixel_aresetn),
+        .clear(!audio_packets_enabled || profile_params_changed),.nominal(nominal),
+        .sample_periods(8'd0),.measured(ref_cts),.valid(ref_locked),.update(ref_update));
+      for(genvar k=0;k<4;k++) begin
+        assign acr_sub[k]=ref_locked ?
+          {local_acr[k][55:32],ref_cts[7:0],ref_cts[15:8],4'b0,ref_cts[19:16],8'b0} : local_acr[k];
+      end
+    end else begin : g_no_external_ref
+      assign ref_locked=0;
+      assign ref_update=0;
+      for(genvar k=0;k<4;k++) assign acr_sub[k]=local_acr[k];
+    end
     hdmi_audio_infoframe #(.AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ), .AUDIO_SAMPLE_SIZE_BITS(24))
       u_audio_infoframe (.header(info_header), .subpacket(info_sub));
     hdmi_avi_infoframe #(
@@ -871,7 +969,10 @@ module hdmi_pcm_packet_source #(
         phase_ge_4x_next = phase_ge_4x_threshold_selected;
       end
       packet_sample_count_to_send = buffered_sample_count;
-      if (USE_PACKET_PHASE_CREDIT) begin
+      if (MANAGED_AUDIO || EXTERNAL_AUDIO_REF) begin
+        // The ingress has already paced the samples using the active reference.
+        packet_sample_count_to_send = buffered_sample_count;
+      end else if (USE_PACKET_PHASE_CREDIT) begin
         if (buffered_sample_count != 3'd0) begin
           if (phase_credit_pixel_clock_hz == 32'd0)
             packet_sample_count_to_send = 3'd1;
@@ -909,7 +1010,7 @@ module hdmi_pcm_packet_source #(
     // After a metadata packet let the queue recover for two lines before
     // using another slot for metadata. Keep requests pending until accepted.
     logic [1:0] sd_recovery;
-    wire sd_high_rate = USE_PACKET_PHASE_CREDIT && AUDIO_SAMPLE_RATE_HZ == 192_000 &&
+    wire sd_high_rate = USE_PACKET_PHASE_CREDIT && (MANAGED_AUDIO ? active_rate>=5 : AUDIO_SAMPLE_RATE_HZ >= 176_400) &&
                         (video_vic == 2 || video_vic == 3 || video_vic == 17 || video_vic == 18);
     always_ff @(posedge pixel_clk or negedge pixel_aresetn) begin
       if (!pixel_aresetn)
@@ -959,7 +1060,8 @@ module hdmi_pcm_packet_source #(
       if (!pixel_aresetn)
         retry_primary <= 1'b0;
       else
-        retry_primary <= ((USE_PACKET_PHASE_CREDIT && AUDIO_SAMPLE_RATE_HZ == 96_000) || sd_high_rate) &&
+        retry_primary <= ((USE_PACKET_PHASE_CREDIT &&
+                           (AUDIO_SAMPLE_RATE_HZ == 88_200 || AUDIO_SAMPLE_RATE_HZ == 96_000)) || sd_high_rate) &&
                          line_prepare && gain_output_valid && pixel_audio_enable;
     end
     assign packet_prepare_window = line_prepare || retry_primary ||
@@ -1200,7 +1302,7 @@ module hdmi_pcm_packet_source #(
             end
           end
 
-          case ({line_prepare && acr_line_tick,
+          case ({ref_locked ? ref_update : (line_prepare && acr_line_tick),
                  packet_handshake && select_acr_q})
             2'b10: if (acr_pending_count != 2'd3)
                      acr_pending_count <= acr_pending_count + 1'b1;
@@ -1231,6 +1333,7 @@ module hdmi_pcm_packet_source #(
         $error("EXTRA_SAMPLE_CREDIT_INCREMENT must be in the range 1..65535");
     end
   end else begin : g_hdmi_audio_disabled
+    assign audio_accept = 0;
     logic vsync_q;
     logic vsync_rise;
     logic avi_due;

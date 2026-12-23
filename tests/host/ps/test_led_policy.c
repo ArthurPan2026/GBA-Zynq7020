@@ -4,8 +4,71 @@
 #include <assert.h>
 #include <stdio.h>
 
+static uint32_t sample(PsLedView *v, unsigned ms, unsigned generation, PsDisplayPhase phase) {
+    v->ms = ms;
+    v->video_ok = phase == DISPLAY_READY;
+    PsLed_UpdateDisplay(&v->display, ms, generation, phase, v->mode < PS_LED_DIAGNOSTIC);
+    return PsLed_Render(v);
+}
+
+static void test_display(void) {
+    PsLedView v = {.brightness=100, .mode=PS_LED_CLASSIC, .game=1, .test=10};
+    unsigned t = UINT32_MAX - 180;
+    sample(&v,t-1,1,DISPLAY_READY);
+    assert(!v.display.event);
+    assert(sample(&v,t,2,DISPLAY_OFFLINE)==((31U<<12)|4095));
+    assert(sample(&v,t+150,2,DISPLAY_OFFLINE)==0x1f8);
+    assert(sample(&v,t+250,2,DISPLAY_OFFLINE)==((31U<<12)|0x1f8));
+    assert(sample(&v,t+400,2,DISPLAY_OFFLINE)==(31U<<12));
+    assert(sample(&v,t+650,2,DISPLAY_OFFLINE)==(12U<<12));
+    assert(!v.display.event);
+    assert(sample(&v,500,3,DISPLAY_DETECT)==(7U<<18));
+    assert(sample(&v,700,3,DISPLAY_CONFIG)==((59U<<15)|0x1f8));
+    assert(sample(&v,3500,3,DISPLAY_WAIT_FRAME)==((63U<<15)|0x1f8));
+    assert(sample(&v,3600,3,DISPLAY_READY)==((7U<<15)|4095));
+    assert(sample(&v,4000,3,DISPLAY_READY)==(5U<<15));
+    sample(&v,4100,3,DISPLAY_CONFIG);
+    sample(&v,4150,3,DISPLAY_READY);
+    assert(!v.display.event);
+    sample(&v,4200,4,DISPLAY_OFFLINE);
+    assert(sample(&v,4250,5,DISPLAY_READY)==(7U<<18));
+    assert(sample(&v,4450,5,DISPLAY_READY)==((63U<<15)|0x1f8));
+    v.volume_bar=1; v.volume=100;
+    assert(sample(&v,4500,6,DISPLAY_OFFLINE)==((31U<<12)|4095));
+    v.exit_progress=50;
+    assert((sample(&v,4700,6,DISPLAY_OFFLINE)&4095)==0xfc0);
+    v.loading=1; v.progress=25; v.cart=CART_WRITE;
+    assert(sample(&v,4800,6,DISPLAY_OFFLINE)==((31U<<21)|(31U<<12)|0xe00));
+    v.loading=v.cart=v.exit_progress=v.volume_bar=0;
+    assert(sample(&v,6600,7,DISPLAY_FAILED)==(7U<<12));
+    assert(!sample(&v,6900,7,DISPLAY_FAILED));
+    assert(sample(&v,7150,7,DISPLAY_FAILED)==(7U<<12));
+    v.mode=PS_LED_OFF;
+    assert(!sample(&v,7300,8,DISPLAY_OFFLINE));
+    v.mode=PS_LED_MUSIC; v.level=16384;
+    assert(sample(&v,7310,8,DISPLAY_OFFLINE)==((12U<<12)|4095));
+    v.mode=PS_LED_DIAGNOSTIC; v.audio_ok=1;
+    assert((sample(&v,7350,9,DISPLAY_WAIT_FRAME)&4095)==0x1c0);
+    assert((sample(&v,7400,9,DISPLAY_READY)&4095)==0x1f8);
+    v.mode=PS_LED_MINIMAL; v.brightness=25;
+    assert(sample(&v,7500,10,DISPLAY_OFFLINE)==(10U<<12));
+    assert(!sample(&v,7800,11,DISPLAY_DETECT));
+    assert(sample(&v,7900,11,DISPLAY_READY)==(2U<<15));
+    puts("Display events passed");
+}
+
 int main(void) {
+    test_display();
     static uint32_t pixels[16*96];
+    for(unsigned target=0;target<2;target++) {
+        for(unsigned i=0;i<16*96;i++) pixels[i]=0x123456;
+        PsHud_Target(pixels+96,96,target,16);
+        for(unsigned i=0;i<16*96;i++) {
+            unsigned x=i%96, y=i/96;
+            if(x>=20 || !y || y>14) assert(pixels[i]==0x123456);
+        }
+        assert(pixels[5*96+2]==(target?0xf2f7e8:0x14221b));
+    }
     for(unsigned volume=0;volume<=100;volume++) {
         for(unsigned i=0;i<16*96;i++) pixels[i]=0x123456;
         PsHud_Paint(pixels+96,96,volume,0,16);

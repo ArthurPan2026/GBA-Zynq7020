@@ -1,6 +1,8 @@
-# V2.1 TX AXI-Lite 寄存器
+# V3.0 TX AXI-Lite 寄存器
 
 [English](register-map.md) · **简体中文**
+
+[v3 音频接线、时钟与运行控制](audio-v3.zh-CN.md)
 
 地址均为字节偏移，数据宽度为 32 位，写操作遵循 WSTRB。模式不支持、输入尺寸不符、链路组合非法或字段越界时返回 SLVERR。
 
@@ -16,6 +18,9 @@
 | 0x14 | AUDIO_GAIN_Q15 | R/W | 无符号 Q1.15 HDMI PCM 增益，范围 0～32768 |
 | 0x18 | AUDIO_STATUS | R | 音频使能、FIFO 欠载或溢出、PHY 错误 |
 | 0x1C | SUPPORTED_VICS | R | [8:0] |
+| 0x20 | AUDIO_COMMAND | RW | [16:0] |
+| 0x24 | AUDIO_ENGINE_STATUS | R | [16:0] |
+| 0x28 | TX_ABI | R | 0x45560300 + MANAGED_AUDIO |
 
 ### CONTROL (0x00)
 
@@ -47,7 +52,7 @@
 | 18:13 | 发送器时钟和运行时诊断状态 |
 | 20:19 | 同步后的 TMDS PHY 错误位 |
 | 21 | 已编入 HDMI 音频能力 |
-| 24:22 | 采样率编号 0～4 分别对应 32、44.1、48、96、192 kHz |
+| 24:22 | ID 0–6 → 32, 44.1, 48, 96, 192, 88.2, 176.4 kHz |
 
 ### FRAME_ERRORS (0x10)
 
@@ -72,15 +77,16 @@
 
 先配置视频源或 VPSS，再将目标宽高写入 INPUT_SIZE。将 VIC、链路、色彩、音频与 MODE_COMMIT 一并写入 CONTROL，等待 STATUS[1] 清零并检查错误。输入宽高必须与目标模式一致。
 
-## V2.1 RX
+## V3.0 RX
 
 偏移以字节为单位，完整枚举见 video_rx.h。
 
 | Offset | Register |
 |---|---|
-| 0x00 | ID 0x45560210 |
+| 0x00 | ID 0x45560300 |
 | 0x04 / 08 / 0C / 10 / 14 | CONTROL / LINK / EVENTS / MASK / DDC_READS |
 | 0x40 / 44 | CLOCK_KHZ / TAPS |
+| 0x48 | REF_VALID [0] |
 | 0x80 / 84 / 88 / 8C | SIZE / TOTAL / FRAMES / DROPS |
 | 0x90 / 94 / 98 / 9C | AVI / N / CTS / PACKETS |
 | 0xA0 / A4 / A8 / AC | ERRORS / CORRECTIONS / BAD_FRAMES / INFO |

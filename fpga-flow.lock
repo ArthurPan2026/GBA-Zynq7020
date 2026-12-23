@@ -1,7 +1,7 @@
 {
   "packages": {
     "EmbeddedAudioIP": {
-      "canonical_source_sha256": "9d945481be98ecb04fcd9f0720aa35bccd30204776b17b97aa74876828066a78",
+      "canonical_source_sha256": "f3a1224b211ced2d507272d559a8fe3720cd0fac9e8384b61784e43e7261eee9",
       "settings": {
         "BITS": 24,
         "CLOCK_SOURCE": 1,
@@ -14,16 +14,16 @@
         "RX_DEPTH": 16,
         "SLOT": 32
       },
-      "source": "tree-sha256:9d945481be98ecb04fcd9f0720aa35bccd30204776b17b97aa74876828066a78",
+      "source": "tree-sha256:f3a1224b211ced2d507272d559a8fe3720cd0fac9e8384b61784e43e7261eee9",
       "spec": {
         "component_xml_path": "embedded-audio-ip/ip_repo/ArthurPanFPGA/embedded_audio_ip/component.xml",
-        "expected_core_revision": 4,
+        "expected_core_revision": 5,
         "expected_vlnv": "ArthurPanFPGA:audio:embedded_audio_ip:1.0",
         "includes": [
           "."
         ],
-        "ip_asset": "EmbeddedAudioIP-1.1.0-vivado-2025.2.1.zip",
-        "ip_hash": "72f8fc62f4269c9f09917d34eb4f666474421cec29393c28d601e86d54e93246",
+        "ip_asset": "EmbeddedAudioIP-1.2.0-vivado-2025.2.1.zip",
+        "ip_hash": "8ead7dd3cf65143572f79a2b2a6fff2b45dc1deb7d288ed5c7e4ec3f4afba055",
         "ip_prefix": "embedded-audio-ip",
         "name": "EmbeddedAudioIP",
         "parameters": {
@@ -93,25 +93,30 @@
         },
         "pcm_clock": "aclk",
         "pcm_port": "m_axis_pcm_monitor",
-        "ps_asset": "EmbeddedAudioIP-PS-Zynq7000-1.1.0.zip",
-        "ps_hash": "4e4694874addc0a81b0c0c5140bc6637b7eee0f6904d655ae57f0c2349bc89db",
+        "ps_asset": "EmbeddedAudioIP-PS-Zynq7000-1.2.0.zip",
+        "ps_hash": "f89b8e3ac92b960abfb6a5bcc6dcb372ea09455c15d10bd560b08dafca482460",
         "ps_prefix": "embedded-audio-ip-ps-zynq7000/Audio/Lib",
         "rate_key": "RATE",
         "repository": "ArthurPan2026/EmbeddedAudioIP",
         "role": "pcm_monitor",
-        "version": "1.1.0",
+        "version": "1.2.0",
         "vivado": "2025.2.1"
       },
-      "tree": "f05514ec427c617dc0a4ce433b3fc8a1461d99a4fbf1f16a48c27c9ea81600f1"
+      "tree": "54a498b8c68a8b1f2bd929066f186456e137242a9979066db6d4910f6e874155"
     },
     "EmbeddedVideoIP": {
-      "canonical_source_sha256": "d1ba98920b707a3541336420ebe12ac2f17c9734942d5cc57088dcfa6c277225",
+      "canonical_source_sha256": "4ec092bf640639b131b74efcbb30d5c5bca8eada6e5625cd8afd7ef56ea521ab",
       "settings": {
+        "AUDIO_REALTIME": 1,
         "AUDIO_SAMPLE_RATE_HZ": 48000,
+        "AUDIO_STOP_ON_LOSS": 0,
+        "AUDIO_TAGGED": 1,
         "COLORIMETRY": 0,
         "DIRECTION": 0,
         "DVI_ONLY": 0,
         "ENABLE_HDMI_AUDIO": 1,
+        "EXTERNAL_AUDIO_REF": 1,
+        "MANAGED_AUDIO": 1,
         "RX_ENABLE_YCC": 1,
         "SUPPORTED_VICS": 15,
         "YCC_RANGE": 0
@@ -119,23 +124,37 @@
       "source": "a6202f94dc012050b3233f9a87c440137275eae5",
       "spec": {
         "component_xml_path": "embedded-video-ip/ip_repo/ArthurPanFPGA/embedded_video_ip/component.xml",
-        "expected_core_revision": 7,
-        "expected_vlnv": "ArthurPanFPGA:video:embedded_video_ip:2.1",
+        "expected_core_revision": 1,
+        "expected_vlnv": "ArthurPanFPGA:video:embedded_video_ip:3.0",
         "includes": [
           "Inc",
           "XilinxZynq7000"
         ],
-        "ip_asset": "EmbeddedVideoIP-2.1.1-vivado-2025.2.1.zip",
-        "ip_hash": "963b263c63637904ddc25d49fe58c1f71359dccb1165513c3d87e0d595e69de5",
+        "ip_asset": "EmbeddedVideoIP-3.0.0-vivado-2025.2.1.zip",
+        "ip_hash": "6dba96684e1e09058d763e550ca54164a0d76a82e07a24c6ebffaa7fecb4cb77",
         "ip_prefix": "embedded-video-ip",
         "name": "EmbeddedVideoIP",
         "parameters": {
+          "AUDIO_REALTIME": [
+            0,
+            1
+          ],
           "AUDIO_SAMPLE_RATE_HZ": [
             48000,
             32000,
             44100,
+            88200,
             96000,
+            176400,
             192000
+          ],
+          "AUDIO_STOP_ON_LOSS": [
+            0,
+            1
+          ],
+          "AUDIO_TAGGED": [
+            0,
+            1
           ],
           "COLORIMETRY": [
             0,
@@ -152,6 +171,14 @@
           "ENABLE_HDMI_AUDIO": [
             1,
             0
+          ],
+          "EXTERNAL_AUDIO_REF": [
+            0,
+            1
+          ],
+          "MANAGED_AUDIO": [
+            0,
+            1
           ],
           "RX_ENABLE_YCC": [
             1,
@@ -422,12 +449,12 @@
         },
         "pcm_clock": "audio_pcm_clk",
         "pcm_port": "s_axis_audio_pcm",
-        "ps_asset": "EmbeddedVideoIP-PS-Zynq7000-2.1.1.zip",
-        "ps_hash": "e34d204e5c951e239716f708dfda972253eb46271262e8f4fb789d8eaeffcb2d",
+        "ps_asset": "EmbeddedVideoIP-PS-Zynq7000-3.0.0.zip",
+        "ps_hash": "00737aee88ee7b2b2aaacf77e14b94824aff0c28de4531d593ed4291d323fffd",
         "ps_prefix": "embedded-video-ip-ps-zynq7000/Video/Lib",
         "rate_key": "AUDIO_SAMPLE_RATE_HZ",
         "receiver": {
-          "pcm_clock": "rx_axis_clk",
+          "pcm_clock": "aclk",
           "pcm_port": "m_axis_audio_pcm",
           "ref_clock_hz": 200000000,
           "role": "pcm_source",
@@ -438,13 +465,13 @@
         "ref_clock_hz": 50000000,
         "repository": "ArthurPan2026/EmbeddedVideoIP",
         "role": "pcm_sink",
-        "version": "2.1.1",
+        "version": "3.0.0",
         "video_clock": "aclk",
         "video_port": "s_axis_video",
         "video_role": "sink",
         "vivado": "2025.2.1"
       },
-      "tree": "b7b688eb05f411ccdba4c373a733da6a502238215f2b5e50ba90f9daa78b62ee"
+      "tree": "6eeb503380d8d3a4be3993912e611bc7a7ddb49ec659349876cb60da167c8f21"
     }
   },
   "previous": {

@@ -92,7 +92,7 @@ XStatus PsAudioCodec_ProgramPlayback(PsAudioCodec *ctx, u32 hz, u16 bits) {
     if (!(ea_read(ip,EA_CONTROL)&EA_TX) || ea_read(ip,EA_OUT_FAULT)) {
         if (ea_start_managed(ip,hz,bits,EA_MINUS_4_DB,0,2)) return XST_FAILURE;
     } else {
-        // Reprogramming the SSM2603 must not reset the HDMI monitor.
+        // Keep EAIP clocked across codec reprogramming. HDMI has a separate feed.
         // Recover only through explicit reconfiguration after a hard inhibit.
         if (!(ea_read(ip,EA_CONTROL)&EA_SAFE))
             ea_write(ip,EA_CONTROL,EA_TX|EA_SAFE|EA_MUTE);

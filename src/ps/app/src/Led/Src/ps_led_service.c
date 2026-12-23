@@ -5,6 +5,7 @@
 #include "Gba/Inc/ps_gba_regs.h"
 #include "Storage/Inc/ps_fatfs_storage.h"
 #include "Led/Inc/ps_led_policy.h"
+#include "Hdmi/Inc/ps_app_hdmi_link.h"
 #include "Led/Inc/ps_volume_keys.h"
 #include "Led/Inc/ps_game_feedback.h"
 #include "Led/Lib/led_controller.h"
@@ -15,7 +16,7 @@
 #define BASE 0x43030000U
 #define SETTINGS_PATH "0:/gba113.cfg"
 typedef struct {
-    uint8_t magic[4], mode, brightness, display, volume, prefer_hdmi, reserved[3];
+    uint8_t magic[4], mode, brightness, display, volume, audio_flags, reserved[3];
     uint32_t checksum;
 } Settings;
 static Settings prefs = {{'G','B','A',1}, PS_LED_CLASSIC, 25, 255, 45, 1, {0}, 0};
@@ -24,11 +25,26 @@ static unsigned dirty, config_fault, test_active, cart;
 static TickType_t changed_at, test_start, save_done, save_started;
 static TaskHandle_t owner;
 static uint32_t control;
+static PsDisplayLed display_status;
+static const char *const phase_names[] = {
+    "ready", "offline", "detect", "configure", "wait_frame", "failed"
+};
+
+static PsDisplayPhase display_phase(const PsAppHdmiLinkState *h) {
+    if (!h->hpd_level) return DISPLAY_OFFLINE;
+    if (h->video_mode_apply_pending)
+        return h->video_mode_commit_sent ? DISPLAY_WAIT_FRAME : DISPLAY_CONFIG;
+    if (h->video_frame_confirmed && h->present_enable &&
+        h->video_mode_request_generation == h->sink_generation) return DISPLAY_READY;
+    if (h->dvi_recovery_failed || h->last_error == PS_APP_HDMI_ERR_NO_COMMON_MODE ||
+        h->last_error == PS_APP_HDMI_ERR_VIDEO_MODE_FAILED) return DISPLAY_FAILED;
+    return DISPLAY_DETECT;
+}
 static unsigned intro, intro_seen, intro_changes;
 static TickType_t intro_start;
 static unsigned volume_events;
 
-static unsigned hud_volume,hud_active,exit_progress;
+static unsigned hud_target,hud_volume,hud_active,exit_progress;
 static TickType_t hud_tick,exit_tick;
 static uint32_t hud_volume_frames,hud_exit_frames;
 
@@ -49,14 +65,19 @@ void PsHud_Game(uint32_t *frame,unsigned stride_bytes) {
      * completed hold visible until the task clears it, including on error. */
     unsigned progress=(exit_progress == 100 ||
                        (now-exit_tick)<PsAppTime_MsToTicksCeil(180)) ? exit_progress : 0;
-    unsigned active=hud_active,level=hud_volume;
+    unsigned active=hud_active,level=hud_volume,target=hud_target;
     if(progress) ++hud_exit_frames;
     else if(active) ++hud_volume_frames;
     taskEXIT_CRITICAL();
     if(!active && !progress) return;
     unsigned stride=stride_bytes/4;
     unsigned alpha=progress||age<840 ? 16 : (1000-age+9)/10;
-    PsHud_Paint(frame+6*stride+80,stride,progress?progress:level,progress,alpha);
+    if(progress) PsHud_Paint(frame+6*stride+80,stride,progress,progress,alpha);
+    else {
+        uint32_t *panel=frame+6*stride+70;
+        PsHud_Target(panel,stride,target,alpha);
+        PsHud_Paint(panel+20,stride,level,0,alpha);
+    }
 }
 
 void PsLed_ShowVolume(unsigned volume) {
@@ -64,6 +85,7 @@ void PsLed_ShowVolume(unsigned volume) {
     hud_active=1;
     hud_tick=xTaskGetTickCount();
     hud_volume=volume;
+    hud_target=PsSettings_Target(PsSettings_Output());
     ++volume_events;
     taskEXIT_CRITICAL();
     if(owner) xTaskNotifyGive(owner);
@@ -94,7 +116,7 @@ unsigned PsSettings_Init(void) {
         out.bytes_loaded == sizeof(s) && !memcmp(s.magic, prefs.magic, 4) &&
         s.checksum == checksum(&s) && s.mode < PS_LED_COUNT &&
         s.brightness >= 25 && s.brightness <= 100 && !(s.brightness % 25) &&
-        (s.display < 4 || s.display == 255) && s.volume <= 100 && s.prefer_hdmi <= 1) {
+        (s.display < 4 || s.display == 255) && s.volume <= 100 && PsAudioFlagsValid(s.audio_flags)) {
         prefs = s;
         if (prefs.reserved[0] > 1) prefs.reserved[0] = 0;
     } else if (out.fs_result != FR_NO_FILE) {
@@ -128,7 +150,18 @@ void PsSettings_SetLanguage(unsigned zh) {
 void PsSettings_SetDisplay(unsigned mode) {
     if (mode < 4 || mode == 255) change(&prefs.display, mode);
 }
-unsigned PsSettings_AutoHdmi(void) { return prefs.prefer_hdmi; }
+unsigned PsSettings_Output(void) { return prefs.audio_flags & 3U; }
+unsigned PsSettings_Target(unsigned route) { return PsAudioKeys(route,prefs.audio_flags); }
+void PsSettings_SetTarget(unsigned path) {
+    if(path<2) change(&prefs.audio_flags,(prefs.audio_flags & ~4U) | (path<<2));
+}
+unsigned PsSettings_Mute(unsigned path) {
+    return path<2 ? (prefs.audio_flags >> (3+path)) & 1U : 1U;
+}
+void PsSettings_SetMute(unsigned path,unsigned mute) {
+    if(path<2 && mute<2) change(&prefs.audio_flags,
+        (prefs.audio_flags & ~(8U<<path)) | (mute<<(3+path)));
+}
 unsigned PsSettings_Volume(unsigned path) {
     return path==PS_APP_AUDIO_PATH_HDMI ? prefs.reserved[1] : prefs.volume;
 }
@@ -136,7 +169,7 @@ void PsSettings_SetVolume(unsigned path, unsigned percent) {
     if(percent<=100)
         change(path==PS_APP_AUDIO_PATH_HDMI ? &prefs.reserved[1] : &prefs.volume,percent);
 }
-void PsSettings_AudioPath(unsigned path) { change(&prefs.prefer_hdmi, path == PS_APP_AUDIO_PATH_HDMI); }
+void PsSettings_AudioPath(unsigned path) { if(path<=2) change(&prefs.audio_flags,(prefs.audio_flags & ~3U) | path); }
 const char *PsLed_ModeName(void) { return names[prefs.mode]; }
 unsigned PsLed_Brightness(void) { return prefs.brightness; }
 void PsLed_NextMode(void) { change(&prefs.mode, (prefs.mode + 1U) % PS_LED_COUNT); }
@@ -204,6 +237,13 @@ unsigned PsLed_Command(const char *cmd) {
     if (!strcmp(cmd,"led status"))
         PsLog_Printf("[VOLUME] events=%u percent=%u hud=%u exit=%u\r\n",
                      volume_events,prefs.volume,(unsigned)hud_volume_frames,(unsigned)hud_exit_frames);
+    if (!strcmp(cmd,"led status")) {
+        taskENTER_CRITICAL();
+        PsDisplayLed d = display_status;
+        taskEXIT_CRITICAL();
+        PsLog_Printf("[DISPLAY] state=%s generation=%u event=%u\r\n",
+            d.initialized ? phase_names[d.phase] : "init", d.generation, d.event);
+    }
     return ok ? 1U : 2U;
 }
 
@@ -249,7 +289,8 @@ void PsLed_Task(void *arg) {
         v.brightness = prefs.brightness;
         v.ms = PsAppTime_TicksToMsFloor(now);
         v.frames = ctx->video->display_frame_change_count;
-        v.video_ok = ctx->hdmi->hpd_level && !ctx->hdmi->dvi_recovery_failed;
+        PsDisplayPhase phase = display_phase(ctx->hdmi);
+        v.video_ok = phase == DISPLAY_READY;
         v.loading = ctx->rom->is_loading || ctx->ui->mode == PS_APP_UI_MODE_LOADING;
         v.game = ctx->ui->mode == PS_APP_UI_MODE_GAME;
         unsigned done = ctx->rom->load_bytes_done, total = ctx->rom->load_total_bytes;
@@ -264,6 +305,11 @@ void PsLed_Task(void *arg) {
         unsigned age=PsAppTime_TicksToMsFloor(now-intro_start);
         if (age>=PS_LED_INTRO_MS || v.test<10 || v.game || v.loading ||
             v.mode==PS_LED_OFF || v.cart!=CART_IDLE) intro=0;
+        unsigned animate = v.mode != PS_LED_OFF && v.mode != PS_LED_DIAGNOSTIC &&
+            v.test >= 10 && (!intro || ctx->hdmi->hpd_fall_count);
+        PsLed_UpdateDisplay(&v.display, v.ms, ctx->hdmi->sink_generation, phase, animate);
+        display_status = v.display;
+        if (v.display.event || phase == DISPLAY_FAILED) intro = 0;
         taskEXIT_CRITICAL();
         v.progress = total && done <= total ? (unsigned)((uint64_t)done * 100 / total) : 101;
         if (previous != volume || seen != events) {

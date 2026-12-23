@@ -9,7 +9,8 @@ extern "C" {
 
 typedef enum {
     PS_APP_AUDIO_PATH_I2S_CODEC = 0U,
-    PS_APP_AUDIO_PATH_HDMI = 1U
+    PS_APP_AUDIO_PATH_HDMI = 1U,
+    PS_APP_AUDIO_PATH_BOTH = 2U
 } PsAppAudioPath;
 
 typedef enum {
@@ -44,25 +45,22 @@ typedef struct {
     uint32_t last_error;
 } PsAppAudioRouteState;
 
-typedef struct {
-    void *context;
-    int (*set_hdmi_enabled)(void *context, uint8_t enabled);
-    int (*set_output_mute)(void *context, uint8_t path, uint8_t mute);
-    int (*set_output_level)(void *context,
-                            uint8_t path,
-                            uint8_t volume_percent,
-                            uint16_t hdmi_gain_q15);
-} PsAppAudioRouteOps;
+typedef int (*PsAudioApply)(void *context, uint8_t route, uint8_t path);
 
+/* Bits 0..1 select the route. Preserve v1 single-output values 0 and 1.
+ * Bit 2 selects dual-mode keys. Bits 3 and 4 are independent user mutes. */
+static inline unsigned PsAudioKeys(unsigned route, unsigned flags) {
+    return route == PS_APP_AUDIO_PATH_BOTH ? ((flags >> 2) & 1U) : route;
+}
+static inline unsigned PsAudioFlagsValid(unsigned flags) {
+    return flags < 32U && (flags & 3U) <= PS_APP_AUDIO_PATH_BOTH;
+}
 void PsAppAudioRouteLogic_Init(PsAppAudioRouteState *state, uint8_t default_path);
 PsAppAudioRouteResult PsAppAudioRouteLogic_Request(PsAppAudioRouteState *state,
                                                     uint8_t requested_path);
 uint8_t PsAppAudioRouteLogic_IsTransitionInProgress(const PsAppAudioRouteState *state);
-PsAppAudioRouteError PsAppAudioRouteLogic_Transition(PsAppAudioRouteState *state,
-                                                      uint8_t user_mute,
-                                                      uint8_t old_volume,
-                                                      uint8_t target_volume,
-                                                      const PsAppAudioRouteOps *ops);
+PsAppAudioRouteError PsAppAudioRouteLogic_Transition(uint8_t old_route, uint8_t next,
+                                                       PsAudioApply apply, void *context);
 /* Maps 0-100% to linear HDMI amplitude in Q15; values above 100 are clamped. */
 uint16_t PsAppAudioRouteLogic_VolumeToGainQ15(uint8_t volume_percent);
 const char *PsAppAudioRouteLogic_PathName(uint8_t path);

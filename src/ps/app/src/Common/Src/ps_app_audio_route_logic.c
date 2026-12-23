@@ -2,7 +2,8 @@
 
 static uint8_t PsAppAudioRouteLogic_PathValid(uint8_t path) {
     return (uint8_t)((path == (uint8_t)PS_APP_AUDIO_PATH_I2S_CODEC) ||
-                     (path == (uint8_t)PS_APP_AUDIO_PATH_HDMI));
+                     (path == (uint8_t)PS_APP_AUDIO_PATH_HDMI) ||
+                     (path == (uint8_t)PS_APP_AUDIO_PATH_BOTH));
 }
 
 void PsAppAudioRouteLogic_Init(PsAppAudioRouteState *state, uint8_t default_path) {
@@ -56,131 +57,24 @@ uint16_t PsAppAudioRouteLogic_VolumeToGainQ15(uint8_t volume_percent) {
     return (uint16_t)((volume * 32768U + 50U) / 100U);
 }
 
-static int PsAppAudioRouteLogic_SetMute(const PsAppAudioRouteOps *ops,
-                                        uint8_t path,
-                                        uint8_t mute) {
-    if ((ops == 0) || (ops->set_output_mute == 0)) {
-        return -1;
+/* Only touch endpoints whose membership changes. A direct single-to-single
+ * switch closes the old endpoint first. Undo partial changes in reverse. */
+PsAppAudioRouteError PsAppAudioRouteLogic_Transition(uint8_t old, uint8_t next,
+                                                       PsAudioApply apply, void *ctx) {
+    if (!apply || !PsAppAudioRouteLogic_PathValid(old) ||
+        !PsAppAudioRouteLogic_PathValid(next)) return PS_APP_AUDIO_ROUTE_ERROR_INVALID;
+    if (old==next) return PS_APP_AUDIO_ROUTE_ERROR_NONE;
+    uint8_t both=PS_APP_AUDIO_PATH_BOTH;
+    uint8_t first=old==both ? (next^1U) : next==both ? (old^1U) : old;
+    if (apply(ctx,next,first)) {
+        if (apply(ctx,old,first)) return PS_APP_AUDIO_ROUTE_ERROR_ROLLBACK;
+        return PS_APP_AUDIO_ROUTE_ERROR_SELECT_TARGET;
     }
-    return ops->set_output_mute(ops->context, path, mute);
-}
-
-static int PsAppAudioRouteLogic_SetRoute(const PsAppAudioRouteOps *ops,
-                                         uint8_t path) {
-    if ((ops == 0) || (ops->set_hdmi_enabled == 0)) {
-        return -1;
+    if (old!=both && next!=both && apply(ctx,next,next)) {
+        int failed=apply(ctx,old,next);
+        if (apply(ctx,old,old) || failed) return PS_APP_AUDIO_ROUTE_ERROR_ROLLBACK;
+        return PS_APP_AUDIO_ROUTE_ERROR_SELECT_TARGET;
     }
-    return ops->set_hdmi_enabled(ops->context,
-                                 (uint8_t)(path == (uint8_t)PS_APP_AUDIO_PATH_HDMI));
-}
-
-static int PsAppAudioRouteLogic_SetLevel(const PsAppAudioRouteOps *ops,
-                                         uint8_t path,
-                                         uint8_t volume_percent) {
-    if ((ops == 0) || (ops->set_output_level == 0)) {
-        return -1;
-    }
-    return ops->set_output_level(ops->context,
-                                 path,
-                                 volume_percent,
-                                 PsAppAudioRouteLogic_VolumeToGainQ15(volume_percent));
-}
-
-static PsAppAudioRouteError PsAppAudioRouteLogic_Restore(
-    PsAppAudioRouteState *state,
-    uint8_t old_path,
-    uint8_t user_mute,
-    uint8_t volume_percent,
-    const PsAppAudioRouteOps *ops,
-    PsAppAudioRouteError cause) {
-    uint8_t restore_failed = 0U;
-    uint8_t output_mute = (uint8_t)((user_mute != 0U) || (volume_percent == 0U));
-
-    if (PsAppAudioRouteLogic_SetMute(ops, state->requested_path, 1U) != 0) {
-        restore_failed = 1U;
-    }
-    if (PsAppAudioRouteLogic_SetRoute(ops, old_path) != 0) {
-        restore_failed = 1U;
-    }
-    if (PsAppAudioRouteLogic_SetLevel(ops, old_path, volume_percent) != 0) {
-        restore_failed = 1U;
-    }
-    if (PsAppAudioRouteLogic_SetMute(ops, old_path, restore_failed ? 1U : output_mute) != 0) {
-        restore_failed = 1U;
-    }
-
-    state->active_path = old_path;
-    state->status = (uint8_t)PS_APP_AUDIO_ROUTE_FAILED;
-    state->last_error = (uint32_t)(restore_failed != 0U ?
-                                   PS_APP_AUDIO_ROUTE_ERROR_ROLLBACK : cause);
-    return (PsAppAudioRouteError)state->last_error;
-}
-
-PsAppAudioRouteError PsAppAudioRouteLogic_Transition(PsAppAudioRouteState *state,
-                                                      uint8_t user_mute,
-                                                      uint8_t old_volume,
-                                                      uint8_t volume_percent,
-                                                      const PsAppAudioRouteOps *ops) {
-    uint8_t old_path;
-    uint8_t target_path;
-    uint8_t output_mute;
-    int status;
-
-    if ((state == 0) || (PsAppAudioRouteLogic_PathValid(state->active_path) == 0U) ||
-        (PsAppAudioRouteLogic_PathValid(state->requested_path) == 0U) ||
-        (ops == 0)) {
-        return PS_APP_AUDIO_ROUTE_ERROR_INVALID;
-    }
-
-    old_path = state->active_path;
-    target_path = state->requested_path;
-    output_mute = (uint8_t)((user_mute != 0U) || (volume_percent == 0U));
-    if (volume_percent > 100U) {
-        volume_percent = 100U;
-    }
-    if (target_path == old_path) {
-        state->status = (uint8_t)PS_APP_AUDIO_ROUTE_IDLE;
-        state->last_error = (uint32_t)PS_APP_AUDIO_ROUTE_ERROR_NONE;
-        return PS_APP_AUDIO_ROUTE_ERROR_NONE;
-    }
-
-    state->status = (uint8_t)PS_APP_AUDIO_ROUTE_SWITCHING;
-    state->last_error = (uint32_t)PS_APP_AUDIO_ROUTE_ERROR_NONE;
-
-    status = PsAppAudioRouteLogic_SetMute(ops, old_path, 1U);
-    if (status != 0) {
-        return PsAppAudioRouteLogic_Restore(state, old_path, user_mute,
-                                            old_volume, ops,
-                                            PS_APP_AUDIO_ROUTE_ERROR_MUTE_OLD);
-    }
-    status = PsAppAudioRouteLogic_SetMute(ops, target_path, 1U);
-    if (status != 0) {
-        return PsAppAudioRouteLogic_Restore(state, old_path, user_mute,
-                                            old_volume, ops,
-                                            PS_APP_AUDIO_ROUTE_ERROR_MUTE_TARGET);
-    }
-    status = PsAppAudioRouteLogic_SetRoute(ops, target_path);
-    if (status != 0) {
-        return PsAppAudioRouteLogic_Restore(state, old_path, user_mute,
-                                            old_volume, ops,
-                                            PS_APP_AUDIO_ROUTE_ERROR_SELECT_TARGET);
-    }
-    status = PsAppAudioRouteLogic_SetLevel(ops, target_path, volume_percent);
-    if (status != 0) {
-        return PsAppAudioRouteLogic_Restore(state, old_path, user_mute,
-                                            old_volume, ops,
-                                            PS_APP_AUDIO_ROUTE_ERROR_SET_LEVEL);
-    }
-    status = PsAppAudioRouteLogic_SetMute(ops, target_path, output_mute);
-    if (status != 0) {
-        return PsAppAudioRouteLogic_Restore(state, old_path, user_mute,
-                                            old_volume, ops,
-                                            PS_APP_AUDIO_ROUTE_ERROR_UNMUTE_TARGET);
-    }
-
-    state->active_path = target_path;
-    state->status = (uint8_t)PS_APP_AUDIO_ROUTE_IDLE;
-    state->last_error = (uint32_t)PS_APP_AUDIO_ROUTE_ERROR_NONE;
     return PS_APP_AUDIO_ROUTE_ERROR_NONE;
 }
 
@@ -188,6 +82,7 @@ const char *PsAppAudioRouteLogic_PathName(uint8_t path) {
     switch (path) {
         case PS_APP_AUDIO_PATH_I2S_CODEC: return "I2S";
         case PS_APP_AUDIO_PATH_HDMI: return "HDMI";
+        case PS_APP_AUDIO_PATH_BOTH: return "BOTH";
         default: return "UNKNOWN";
     }
 }

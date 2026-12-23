@@ -2,11 +2,11 @@
 
 [English](ip-package-quickstart.md) · **简体中文**
 
-先用固定的 640 × 480 RGB 彩条验证视频通路，再启用自动选模和音频。以下步骤适用于 V2.1、Vivado 2025.2.1 和 Zynq-7000。
+先用固定的 640 × 480 RGB 彩条验证视频通路，再启用自动选模和音频。以下步骤适用于 V3.0、Vivado 2025.2.1 和 Zynq-7000。
 
 ## RX 接收端
 
-选择 DIRECTION=1。aclk 接 100 MHz 控制时钟，aresetn 低有效。rx_ref_clk 和 rx_axis_clk 分别接 200 MHz 参考时钟和流时钟。连接 tmds_rx、rx_ddc_scl、rx_ddc_sda 和 rx_hpd，按板级设计处理上拉和电平转换。m_axis_video 输出有效像素。启用音频时，m_axis_audio_pcm 每拍输出一对 24 位样本。下游需持续接收，监控丢帧和包错误。接收采样率由输入决定，连接独立播放时钟前需要缓冲与速率匹配。
+选择 DIRECTION=1。aclk 接 100 MHz 控制时钟，aresetn 低有效。rx_ref_clk 和 rx_axis_clk 分别接 200 MHz 参考时钟和流时钟。连接 tmds_rx、rx_ddc_scl、rx_ddc_sda 和 rx_hpd，按板级设计处理上拉和电平转换。m_axis_video 输出有效像素。启用音频时，m_axis_audio_pcm 每拍输出一对 24 位样本。下游需持续接收，监控丢帧和包错误。接收采样率由输入决定，连接独立播放时钟前需要缓冲与速率匹配。 RX 的 PCM、采样参考与 `aclk` 同步，视频与 `rx_axis_clk` 同步。
 
 编译 Video/Lib/Src/video_rx.c。用 evip_rx_read 读取链路稳定后的尺寸、帧数、丢帧及估算采样率。用 evip_rx_set_edid 提交带两块校验和的 256 字节 EDID。每个实例只选择一个方向。
 
@@ -16,7 +16,7 @@
 
 对同一套硬件和驱动压缩包运行 `sha256sum -c SHA256SUMS`，两项通过后解压。
 
-1. 添加 IP Repository，选择 `embedded-video-ip/ip_repo`。目录中应有 `ArthurPanFPGA/embedded_video_ip/component.xml`。实例化 `ArthurPanFPGA:video:embedded_video_ip:2.1`，核对 `coreRevision 7`。
+1. 添加 IP Repository，选择 `embedded-video-ip/ip_repo`。目录中应有 `ArthurPanFPGA/embedded_video_ip/component.xml`。实例化 `ArthurPanFPGA:video:embedded_video_ip:3.0`，核对 `coreRevision 1`。
 2. DIRECTION=0, SUPPORTED_VICS=511. 保留 VIC 1，按需勾选其他模式。初次调试关闭 `ENABLE_HDMI_AUDIO`。若以后需要 HDMI，请保留 `DVI_ONLY=0`。此时仍可在运行时使用 DVI。
 3. 将 `s_axi` 接到处理器的 AXI 互连，分配寄存器基地址。`aclk` 驱动控制和视频接口，`aresetn` 低有效。`hdmi_ref_clk` 输入 50 MHz，`tmds_tx` 接板上的时钟和数据差分对。按实际器件和原理图配置引脚与时序约束。
 4. 将上游接到 `s_axis_video`。每拍 1 像素，遵循 AMD UG934。`TDATA[23:16]` 为 R，`[15:8]` 为 B，`[7:0]` 为 G。纯红、纯绿、纯蓝分别送 `0xFF0000`、`0x0000FF` 和 `0x00FF00`。
@@ -89,7 +89,7 @@ int rc = VideoOut_ConfigureMode(&io, &selection, &caps, width, height,
 
 ## 加入 HDMI 音频
 
-启用 `ENABLE_HDMI_AUDIO`，选择采样率，连接 `audio_pcm_clk` 和 `s_axis_audio_pcm`。每次有效握手传一对有符号样本，`TDATA[23:0]` 为左声道，`TDATA[47:24]` 为右声道。采样率由有效样本的到达速率决定，不能用总线时钟频率代替。
+启用 `ENABLE_HDMI_AUDIO`，选择采样率，连接 `audio_pcm_clk` 和 `s_axis_audio_pcm`。每次有效握手传一对有符号样本，`TDATA[23:0]` 为左声道，`TDATA[47:24]` 为右声道。管理模式下调用 `VideoOut_SetAudioStream` 指定本地或外部采样参考。突发握手频率不能代表采样率。
 
 确认显示器支持所选采样率下的双声道 24 位 LPCM。将 `VideoOut_ConfigureMode` 最后三个参数改为 `1, 0, 1`。用 `VideoOut_SetAudioMute` 控制静音，用 `VideoOut_SetAudioGainQ15` 设置增益，32768 为原幅度。
 

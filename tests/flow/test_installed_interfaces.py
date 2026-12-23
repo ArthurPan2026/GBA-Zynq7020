@@ -25,8 +25,8 @@ class InstalledInterfaces(unittest.TestCase):
         self.assertEqual(set(packages), {"EmbeddedVideoIP", "EmbeddedAudioIP"})
         self.assertEqual(set(packages), set(deps))
         for prefix, name, instance, version in [
-            ("embedded-video-ip", "EmbeddedVideoIP", "hdmi_video_pipeline", "2.1.1"),
-            ("embedded-audio-ip", "EmbeddedAudioIP", "audio", "1.1.0"),
+            ("embedded-video-ip", "EmbeddedVideoIP", "hdmi_video_pipeline", "3.0.0"),
+            ("embedded-audio-ip", "EmbeddedAudioIP", "audio", "1.2.0"),
             ("led-controller", None, "led_ctrl", "1.0.0"),
         ]:
             lock = load(f"ip-repo/{prefix}-DEPENDENCY-LOCK.json")
@@ -57,5 +57,9 @@ class InstalledInterfaces(unittest.TestCase):
         self.assertEqual(addr["offset"], load("config/ps-pl-contract.json")["led_controller"]["base"])
         self.assertEqual(addr["range"], "4K")
         pairs = [set(n["interface_ports"]) for n in d["interface_nets"].values()]
-        self.assertIn({"audio/m_axis_pcm_monitor", "hdmi_video_pipeline/s_axis_audio_pcm"}, pairs)
-        self.assertIn({"gba_pl_top_0/audio_pcm", "audio/s_axis_pcm_tx"}, pairs)
+        self.assertIn({"pcm_split/hdmi_axis", "hdmi_video_pipeline/s_axis_audio_pcm"}, pairs)
+        self.assertIn({"pcm_split/hp_axis", "audio/s_axis_pcm_tx"}, pairs)
+        self.assertIn({"gba_pl_top_0/audio_pcm", "pcm_split/s_axis"}, pairs)
+        ticks = set(d["nets"]["pcm_split_sample_ce"]["ports"])
+        self.assertEqual(ticks, {"pcm_split/sample_ce", "gba_pl_top_0/audio_sample_ce",
+                                 "hdmi_video_pipeline/audio_ref_ce"})

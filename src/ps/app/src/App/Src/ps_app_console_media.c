@@ -1,6 +1,7 @@
 #include "App/Src/ps_app_console_internal.h"
 
 #include <string.h>
+#include "Common/Inc/ps_settings.h"
 #include "App/Inc/ps_app_runtime_command.h"
 
 #include "App/Inc/ps_log.h"
@@ -17,7 +18,8 @@
 void PsAppConsole_PrintMediaHelp(void) {
     PsLog_Printf("  audio swap on|off (I2S DAC)\r\n");
     PsLog_Printf("  audio status\r\n");
-    PsLog_Printf("  audio path i2s|hdmi\r\n");
+    PsLog_Printf("  audio path i2s|hdmi|both\r\n");
+    PsLog_Printf("  audio keys i2s|hdmi (both)\r\n");
     PsLog_Printf("  audio reinit\r\n");
     PsLog_Printf("  audio mute on|off\r\n");
     PsLog_Printf("  audio vol <0-100>\r\n");
@@ -131,6 +133,9 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                        (unsigned int)route.last_error,
                        (unsigned int)app->audio->pcm_source_overflow);
             PsAudioCodec_PrintStats();
+            PsLog_Printf("[OUTPUT] keys=%s hp=%u hp_mute=%u hdmi=%u hdmi_mute=%u live=%u guard_hold=%u pref=%u\r\n",
+                PsAppAudioRouteLogic_PathName(app->audio->target),PsSettings_Volume(0),PsSettings_Mute(0),
+                PsSettings_Volume(1),PsSettings_Mute(1),app->audio->hdmi_live,app->audio->guard_hold,PsSettings_Target(PS_APP_AUDIO_PATH_BOTH));
             if (app->codec) PsLog_Printf("[DAC] swap=%u hp_code=%u ready=%u hold=%u user_mute=%u\r\n",
                 (unsigned)app->codec->swapped, (unsigned)app->codec->hp_volume,
                 (unsigned)app->codec->prepared,(unsigned)app->audio->boot_hold,
@@ -149,22 +154,32 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
             return 1U;
         }
 
+        if (arg1 && !strcmp(arg1,"keys")) {
+            arg2=strtok(NULL," \t");
+            if (!arg2 || (strcmp(arg2,"hdmi") && strcmp(arg2,"i2s")) ||
+                PsAppRuntime_SetAudioTarget(app,!strcmp(arg2,"hdmi"))!=XST_SUCCESS) {
+                PS_CMD_ERROR(PS_CMD_INVALID,"[CMD] audio keys i2s|hdmi requires both\r\n");
+            } else PsLog_Printf("[CMD] keys=%s\r\n",arg2);
+            return 1U;
+        }
         if ((arg1 != NULL) && (strcmp(arg1, "path") == 0)) {
             PsAppAudioRouteState route;
             XStatus status;
             arg2 = strtok(NULL, " \t");
             if (arg2 == NULL) {
-                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: audio path i2s|hdmi\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: audio path i2s|hdmi|both\r\n");
                 return 1U;
             }
-            if (strcmp(arg2, "i2s") == 0) {
+            if (!strcmp(arg2,"both")) {
+                status = PsAppRuntime_RequestAudioOutputPath(app,PS_APP_AUDIO_PATH_BOTH);
+            } else if (strcmp(arg2, "i2s") == 0) {
                 status = PsAppRuntime_RequestAudioOutputPath(app,
                     (u8)PS_APP_AUDIO_PATH_I2S_CODEC);
             } else if (strcmp(arg2, "hdmi") == 0) {
                 status = PsAppRuntime_RequestAudioOutputPath(app,
                     (u8)PS_APP_AUDIO_PATH_HDMI);
             } else {
-                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: audio path i2s|hdmi\r\n");
+                PS_CMD_ERROR(PS_CMD_INVALID, "[CMD] usage: audio path i2s|hdmi|both\r\n");
                 return 1U;
             }
             if (status == XST_SUCCESS) {
@@ -338,6 +353,11 @@ u8 PsAppConsole_HandleMediaCommands(PsAppConsoleContext *ctx, const char *cmd) {
                 u32 frame_errors = io.read_reg(io.context, 0x10U);
                 u32 audio_gain = io.read_reg(io.context, 0x14U);
                 u32 audio_status = io.read_reg(io.context, 0x18U);
+                u32 engine=io.read_reg(io.context,0x24U);
+                PsLog_Printf("[EVIP] build=0x%08x cfg=0x%08x run=%u valid=%u ref=%u local=%u fill=%u rate=%u\r\n",
+                    io.read_reg(io.context,0x28U),io.read_reg(io.context,0x20U),
+                    (engine>>16)&1U,(engine>>15)&1U,(engine>>14)&1U,
+                    (engine>>12)&1U,(engine>>3)&31U,engine&7U);
                 VideoOutStatus tx;
                 if (VideoOut_GetStatus(&io, &tx) != 0) {
                     PS_CMD_ERROR(PS_CMD_FAILED, "[HDMI-DIAG] unable to read TX status\r\n");

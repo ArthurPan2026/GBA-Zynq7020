@@ -2,11 +2,11 @@
 
 **English** · [简体中文](ip-package-quickstart.zh-CN.md)
 
-Bring up 640 × 480 RGB bars first, then enable automatic selection and audio. This guide targets V2.1, Vivado 2025.2.1 and Zynq-7000.
+Bring up 640 × 480 RGB bars first, then enable automatic selection and audio. This guide targets V3.0, Vivado 2025.2.1 and Zynq-7000.
 
 ## RX receiver
 
-Select DIRECTION=1. Supply 100 MHz aclk, active-low aresetn and 200 MHz each on rx_ref_clk and rx_axis_clk. Connect tmds_rx, rx_ddc_scl, rx_ddc_sda and rx_hpd with board-specific pull-ups and level translation. Drain m_axis_video and optional m_axis_audio_pcm continuously. PCM carries two 24-bit samples per beat. Monitor drops and packet errors. Buffer and adapt the incoming rate before playback on a separate clock.
+Select DIRECTION=1. Supply 100 MHz aclk, active-low aresetn and 200 MHz each on rx_ref_clk and rx_axis_clk. Connect tmds_rx, rx_ddc_scl, rx_ddc_sda and rx_hpd with board-specific pull-ups and level translation. Drain m_axis_video and optional m_axis_audio_pcm continuously. PCM carries two 24-bit samples per beat. Monitor drops and packet errors. Buffer and adapt the incoming rate before playback on a separate clock. RX audio and its reference use aclk. Video uses rx_axis_clk.
 
 Compile Video/Lib/Src/video_rx.c. Call evip_rx_read for locked dimensions, frames, drops and estimated sample rate. Submit a 256-byte EDID with both checksums via evip_rx_set_edid. Each instance has one direction.
 
@@ -16,7 +16,7 @@ Compile Video/Lib/Src/video_rx.c. Call evip_rx_read for locked dimensions, frame
 
 Verify both hardware and driver archives with `sha256sum -c SHA256SUMS` before extraction.
 
-1. Add `embedded-video-ip/ip_repo` containing `ArthurPanFPGA/embedded_video_ip/component.xml`. Instantiate `ArthurPanFPGA:video:embedded_video_ip:2.1`, coreRevision 7.
+1. Add `embedded-video-ip/ip_repo` containing `ArthurPanFPGA/embedded_video_ip/component.xml`. Instantiate `ArthurPanFPGA:video:embedded_video_ip:3.0`, coreRevision 1.
 2. DIRECTION=0, SUPPORTED_VICS=511. Keep VIC 1. Disable ENABLE_HDMI_AUDIO for bring-up. Keep DVI_ONLY=0 to retain HDMI for later.
 3. Connect s_axi to the processor interconnect and assign a base address. Share aclk and active-low aresetn with video. Supply 50 MHz on hdmi_ref_clk and constrain tmds_tx data and clock pairs per schematic.
 4. Drive s_axis_video with one active pixel per beat. Pack R in [23:16], B in [15:8], G in [7:0]. Red, green and blue are 0xFF0000, 0x0000FF and 0x00FF00 respectively.
@@ -87,7 +87,7 @@ On zero wait for mode_busy=0 and check active_mode before restarting at SOF. IDs
 
 ## Audio
 
-Enable ENABLE_HDMI_AUDIO, choose rate and connect audio_pcm_clk and s_axis_audio_pcm. Each handshake carries signed left [23:0] and right [47:24]. Accepted samples determine rate. Confirm sink support for 24-bit stereo. Use `1, 0, 1` as the final VideoOut_ConfigureMode arguments. Use VideoOut_SetAudioMute and VideoOut_SetAudioGainQ15 with 32768 for unity.
+Enable ENABLE_HDMI_AUDIO, choose rate and connect audio_pcm_clk and s_axis_audio_pcm. Each handshake carries signed left [23:0] and right [47:24]. In managed mode, use VideoOut_SetAudioStream with a local or external sampling reference. The handshake rate can be bursty. Confirm sink support for 24-bit stereo. Use `1, 0, 1` as the final VideoOut_ConfigureMode arguments. Use VideoOut_SetAudioMute and VideoOut_SetAudioGainQ15 with 32768 for unity.
 
 ## Troubleshooting
 

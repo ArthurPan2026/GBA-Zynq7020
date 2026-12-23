@@ -19,14 +19,14 @@ module evip_rx_edid #(parameter AUDIO=1,YCC=1,HPD_CYCLES=12000000)(
  localparam [1015:0] BASE_DATA={
    152'h01000000000000000000000000000010000000,
    RANGE_LIMITS,
-   144'h200a312e32205852205049564500fc000000,
+   144'h200a302e33205852205049564500fc000000,
    144'h1e0000110ee000452c58402d387118803a02, // preferred 1080p60
    144'h010101010101010101010101010101010000,
    8'h20, // established timings: VGA 60 Hz only
    280'h4f4810269b4957a000000a781b308003012401000000000201d01600ffffffffffff00};
  localparam [1023:0] BASE={checksum(BASE_DATA),BASE_DATA};
- // Two-channel LPCM: 32, 44.1, 48, 96 and 192 kHz, 16/20/24 bits.
- localparam [63:0] AUDIO_BLOCKS={32'h00000183,8'h07,8'h57,8'h09,8'h23};
+ // Standalone digital receiver. Bridges must publish the downstream intersection.
+ localparam [63:0] AUDIO_BLOCKS={32'h00000183,8'h07,8'h7f,8'h09,8'h23};
  localparam [1015:0] CTA={792'd0, AUDIO ? AUDIO_BLOCKS : 64'd0,
                          48'h0010000c0365,evip_modes::SVD,8'h49,
                          1'b0,1'(AUDIO),{2{1'(YCC)}},4'd0,AUDIO ? 8'h1c : 8'h14,16'h0302};

@@ -2,9 +2,13 @@
 
 [English](composite-ip-api.md) · **简体中文**
 
+[v3 音频接线、时钟与运行控制](audio-v3.zh-CN.md)
+
 ## RX 接收端
 
 DIRECTION=1 时，aclk 为 100 MHz 控制时钟，rx_ref_clk 和 rx_axis_clk 分别接 200 MHz 参考时钟与流时钟。连接 tmds_rx、rx_ddc_scl、rx_ddc_sda 和 rx_hpd。持续接收 m_axis_video 和可选的 m_axis_audio_pcm。音频每拍传输两个 24 位样本，实际采样率由输入决定。跨到独立播放时钟前需要缓冲与速率适配。使用 video_rx.h 中的接口读取状态和更新 EDID。
+
+`m_axis_audio_pcm`、`rx_audio_ref_ce` 和 `rx_audio_ref_valid` 同步于 `aclk`。`rx_axis_clk` 只负责视频流。
 
 ## TX 端口与像素
 

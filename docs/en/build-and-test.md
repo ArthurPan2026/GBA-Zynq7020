@@ -54,7 +54,7 @@ Host and RTL workspace nodes depend on both imports. Each mode returns to the LV
 
 ### Check the audio dependency
 
-Standalone builds use the included IP and driver. To check the archives, download both ZIPs and SHA256SUMS from [EmbeddedAudioIP v1.1.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.1.0) and run `sha256sum -c SHA256SUMS` in a separate directory. Compare with `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json`. The hardware digest is `72f8fc62f4269c9f09917d34eb4f666474421cec29393c28d601e86d54e93246` and the driver digest is `4e4694874addc0a81b0c0c5140bc6637b7eee0f6904d655ae57f0c2349bc89db`. Workspace imports require version 1.1.0, core revision 4. Vivado repackaging embeds a creation timestamp. Use the released archives for exact ZIP identity.
+Use the bundled [EmbeddedAudioIP v1.2.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.2.0) and [EmbeddedVideoIP v3.0.0](https://github.com/ArthurPan2026/EmbeddedVideoIP/releases/tag/v3.0.0) drivers with their matching IP packages. See `ip-repo/*-DEPENDENCY-LOCK.json` for archive hashes. Run `python3.15 -m unittest tests.flow.test_installed_interfaces tests.host.test_dual_settings` for interface and settings migration checks.
 
 ## Vivado and Vitis GUI
 

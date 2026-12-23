@@ -1,23 +1,23 @@
 {
-  "canonical_source_sha256": "9d945481be98ecb04fcd9f0720aa35bccd30204776b17b97aa74876828066a78",
-  "core_revision": 4,
+  "canonical_source_sha256": "f3a1224b211ced2d507272d559a8fe3720cd0fac9e8384b61784e43e7261eee9",
+  "core_revision": 5,
   "dependency": "embedded_audio_ip_hardware",
-  "imported_at_utc": "2026-12-22T00:28:52.307465+00:00",
+  "imported_at_utc": "2026-12-22T23:58:11.520678+00:00",
   "installed_trees": {
-    "ip-repo/embedded-audio-ip": "ec261d0eac638868e07d3e6a68acc3758adf35691df74ab47498259c21a7a342",
-    "src/ps/app/src/Audio/Lib": "0ba97693e2b09541e683951d2c4d38b7d6f2ff5f25a0ca2f26776143211ff9bb"
+    "ip-repo/embedded-audio-ip": "1483a71f644b7868d634d5668e351a6e7019adfb2fbe06bbd5d21ac303dadef9",
+    "src/ps/app/src/Audio/Lib": "627e88247bd95be63b276d96d942164e00244b3ddbfd920f16ed6822637ff73a"
   },
   "ip_archive": {
-    "filename": "EmbeddedAudioIP-1.1.0-vivado-2025.2.1.zip",
-    "sha256": "72f8fc62f4269c9f09917d34eb4f666474421cec29393c28d601e86d54e93246"
+    "filename": "EmbeddedAudioIP-1.2.0-vivado-2025.2.1.zip",
+    "sha256": "8ead7dd3cf65143572f79a2b2a6fff2b45dc1deb7d288ed5c7e4ec3f4afba055"
   },
   "ps_archive": {
-    "filename": "EmbeddedAudioIP-PS-Zynq7000-1.1.0.zip",
-    "sha256": "4e4694874addc0a81b0c0c5140bc6637b7eee0f6904d655ae57f0c2349bc89db"
+    "filename": "EmbeddedAudioIP-PS-Zynq7000-1.2.0.zip",
+    "sha256": "f89b8e3ac92b960abfb6a5bcc6dcb372ea09455c15d10bd560b08dafca482460"
   },
   "schema_version": 1,
-  "source_commit": "tree-sha256:9d945481be98ecb04fcd9f0720aa35bccd30204776b17b97aa74876828066a78",
-  "version": "1.1.0",
+  "source_commit": "tree-sha256:f3a1224b211ced2d507272d559a8fe3720cd0fac9e8384b61784e43e7261eee9",
+  "version": "1.2.0",
   "vivado_version": "2025.2.1",
   "vlnv": "ArthurPanFPGA:audio:embedded_audio_ip:1.0"
 }

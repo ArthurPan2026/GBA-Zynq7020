@@ -56,7 +56,7 @@ fpga-flow --project fpga-project.toml build --stage app --with-deps
 
 ### 音频依赖核验
 
-单工程构建可直接使用仓库自带的 IP 与驱动。复查归档时，从 [EmbeddedAudioIP v1.1.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.1.0) 下载两个 ZIP 及 SHA256SUMS，在独立目录运行 `sha256sum -c SHA256SUMS`。再与 `ip-repo/embedded-audio-ip-DEPENDENCY-LOCK.json` 对照。硬件 ZIP 摘要为 `72f8fc62f4269c9f09917d34eb4f666474421cec29393c28d601e86d54e93246`，驱动为 `4e4694874addc0a81b0c0c5140bc6637b7eee0f6904d655ae57f0c2349bc89db`。工作区要求版本 1.1.0、核修订 4。Vivado 重新打包会写入创建时间，复现已发布的压缩包哈希时请直接取用发布附件。
+工程已内置 [EmbeddedAudioIP v1.2.0](https://github.com/ArthurPan2026/EmbeddedAudioIP/releases/tag/v1.2.0) 和 [EmbeddedVideoIP v3.0.0](https://github.com/ArthurPan2026/EmbeddedVideoIP/releases/tag/v3.0.0)。归档和驱动的哈希见 `ip-repo/*-DEPENDENCY-LOCK.json`。运行 `python3.15 -m unittest tests.flow.test_installed_interfaces tests.host.test_dual_settings` 检查接口及旧配置迁移。
 
 ## Vivado/Vitis GUI
 

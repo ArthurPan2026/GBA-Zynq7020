@@ -5,7 +5,7 @@ static inline volatile uint32_t *reg32(uintptr_t base, unsigned offset) {
 }
 
 int evip_rx_read(uintptr_t base, evip_rx_status *out) {
-    if (!out || !base || *reg32(base, EVIP_RX_ID) != 0x45560210u) return -1;
+    if (!out || !base || *reg32(base, EVIP_RX_ID) != 0x45560300u) return -1;
     for (unsigned retry = 0; retry < 8; ++retry) {
         uint32_t link = *reg32(base, EVIP_RX_LINK);
         if ((link & 0xe3u) != 0xe3u) return -2;
@@ -19,7 +19,8 @@ int evip_rx_read(uintptr_t base, evip_rx_status *out) {
         uint32_t errors = *reg32(base, EVIP_RX_ERRORS);
         if (!(info & 4u) || frames != *reg32(base, EVIP_RX_FRAMES) ||
             link != *reg32(base, EVIP_RX_LINK)) continue;
-        uint64_t denom = (uint64_t)128 * cts;
+        if (n != *reg32(base, EVIP_RX_N) || cts != *reg32(base, EVIP_RX_CTS)) continue;
+        uint64_t denom = (*reg32(base, EVIP_RX_REF_VALID) & 1u) ? (uint64_t)128 * cts : 0;
         uint32_t hz = denom ? (uint32_t)(((uint64_t)khz*1000*n + denom/2)/denom) : 0;
         *out = (evip_rx_status){size & 65535u, size >> 16, khz, frames, hz, drops, errors, info};
         return 0;
@@ -28,7 +29,7 @@ int evip_rx_read(uintptr_t base, evip_rx_status *out) {
 }
 
 int evip_rx_set_edid(uintptr_t base, const uint8_t edid[256], unsigned timeout_reads) {
-    if (!base || !edid || *reg32(base, EVIP_RX_ID) != 0x45560210u) return -1;
+    if (!base || !edid || *reg32(base, EVIP_RX_ID) != 0x45560300u) return -1;
     if (*reg32(base, EVIP_RX_LINK) & 8u) return -2;
     for (unsigned block = 0; block < 2; ++block) {
         uint8_t sum = 0;

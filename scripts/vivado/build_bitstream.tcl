@@ -42,6 +42,7 @@ set cache_script  [file join $repo_root scripts flow incremental_build_cache.py]
 source [file join $script_dir embedded_video_ip_consumer.tcl]
 source [file join $script_dir embedded_video_ip_bd.tcl]
 source [file join $script_dir hold_margin.tcl]
+source [file join $script_dir check_managed_audio.tcl]
 source [file join $script_dir profile_timing_scenarios.tcl]
 
 set evip_root [file normalize [file join $repo_root ip-repo embedded-video-ip]]
@@ -129,6 +130,7 @@ proc resume_force_up_to_date {run label} {
 
 # Tighten implementation targets while retaining the unmodified signoff XDC.
 proc configure_margin_hooks {run out_root policy} {
+    global script_dir
     set hook_dir [file join $out_root implementation-hooks]
     file mkdir $hook_dir
     set baseline_xdc [file join $hook_dir original-timing.xdc]
@@ -138,6 +140,8 @@ proc configure_margin_hooks {run out_root policy} {
     set hold [dict get $policy hold_whs_min_ns]
     foreach {property filename commands} [list \
         STEPS.PLACE_DESIGN.TCL.PRE place_pre [list \
+            [list source [file join $script_dir check_managed_audio.tcl]] \
+            [list gba_managed_audio_place] \
             [list write_xdc -force -file $baseline_xdc] \
             [list gba_set_margin setup $setup $setup_clocks]] \
         STEPS.ROUTE_DESIGN.TCL.PRE route_pre [list \
@@ -381,12 +385,20 @@ proc run_impl_candidate {repo_root python_cmd cache_script experiment_1080p60 {r
     resume_checkpoint_record $repo_root $python_cmd $cache_script \
         $resume_manifest $resume_state $vivado_version routed $checkpoint
 
+    if {!$resume_postroute} {
+        set fd [open "$checkpoint.audio" w]
+        puts $fd [qor_file_sha256 [file join $script_dir check_managed_audio.tcl]]
+        close $fd
+    }
     log_step "Optimize routed hold paths against the project-local margin policy"
     qor_run_postroute_hold_fix $checkpoint [file join $out_root reports post-route] \
         $qor_policy $qor_policy_file [file join $script_dir hold_margin.tcl] $build_script_file
     resume_checkpoint_record $repo_root $python_cmd $cache_script \
         $resume_manifest $resume_state $vivado_version routed $checkpoint
 
+    open_checkpoint $checkpoint
+    gba_check_managed_audio [file join $out_root reports post-route managed-audio]
+    close_design
     log_step "Evaluate four static clock-profile scenarios from the routed checkpoint"
     qor_report_static_profile_scenarios $checkpoint \
         [file join $out_root reports post-route profile-scenarios] \
@@ -517,6 +529,21 @@ if {$project_copy_mode} {
 if {$routed_resume_ok && !$synth_resume_ok} {
     set routed_resume_ok 0
 }
+# A timing-only integration change invalidates routing, not the matching netlist.
+set bounds_file [file join $script_dir check_managed_audio.tcl]
+set bounds_stamp "$routed_checkpoint.audio"
+if {$routed_resume_ok} {
+    set recipe ""
+    if {[file isfile $bounds_stamp]} {
+        set fd [open $bounds_stamp r]
+        set recipe [string trim [read $fd]]
+        close $fd
+    }
+    if {$recipe ne [qor_file_sha256 $bounds_file]} {
+        log_step "EVIP managed timing bounds changed; reuse synthesis only"
+        set routed_resume_ok 0
+    }
+}
 if {$routed_only && !$routed_resume_ok} {
     error "GBA_ROUTED_ONLY_MISS: no matching routed checkpoint; synthesis and implementation are forbidden"
 }
@@ -568,16 +595,17 @@ if {$synth_resume_ok} {
     if {[llength $embedded_video_ip_bd_cell] != 1} {
         error "Tracked Block Design must contain exactly one hdmi_video_pipeline IP cell"
     }
-    log_step "Configure EmbeddedVideoIP 2.1 TX, EmbeddedAudioIP and LedController"
+    log_step "Configure EmbeddedVideoIP 3.0 TX, EmbeddedAudioIP and LedController"
     evip_bd_configure_composite
     gba_bd_connect_audio
     gba_bd_connect_led
     # A frequency match alone does not prove synchronous operation.
     foreach {driver sinks} {
         ps_core/FCLK_CLK0 {hdmi_video_pipeline/hdmi_ref_clk}
-        ps_core/FCLK_CLK1 {gba_pl_top_0/clk_100 audio/aclk audio/audio_ref_clk hdmi_video_pipeline/audio_pcm_clk led_ctrl/s_axi_aclk hdmi_video_ctrl_ic/M02_ACLK hdmi_video_ctrl_ic/M03_ACLK}
+        pcm_split/sample_ce {gba_pl_top_0/audio_sample_ce hdmi_video_pipeline/audio_ref_ce}
+        ps_core/FCLK_CLK1 {pcm_split/clk gba_pl_top_0/clk_100 audio/aclk audio/audio_ref_clk hdmi_video_pipeline/audio_pcm_clk led_ctrl/s_axi_aclk hdmi_video_ctrl_ic/M02_ACLK hdmi_video_ctrl_ic/M03_ACLK}
         ps_core/FCLK_CLK2 {hdmi_video_pipeline/aclk}
-        rst_100M/peripheral_aresetn {audio/aresetn led_ctrl/s_axi_aresetn hdmi_video_ctrl_ic/M02_ARESETN hdmi_video_ctrl_ic/M03_ARESETN}
+        rst_100M/peripheral_aresetn {pcm_split/aresetn audio/aresetn led_ctrl/s_axi_aresetn hdmi_video_ctrl_ic/M02_ARESETN hdmi_video_ctrl_ic/M03_ARESETN}
         rst_video_150M/peripheral_aresetn {hdmi_video_pipeline/aresetn}
     } {
         set expected_net [get_bd_nets -of_objects [get_bd_pins $driver]]
@@ -597,6 +625,7 @@ if {$synth_resume_ok} {
         DIRECTION 0 \
         SUPPORTED_VICS $evip_supported_vics \
         DVI_ONLY $evip_dvi_only \
+        MANAGED_AUDIO 1 AUDIO_TAGGED 1 AUDIO_REALTIME 1 EXTERNAL_AUDIO_REF 1 \
         ENABLE_HDMI_AUDIO $evip_enable_hdmi_audio \
         AUDIO_SAMPLE_RATE_HZ $evip_audio_sample_rate_hz \
         AXI_ADDR_WIDTH $evip_axi_addr_width] {

@@ -5,7 +5,8 @@ module evip_rx_decode #(parameter AUDIO=1)(
  output reg de,hs,vs,hdmi,mute, output reg [23:0] rgb,
  output reg [47:0] pcm, output reg pcm_valid,
  output reg [19:0] n,cts, output reg [31:0] avi,
- output reg [31:0] packets,errors,corrected,output reg [23:0] audio_info, output reg [1:0] yq
+ output reg [31:0] packets,errors,corrected,output reg [23:0] audio_info, output reg [1:0] yq,
+ output reg acr_update
 );
  function automatic [2:0] ctl(input [9:0] x);
    case(x)
@@ -255,6 +256,7 @@ module evip_rx_decode #(parameter AUDIO=1)(
  wire parity=left_parity_error||right_parity_error;
  always @(posedge clk) begin
    ready<=sum_pipe[2];
+   acr_update<=0;
    pcm_valid<=0;
    if(checked) begin
      h<=saved_header[23:0]^hm[23:0];
@@ -279,10 +281,13 @@ module evip_rx_decode #(parameter AUDIO=1)(
          8'h03: if(data[0] && !data[4]) mute<=1; else if(data[4] && !data[0]) mute<=0;
          8'h01: if(AUDIO) begin
            // Zero N is invalid and must not overwrite a locked N; zero CTS retains the prior CTS.
-           if(|{data[35:32],data[47:40],data[55:48]})
+           if(|{data[35:32],data[47:40],data[55:48]}) begin
              n<={data[35:32],data[47:40],data[55:48]};
-           if(|{data[11:8],data[23:16],data[31:24]})
-             cts<={data[11:8],data[23:16],data[31:24]};
+             if(|{data[11:8],data[23:16],data[31:24]}) begin
+               cts<={data[11:8],data[23:16],data[31:24]};
+               acr_update<=1;
+             end
+           end
          end
          8'h02: if(AUDIO && !h[12]) begin
            queue<=data;present<=h[11:8];flat<=h[19:16];

@@ -382,6 +382,10 @@ XStatus PsHdmiVdma_ApplyOutputMode(PsHdmiVdma *ctx,
             VIDEO_OUT_COLOR_RGB, audio_enable, ctx->audio_muted, 1U) != 0)
         return XST_FAILURE;
 
+    if (VideoOut_SetAudioStream(&io, selection, VIDEO_AUDIO_FIXED, 2U, 0U,
+            !audio_enable ? VIDEO_AUDIO_DISABLE :
+            (ctx->audio_muted ? VIDEO_AUDIO_MUTE : VIDEO_AUDIO_RUN)) != 0)
+        goto commit_fail;
     status = PsHdmiVdma_SetSubsetConverterReset(ctx, 1U);
     if (status != XST_SUCCESS) goto commit_fail;
     if (ctx->source_mode == PS_HDMI_VDMA_SOURCE_GAME) {
@@ -533,6 +537,10 @@ XStatus PsHdmiVdma_SetHdmiAudioEnabled(PsHdmiVdma *ctx, u8 enabled) {
             VIDEO_OUT_COLOR_RGB, enabled, ctx->audio_muted,
             ctx->stream_enabled) != 0)
         return XST_FAILURE;
+    if (VideoOut_SetAudioStream(&io, &ctx->selected_mode, VIDEO_AUDIO_FIXED, 2U, 0U,
+            !enabled ? VIDEO_AUDIO_DISABLE :
+            (ctx->audio_muted ? VIDEO_AUDIO_MUTE : VIDEO_AUDIO_RUN)) != 0)
+        return XST_FAILURE;
     ctx->audio_enabled = enabled;
     return XST_SUCCESS;
 }
@@ -543,6 +551,9 @@ XStatus PsHdmiVdma_SetAudioMute(PsHdmiVdma *ctx, u8 mute) {
         return XST_FAILURE;
     }
     io = VideoOutXilinx_GetIo(&ctx->video_out);
+    if (ctx->audio_enabled && ctx->output_mode_valid && ctx->selection_valid &&
+        VideoOut_SetAudioStream(&io, &ctx->selected_mode, VIDEO_AUDIO_FIXED, 2U, 0U,
+            mute ? VIDEO_AUDIO_MUTE : VIDEO_AUDIO_RUN) != 0) return XST_FAILURE;
     if (VideoOut_SetAudioMute(&io, mute) != 0) return XST_FAILURE;
     ctx->audio_muted = mute;
     return XST_SUCCESS;

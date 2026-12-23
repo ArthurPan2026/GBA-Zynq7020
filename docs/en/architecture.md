@@ -12,15 +12,17 @@ The processing system (PS) runs FreeRTOS, manages SD, saves, USB and the bilingu
 
 ## Audio
 
-The adapter integrates held 16-bit samples at 192 kHz. A 191-tap FIR decimates to 48 kHz. DC blocking precedes 24-bit saturation. Left occupies TDATA[23:0] and right TDATA[47:24]. EmbeddedAudioIP consumes stereo pairs, sends I²S in 32-bit slots and mirrors consumed samples to EmbeddedVideoIP. HDMI backpressure affects the monitor queue only. Full-queue drops are counted. The PS can mute each output independently.
+The adapter integrates held 16-bit samples at 192 kHz. A 191-tap FIR decimates to 48 kHz. DC blocking precedes 24-bit saturation. Left occupies TDATA[23:0] and right TDATA[47:24]. A shared 100 MHz clock produces three ticks per 6250 cycles. Headphone readiness cannot stall sampling, rewind transitions or the HDMI reference.
+
+`gba_audio_fanout` feeds two independent one-frame output registers. Each sink advertises capacity before admission. An offered beat stays stable under backpressure. Samples skipped during a stall are never queued for replay. EAIP drives J5 over I²S. EVIP receives tagged real-time PCM directly with a 32-bit source sequence number and the shared sample tick as external reference. Neither branch requires ASRC.
 
 The AXI4-Lite base is `0x43020000`. Run `audio status` for rate, route, source overflow and the independent `[AUDIO_IP]` snapshot. Compare `_lo` fields as unsigned low-word deltas of 64-bit counters within an epoch. Keep PCM running during codec reconfiguration. Only `audio fmt 48000 24` is supported with matching bitstream and ELF.
 
 `gba_pcm_audio_axis.CLEAN=1` enables `ea_held_pcm` with about 2.35 dB of headroom and 128 frames of onset buffering. Isolated sounds shorter than 100 valid samples after silence may be suppressed. Resynthesize with 0 for the original left-aligned pass-through path. The 24-bit format retains filter precision. Source resolution depends on the game and core.
 
-EmbeddedAudioIP 1.1.0 (core revision 4) uses TX, RX and monitor depths of 32, 16 and 32 frames. Playback enables TX only, starts at 24 frames and protects the DAC at 16. The SSM2603 warms up muted. Normal volume changes keep headphone analog code 121 and cap J5 digital gain at −4 dB. Gain changes use 256 frames, or 512 when the difference exceeds 16384 Q15 units (5.33 or 10.67 ms). A separate low-water response fades from the actual gain within eight frames.
+EmbeddedAudioIP 1.2.0 (core revision 5) uses TX, RX and monitor depths of 32, 16 and 32 frames. Playback enables TX only, starts at 24 frames and protects the DAC at 16. The SSM2603 warms up muted. Normal volume changes keep headphone analog code 121 and cap J5 digital gain at −4 dB. Gain changes use 256 frames, or 512 when the difference exceeds 16384 Q15 units (5.33 or 10.67 ms). A separate low-water response fades from the actual gain within eight frames.
 
-When open, user mute and zero volume enter HOLD with the output biased. Shutdown requires two complete valid zero-gain frames before P18 goes low, then waits at least 10 ms. The PS checks the command tag and EPOCH for up to 400 polls spaced 100 µs apart. A timeout inhibits output until reconfiguration. HDMI receives the consumed PCM before gain. In `audio status`, check build 65537, out and fault on the `[AUDIO_GUARD]` line. The low three bits of out report closed (0), playing (3), holding (6) or fault (7). Rail counts in a meter block do not establish analog clipping.
+When open, user mute and zero volume enter HOLD with the output biased. Shutdown requires two complete valid zero-gain frames before P18 goes low, then waits at least 10 ms. The PS checks the command tag and EPOCH for up to 400 polls spaced 100 µs apart. A timeout inhibits output until reconfiguration. HDMI is independent of the monitor tap. In `audio status`, check build 65537, out and fault on the `[AUDIO_GUARD]` line. The low three bits of out report closed (0), playing (3), holding (6) or fault (7). Rail counts in a meter block do not establish analog clipping.
 
 On core stop, cartridge change, soft reset, state load or rewind the shared path holds the last stereo input and fades to zero in at most 256 frames (5.33 ms). Even a one-clock request completes the fade before the new source rises. Unity gain preserves the 100 MHz held waveform.
 
@@ -52,7 +54,7 @@ The PL initializes from [gba_bios.mem](../../src/rtl/gba-core/rtl/gba_bios.mem).
 
 ## Build and observation
 
-Open `vivado/gba-zynq7020.xpr`. FPGAFlow builds hardware, platform, app and boot, reusing hash-matched inputs. Use sibling repositories and `fpga-workspace.toml` for IP updates. Runs live in `build/fpga-flow/runs/`. EmbeddedVideoIP is pinned to 2.1.1, coreRevision 7, `ArthurPanFPGA:video:embedded_video_ip:2.1`. CPU Turbo defaults off.
+Open `vivado/gba-zynq7020.xpr`. FPGAFlow builds hardware, platform, app and boot, reusing hash-matched inputs. Use sibling repositories and `fpga-workspace.toml` for IP updates. Runs live in `build/fpga-flow/runs/`. EmbeddedVideoIP is pinned to 3.0.0, coreRevision 1, `ArthurPanFPGA:video:embedded_video_ip:3.0`. CPU Turbo defaults off.
 
 For EWRAM writes, `gba_memorymux` aligns data and `ddram_mux` places the four byte enables in the appropriate half of the 64-bit bus. Direct and queued requests retain the mask. Other targets retain read-modify-write. ROM, working RAM and saves use distinct access semantics.
 

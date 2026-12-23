@@ -8,7 +8,9 @@ module evip_rx_stream #(
  input wire [29:0] words,
  output wire [23:0] video_data, output wire video_valid,video_sof,video_last,input wire video_ready,
  output wire [47:0] pcm_data,output wire pcm_valid,input wire pcm_ready,
- output wire [383:0] status
+ output wire [383:0] status,
+ output wire ref_ce,ref_valid,
+ input wire pcm_clk
 );
  (* MAX_FANOUT=40 *) reg rst=1;
  always @(posedge pixel_clk) rst<=link_reset;
@@ -16,11 +18,18 @@ module evip_rx_stream #(
  wire [47:0] pcm;
  wire [23:0] rgb,info;
  wire [19:0] n,cts;
+ wire acr_update;
  wire [31:0] avi,packets,errors,corrected;
  wire [1:0] yq;
  evip_rx_decode #(.AUDIO(AUDIO)) decode(
   pixel_clk,rst,words[9:0],words[19:10],words[29:20],
-  de,hs,vs,hdmi,mute,rgb,pcm,pvalid,n,cts,avi,packets,errors,corrected,info,yq);
+  de,hs,vs,hdmi,mute,rgb,pcm,pvalid,n,cts,avi,packets,errors,corrected,info,yq,acr_update);
+ if (AUDIO) begin : g_ref
+   evip_rx_reference recovered(pixel_clk,rst,n,cts,acr_update,pcm_clk,aresetn,ref_ce,ref_valid);
+ end else begin : g_no_ref
+   assign ref_ce=0;
+   assign ref_valid=0;
+ end
  reg prev_vs,prev_de,prev_hs,first,frame_pending,stable;
  reg frame_started;
  reg [15:0] pixels,lines,width,height,period,h_total,v_total,total_lines;
@@ -139,8 +148,13 @@ module evip_rx_stream #(
    pixel_clk,rst,aclk,aresetn,reset_sync[0],tag2[2]&&(tag2[1]||active),{tag2[1:0],out_rgb},vf,
    {video_sof,video_last,video_data},video_valid,video_ready);
  if(AUDIO) begin:g_audio
+   // Terminate the existing asynchronous PCM FIFO in the same
+   // domain as the recovered sample events, independent of video AXIS.
+   (* ASYNC_REG="TRUE" *) reg [2:0] pcm_reset=7;
+   always @(posedge pcm_clk or posedge rst)
+     if(rst) pcm_reset<=7; else pcm_reset<=pcm_reset>>1;
    evip_rx_fifo #(.WIDTH(48),.DEPTH(512)) audio_fifo(
-     pixel_clk,rst,aclk,aresetn,reset_sync[0],pvalid,pcm,pf,pcm_data,pcm_valid,pcm_ready);
+     pixel_clk,rst,pcm_clk,aresetn,pcm_reset[0],pvalid,pcm,pf,pcm_data,pcm_valid,pcm_ready);
  end else begin:g_silent
    assign pf=0;assign pcm_data=0;assign pcm_valid=0;
  end
@@ -149,6 +163,82 @@ module evip_rx_stream #(
 endmodule
 
 // A final holding register preserves TVALID and TDATA through link resets.
+// 1 pixel edge per TMDS character at 8 bpc. Generate sample events, never
+// a fabric clock. The downstream watchdog also runs if pixel_clk stops.
+module evip_rx_reference #(
+  parameter integer ACR_AGE_BITS=20,
+  parameter integer GAP_BITS=14 // 81.92 us at 200 MHz, >2 periods at 32 kHz
+)(
+ input wire pixel_clk,rst,input wire [19:0] n,cts,input wire update,
+ input wire axis_clk,axis_resetn,output reg ce,valid
+);
+ // Register complete ACR transactions. The protocol decoder publishes
+ // N and CTS together. No comparison feeds the NCO reset on this edge.
+ reg [19:0] next_step,next_cts;
+ reg pending,changed;
+ always @(posedge pixel_clk) begin
+   pending<=update && !rst;
+   if(update) begin next_step<=n; next_cts<=cts; end
+ end
+ reg [19:0] step;
+ reg [26:0] period,phase;
+ reg [ACR_AGE_BITS-1:0] age;
+ reg active;
+ reg toggle=0, acr_toggle=0;
+ wire [27:0] sum={1'b0,phase}+{8'b0,step};
+ // All supported LPCM modes have at least 128 pixel periods per sample.
+ wire sane=(next_step!=0 && next_step<next_cts);
+ // Use the registered previous period. A change of the nominal clock
+ // profile or N starts a new epoch. Small CTS variation keeps the phase.
+ wire [12:0] coarse_delta={1'b0,period[26:15]}-{1'b0,next_cts[19:8]};
+ always @(posedge pixel_clk)
+   changed<=!rst && pending && (step!=next_step ||
+            (coarse_delta>13'd4 && coarse_delta<13'd8188));
+ always @(posedge pixel_clk) begin
+   if(rst) acr_toggle<=0;
+   if(rst || (pending && !sane)) begin
+     age<=0; active<=0; phase<=0; step<=0; period<=0;
+   end else begin
+     if(pending) begin
+       acr_toggle<=!acr_toggle;
+       step<=next_step; period<={next_cts,7'b0}; active<=1; age<=0;
+     end else if(&age) active<=0;
+     else age<=age+1'b1;
+     // Preserve fractional phase through CTS quantization and clock drift.
+     if(!active || changed) phase<=0;
+     else if(sum >= {1'b0,period}) begin
+       phase<=sum[26:0]-period;
+       toggle<=!toggle;
+     end else phase<=sum[26:0];
+   end
+ end
+
+ (* ASYNC_REG="TRUE" *) reg [2:0] events;
+ (* ASYNC_REG="TRUE" *) reg [1:0] live;
+ reg [GAP_BITS-1:0] gap;
+ (* ASYNC_REG="TRUE" *) reg [2:0] acr_events;
+ reg fresh,seen;
+ always @(posedge axis_clk) begin
+   if(!axis_resetn) begin
+     acr_events<={acr_events[1:0],acr_toggle}; fresh<=0; live<=0; events<=0; gap<=0; seen<=0; valid<=0; ce<=0;
+   end else begin
+     acr_events<={acr_events[1:0],acr_toggle};
+     live<={live[0],active};
+     events<={events[1:0],toggle};
+     ce<=0;
+     if(!live[1]) begin gap<=0; seen<=0; valid<=0; fresh<=0; end
+     else if(!fresh) begin
+       if(acr_events[2]!=acr_events[1]) fresh<=1;
+       gap<=0; seen<=0; valid<=0;
+     end
+     else if(events[2]!=events[1]) begin
+       gap<=0; seen<=1; valid<=seen; ce<=seen;
+     end else if(&gap) begin fresh<=0; seen<=0; valid<=0; end
+     else gap<=gap+1'b1;
+   end
+ end
+endmodule
+
 module evip_rx_fifo #(parameter WIDTH=26, DEPTH=2048)(
  input wire wr_clk,rst,aclk,aresetn,read_reset,push,input wire [WIDTH-1:0] din,output wire blocked,
  output reg [WIDTH-1:0] data,output reg valid,input wire ready);
@@ -163,7 +253,7 @@ module evip_rx_fifo #(parameter WIDTH=26, DEPTH=2048)(
    .dout(dout),.full(full),.empty(empty),.wr_rst_busy(wb),.rd_rst_busy(rb),
    .sleep(1'b0),.injectdbiterr(1'b0),.injectsbiterr(1'b0));
  always @(posedge aclk) begin
-   if(!aresetn) valid<=0;
+   if(!aresetn || read_reset) valid<=0;
    else if(!valid||ready) begin valid<=take;data<=dout;end
  end
 endmodule

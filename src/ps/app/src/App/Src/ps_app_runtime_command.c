@@ -74,6 +74,10 @@ static XStatus PsAppRuntimeCommand_Execute(PsAppRuntimeContext *ctx,
             return PsAppRuntime_ProgramAudio(ctx);
         case PS_APP_RUNTIME_COMMAND_AUDIO_SET_VOLUME:
             return PsAppRuntime_SetAudioVolume(ctx, value);
+        case PS_APP_RUNTIME_COMMAND_AUDIO_TARGET:
+            return PsAppRuntime_SetAudioTarget(ctx, (u8)value);
+        case PS_APP_RUNTIME_COMMAND_AUDIO_GUARD:
+            return PsAppRuntime_SetAudioGuard(ctx, (u8)value);
         case PS_APP_RUNTIME_COMMAND_AUDIO_SET_MUTE:
             return PsAppRuntime_SetAudioMute(ctx, (u8)value);
         case PS_APP_RUNTIME_COMMAND_AUDIO_SWAP:
@@ -232,7 +236,7 @@ XStatus PsAppRuntimeCommand_Submit(PsAppRuntimeContext *ctx,
     XStatus status;
 
     if ((ctx == NULL) || (command < PS_APP_RUNTIME_COMMAND_COMMIT_CONFIG) ||
-        (command > PS_APP_RUNTIME_COMMAND_DELETE_STATE)) {
+        (command > PS_APP_RUNTIME_COMMAND_AUDIO_GUARD)) {
         return XST_INVALID_PARAM;
     }
     if ((PsAppRuntimeCommand_IsOwnerTask() != 0U) ||

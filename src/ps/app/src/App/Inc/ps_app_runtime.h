@@ -31,6 +31,8 @@ XStatus PsAppRuntime_UnloadRom(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_ProgramAudio(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_ApplyAudioOutputState(PsAppRuntimeContext *ctx);
 XStatus PsAppRuntime_SetAudioVolume(PsAppRuntimeContext *ctx, u32 volume_percent);
+XStatus PsAppRuntime_SetAudioTarget(PsAppRuntimeContext *ctx, u8 target);
+XStatus PsAppRuntime_SetAudioGuard(PsAppRuntimeContext *ctx, u8 hold);
 XStatus PsAppRuntime_SetAudioMute(PsAppRuntimeContext *ctx, u8 mute);
 XStatus PsAppRuntime_SetAudioFormat(PsAppRuntimeContext *ctx, u32 sample_rate_hz, u16 bits_per_sample);
 XStatus PsAppRuntime_RequestAudioOutputPath(PsAppRuntimeContext *ctx, u8 path);

@@ -1,7 +1,7 @@
 [dependencies.EmbeddedAudioIP]
-version = "1.1.0"
+version = "1.2.0"
 parameters = { CLOCK_SOURCE = 1, RATE = 48000, BITS = 24, SLOT = 32, DEPTH = 32, RX_DEPTH = 16, MON_DEPTH = 32, ENABLE_TX = 1, ENABLE_RX = 1, ENABLE_MONITOR = 1 }
 
 [dependencies.EmbeddedVideoIP]
-version = "2.1.1"
-parameters = { DIRECTION = 0, SUPPORTED_VICS = 15, AUDIO_SAMPLE_RATE_HZ = 48000, ENABLE_HDMI_AUDIO = 1, DVI_ONLY = 0 }
+version = "3.0.0"
+parameters = { DIRECTION = 0, SUPPORTED_VICS = 15, AUDIO_SAMPLE_RATE_HZ = 48000, ENABLE_HDMI_AUDIO = 1, DVI_ONLY = 0, MANAGED_AUDIO = 1, AUDIO_TAGGED = 1, EXTERNAL_AUDIO_REF = 1, AUDIO_REALTIME = 1 }

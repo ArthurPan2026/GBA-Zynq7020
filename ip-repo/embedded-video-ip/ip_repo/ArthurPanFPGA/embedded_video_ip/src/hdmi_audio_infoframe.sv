@@ -32,10 +32,12 @@ module hdmi_audio_infoframe #(
   initial begin
     if (AUDIO_SAMPLE_RATE_HZ != 32_000 &&
         AUDIO_SAMPLE_RATE_HZ != 44_100 &&
+        AUDIO_SAMPLE_RATE_HZ != 88_200 &&
+        AUDIO_SAMPLE_RATE_HZ != 176_400 &&
         AUDIO_SAMPLE_RATE_HZ != 48_000 &&
         AUDIO_SAMPLE_RATE_HZ != 96_000 &&
         AUDIO_SAMPLE_RATE_HZ != 192_000)
-      $error("HDMI 1.4b LPCM profile supports 32, 44.1, 48, 96, or 192 kHz");
+      $error("Unsupported LPCM rate. Expected 32/44.1/48/88.2/96/176.4/192 kHz");
     if (AUDIO_SAMPLE_SIZE_BITS != 24)
       $error("This module is configured for 24-bit LPCM");
   end

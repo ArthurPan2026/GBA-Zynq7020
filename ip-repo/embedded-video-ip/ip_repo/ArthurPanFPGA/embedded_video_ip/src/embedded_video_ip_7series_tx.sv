@@ -5,6 +5,8 @@ module embedded_video_ip_7series_tx #(
   parameter bit USE_PACKET_PHASE_CREDIT = 1'b1,
   parameter integer PIXEL_CLOCK_HZ = 25_169_492,
   parameter integer AUDIO_SAMPLE_RATE_HZ = 48_000,
+  parameter bit EXTERNAL_AUDIO_REF = 1'b0,
+  parameter bit MANAGED_AUDIO = 1'b0,
   parameter integer USE_RUNTIME_VIDEO_PROFILE = 0,
   parameter integer VGA_PROFILE_CLOCK_HZ = 25_169_492,
   parameter integer HD_PROFILE_CLOCK_HZ = 74_250_000,
@@ -16,6 +18,8 @@ module embedded_video_ip_7series_tx #(
   parameter integer ACR_N =
       (AUDIO_SAMPLE_RATE_HZ == 32_000) ? 4_096 :
       (AUDIO_SAMPLE_RATE_HZ == 44_100) ? 6_272 :
+      (AUDIO_SAMPLE_RATE_HZ == 88_200) ? 12_544 :
+      (AUDIO_SAMPLE_RATE_HZ == 176_400) ? 25_088 :
       (AUDIO_SAMPLE_RATE_HZ == 96_000) ? 12_288 :
       (AUDIO_SAMPLE_RATE_HZ == 192_000) ? 24_576 : 6_144,
   parameter integer OUTPUT_COLOR_MODE = 0, // Static color mode unless DYNAMIC_COLOR_MODE is set.
@@ -28,6 +32,10 @@ module embedded_video_ip_7series_tx #(
   (* CLOCK_BUFFER_TYPE="NONE" *) input logic serial_clk,
   (* CLOCK_BUFFER_TYPE="NONE" *) input logic serdes_pixel_clk,
   input  logic        audio_pcm_clk,
+  input  logic        audio_ref_ce,
+  input  logic [2:0]  audio_rate_id,
+  input  logic        audio_request,
+  output wire         audio_accept,
   input  logic        aresetn,
   output wire         pixel_resetn_out,
   input  logic        hdmi_mode_request,
@@ -240,6 +248,8 @@ module embedded_video_ip_7series_tx #(
   end
 
   hdmi_pcm_packet_source #(
+    .MANAGED_AUDIO(MANAGED_AUDIO),
+    .EXTERNAL_AUDIO_REF(EXTERNAL_AUDIO_REF),
     .ENABLE_HDMI_AUDIO(ENABLE_HDMI_AUDIO),
     .AUDIO_SAMPLE_RATE_HZ(AUDIO_SAMPLE_RATE_HZ),
     .USE_PACKET_PHASE_CREDIT(USE_PACKET_PHASE_CREDIT),
@@ -252,6 +262,8 @@ module embedded_video_ip_7series_tx #(
     .AVI_COLORIMETRY(USE_RUNTIME_VIDEO_PROFILE ? 2 : COLORIMETRY),
     .AVI_YCC_RANGE(YCC_RANGE)
   ) u_audio_packet_source (
+    .audio_rate_id(audio_rate_id),.audio_request(audio_request),.audio_accept(audio_accept),
+    .audio_ref_ce(audio_ref_ce),
     .pixel_clk(pixel_clk), .audio_pcm_clk(audio_pcm_clk),
     .pixel_clock_hz(active_pixel_clock_hz), .h_total(active_h_total), .video_vic(active_video_vic),
     .output_color_ycbcr(output_color_sync),

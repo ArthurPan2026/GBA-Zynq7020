@@ -51,6 +51,13 @@ def exercise(session):
         press(a)
         r=read()
         assert r[:4]==(1,2,1,1)
+        if original["path"]=="BOTH":
+            press(a)
+            switched=status()
+            assert switched["keys"]!=original["keys"]
+            assert read()[4]==int(switched["vol"])
+            press(a)
+            assert status()["keys"]==original["keys"]
         ask("audio vol 60")
         time.sleep(.2)
         press(right)
@@ -83,6 +90,8 @@ def exercise(session):
     finally:
         report(0)
         ask("input detach")
+        if original["path"]=="BOTH":
+            ask("audio keys "+original["keys"].lower())
         ask("audio vol "+original["vol"])
         ask("audio mute "+("on" if original["user_mute"]=="1" else "off"))
     print("AUDIO_UI_PASS")
