@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="370" viewBox="0 0 780 370" font-family="Microsoft YaHei, Noto Sans CJK SC, DejaVu Sans" text-anchor="middle">
+<title>同一档案中的两类进度</title>
+<path fill="none" stroke="#007267" stroke-width="3" d="M390 96V122 M390 217V240 H190V264 M390 240H590V264"/>
+<path fill="#007267" d="M382 117h16l-8 12z M182 258h16l-8 12z M582 258h16l-8 12z"/>
+<g transform="translate(210 8)">
+<rect width="360" height="88" rx="10" fill="#122945"/>
+<rect width="5" height="64" x="7" y="12" fill="#76dcc8"/>
+<text x="180" y="37" font-weight="700" font-size="21" fill="white">P1 / P2 / P3 / P4</text>
+<text x="180" y="67" font-size="17" fill="#76dcc8">每份档案独立保存</text>
+</g>
+<g transform="translate(210 129)">
+<rect width="360" height="88" rx="10" fill="#e6f5f1"/>
+<rect width="5" height="64" x="7" y="12" fill="#007267"/>
+<text x="180" y="37" font-weight="700" font-size="21" fill="#122945">当前游戏档案</text>
+<text x="180" y="67" font-size="17" fill="#28556a">同时拥有两类进度</text>
+</g>
+<g transform="translate(10 270)">
+<rect width="360" height="88" rx="10" fill="#edf2fa"/>
+<rect width="5" height="64" x="7" y="12" fill="#2457a7"/>
+<text x="180" y="37" font-weight="700" font-size="21" fill="#122945">GBA/cartridges/</text>
+<text x="180" y="67" font-size="17" fill="#28556a">游戏内保存的卡带数据</text>
+</g>
+<g transform="translate(410 270)">
+<rect width="360" height="88" rx="10" fill="#edf2fa"/>
+<rect width="5" height="64" x="7" y="12" fill="#2457a7"/>
+<text x="180" y="37" font-weight="700" font-size="21" fill="#122945">GBA/states/</text>
+<text x="180" y="67" font-size="17" fill="#28556a">手动槽、回溯与退出现场</text>
+</g>
+</svg>

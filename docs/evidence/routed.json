@@ -1,0 +1,144 @@
+{
+  "1080p30": {
+    "Design": "zynq_gba_system_wrapper",
+    "Design State": "Physopt postRoute",
+    "Device": "7z020-clg400",
+    "Tool Version": "Vivado v.2025.2.1 (lin64) Build 6403652 Thu Mar 19 13:47:00 MDT 2026",
+    "fail": 0,
+    "row": "0.503        0.000                      0               104720        0.237        0.000                      0               104129        0.833        0.000                       0                 40661",
+    "sha256": "953d13748a5c7265c97460834b9571bc7defa99fb078a832217d62e764ff31ef",
+    "whs": 0.237,
+    "wns": 0.503,
+    "wpws": 0.833
+  },
+  "1080p60": {
+    "Design": "zynq_gba_system_wrapper",
+    "Design State": "Physopt postRoute",
+    "Device": "7z020-clg400",
+    "Tool Version": "Vivado v.2025.2.1 (lin64) Build 6403652 Thu Mar 19 13:47:00 MDT 2026",
+    "fail": 9,
+    "row": "0.503        0.000                      0               104720        0.237        0.000                      0               104129       -0.320       -2.880                       9                 40661",
+    "sha256": "b9455d4e2d2ae635fab145304a029ad7fec68fc8755d41e4952921853f3f674e",
+    "whs": 0.237,
+    "wns": 0.503,
+    "wpws": -0.32
+  },
+  "480p60": {
+    "Design": "zynq_gba_system_wrapper",
+    "Design State": "Physopt postRoute",
+    "Device": "7z020-clg400",
+    "Tool Version": "Vivado v.2025.2.1 (lin64) Build 6403652 Thu Mar 19 13:47:00 MDT 2026",
+    "fail": 0,
+    "row": "0.503        0.000                      0               104720        0.237        0.000                      0               104129        0.833        0.000                       0                 40661",
+    "sha256": "94c37ed8586167b970442eabbdd5c63698ede146132a19fefd58c20d2e820f91",
+    "whs": 0.237,
+    "wns": 0.503,
+    "wpws": 0.833
+  },
+  "720p60": {
+    "Design": "zynq_gba_system_wrapper",
+    "Design State": "Physopt postRoute",
+    "Device": "7z020-clg400",
+    "Tool Version": "Vivado v.2025.2.1 (lin64) Build 6403652 Thu Mar 19 13:47:00 MDT 2026",
+    "fail": 0,
+    "row": "0.503        0.000                      0               104720        0.237        0.000                      0               104129        0.833        0.000                       0                 40661",
+    "sha256": "f5bc6aaba3656a5595029035d411d414a1e1fbf7a978521b2270235e23e14d7b",
+    "whs": 0.237,
+    "wns": 0.503,
+    "wpws": 0.833
+  },
+  "hold_util_after": {
+    "Design": "zynq_gba_system_wrapper",
+    "Design State": "Physopt postRoute",
+    "Device": "xc7z020clg400-1",
+    "Tool Version": "Vivado v.2025.2.1 (lin64) Build 6403652 Thu Mar 19 13:47:00 MDT 2026",
+    "bram": {
+      "available": "140",
+      "percent": "86.79",
+      "row": "| Block RAM Tile    | 121.5 |     0 |          0 |       140 | 86.79 |",
+      "used": "121.5"
+    },
+    "dsp": {
+      "available": "220",
+      "percent": "14.09",
+      "row": "| DSPs           |   31 |     0 |          0 |       220 | 14.09 |",
+      "used": "31"
+    },
+    "ff": {
+      "available": "106400",
+      "percent": "36.66",
+      "row": "| Slice Registers            | 39003 |     0 |          0 |    106400 | 36.66 |",
+      "used": "39003"
+    },
+    "lut": {
+      "available": "53200",
+      "percent": "67.44",
+      "row": "| Slice LUTs                 | 35878 |     0 |          0 |     53200 | 67.44 |",
+      "used": "35878"
+    },
+    "sha256": "3ce82cfc50011bca74796f6c474bc2a5e9b40385fb34d7241887dd3a139356a8"
+  },
+  "release": {
+    "app_run": "20261223T052724Z-d5913b20f8",
+    "app_sha256": "ec33ea02a785512e6aa686672da8f4f82a0cf1a04c59777b399065283a47c538",
+    "bitstream_sha256": "dfc45237ccb3b06f3065bc9701f72076fa35b634bbb1d73d5a75744585819b42",
+    "boot_bytes": 9263856,
+    "boot_run": "20261223T055913Z-1d204648fe",
+    "boot_sha256": "7e393d869c733a258df286153929b3a4a5fa173920853fe55d0cae87bb29cb94",
+    "date": "2026-12-23",
+    "hardware_run": "20261223T034809Z-2518d299c5",
+    "ip": {
+      "EmbeddedAudioIP": "1.2.0",
+      "EmbeddedVideoIP": "3.0.0"
+    },
+    "jtag_scope": "Zybo Z7-20, four display modes, FAT32 and exFAT, 39 paths, profile and snapshot tests",
+    "power_cycle": "no independent cold boot trace",
+    "project_pulse_width_failures": 8,
+    "qspi_programmed": true,
+    "qspi_readback": false,
+    "resources": {
+      "BRAM": [
+        121.5,
+        121.5,
+        140
+      ],
+      "DSP": [
+        31,
+        31,
+        220
+      ],
+      "FF": [
+        38923,
+        39003,
+        106400
+      ],
+      "LUT": [
+        35735,
+        35878,
+        53200
+      ],
+      "Slice": [
+        12888,
+        12802,
+        13300
+      ]
+    },
+    "scenario_pulse_width_failures_1080p60": 9,
+    "serializer_min_period_slack_ns_1080p60": -0.32,
+    "version": "2.0.0",
+    "whs_ns": 0.237,
+    "wns_ns": 0.503
+  },
+  "timing_summary": {
+    "Design": "zynq_gba_system_wrapper",
+    "Design State": "Physopt postRoute",
+    "Device": "7z020-clg400",
+    "Tool Version": "Vivado v.2025.2.1 (lin64) Build 6403652 Thu Mar 19 13:47:00 MDT 2026",
+    "fail": 8,
+    "row": "0.503        0.000                      0               104722        0.237        0.000                      0               104131       -0.320       -2.562                       8                 40661",
+    "sha256": "afb02c5b8dfed17294332c8f456ca76e682b0d735d232d7d17711ef2fe45d75e",
+    "whs": 0.237,
+    "wns": 0.503,
+    "wpws": -0.32
+  }
+}

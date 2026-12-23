@@ -1,0 +1,49 @@
+project = "GBA-Zynq7020"
+version = "2.0.0"
+version_key = "release"
+facts = "evidence/routed.json"
+approved = false
+languages = ["zh-CN","en"]
+pending = ["capture", "hardware photography", "technical and visual review", "rights review"]
+
+[[books]]
+lang = "zh-CN"
+code = "GBA-QSG-001"
+title = "快速入门指南"
+revision = "Rev.1.0"
+source = "zh-CN/manuals/QSG.md"
+
+[[books]]
+lang = "zh-CN"
+code = "GBA-UG-001"
+title = "用户手册"
+revision = "Rev.1.0"
+source = "zh-CN/manuals/UG.md"
+
+[[books]]
+lang = "zh-CN"
+code = "GBA-TRM-001"
+title = "技术参考手册"
+revision = "Rev.1.0"
+source = "zh-CN/manuals/TRM.md"
+
+[[books]]
+lang = "en"
+code = "GBA-QSG-001"
+title = "Quick Start Guide"
+revision = "Rev.1.0"
+source = "en/manuals/QSG.md"
+
+[[books]]
+lang = "en"
+code = "GBA-UG-001"
+title = "User Guide"
+revision = "Rev.1.0"
+source = "en/manuals/UG.md"
+
+[[books]]
+lang = "en"
+code = "GBA-TRM-001"
+title = "Technical Reference Manual"
+revision = "Rev.1.0"
+source = "en/manuals/TRM.md"

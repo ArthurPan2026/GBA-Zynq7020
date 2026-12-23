@@ -4,7 +4,7 @@
 <rect width="960" height="404" rx="15" fill="#f1f5f9"/>
 <g font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif" fill="#142b42">
 <text x="26" y="40" font-size="24" font-weight="700">游戏库启动与快照读取顺序</text>
-<text x="932" y="39" text-anchor="end" font-size="17" fill="#00776f" font-weight="700">GBA · v1.1.8</text>
+<text x="932" y="39" text-anchor="end" font-size="17" fill="#00776f" font-weight="700">GBA · v2.0.0</text>
 <rect x="20" y="61" width="920" height="42" rx="6" fill="#183954"/>
 <text x="36" y="88" font-size="17" fill="#fff" font-weight="600">按键</text>
 <text x="103" y="88" font-size="17" fill="#fff" font-weight="600">设置或选项</text>
@@ -14,7 +14,7 @@
 <rect x="20" width="920" height="48" fill="#daf3ed"/>
 <rect x="35" y="8" width="36" height="32" rx="8" fill="#00776f"/>
 <text x="53" y="31" font-size="21" text-anchor="middle" fill="#fff" font-weight="700">A</text>
-<text x="103" y="31" font-size="17" font-weight="600">自动续玩关闭（默认）</text>
+<text x="103" y="31" font-size="17" font-weight="600">自动续玩关闭</text>
 <text x="378" y="31" font-size="17" font-weight="400">跳过快照</text>
 <text x="750" y="31" font-size="17" font-weight="400">从头启动</text>
 </g>
@@ -22,7 +22,7 @@
 <rect x="20" width="920" height="48" fill="#ffffff"/>
 <rect x="35" y="8" width="36" height="32" rx="8" fill="#00776f"/>
 <text x="53" y="31" font-size="21" text-anchor="middle" fill="#fff" font-weight="700">A</text>
-<text x="103" y="31" font-size="17" font-weight="600">自动续玩开启</text>
+<text x="103" y="31" font-size="17" font-weight="600">自动续玩开启（默认）</text>
 <text x="378" y="31" font-size="17" font-weight="400">退出快照</text>
 <text x="750" y="31" font-size="17" font-weight="400">从头启动</text>
 </g>
