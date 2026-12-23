@@ -115,11 +115,44 @@ The headphone path drives the SSM2603. Check routing and mute, then inspect audi
 
 ::include en/architecture.md | Save states and cartridge compatibility
 
+## Quiescence before saving
+
+In gba_top.vhd, cpu_jump or cpu_debug_local(0) supplies pause_boundary. An enabled request can acquire hold at a boundary outside DMA and maintenance. Previously issued memory traffic may still be in flight.
+
+| Event during acquisition | Effect |
+|---|---|
+| DMA appears | Drop the lock, clear quiet and reacquire after DMA |
+| Issue, outstanding or retirement | Keep the lock and clear quiet |
+| Quiet cycle | Count to 100, then acknowledge |
+| Disabled or withdrawn | Clear lock and counter |
+
+At 100 MHz the quiet window is 1 μs. Total latency also includes boundary acquisition, drain and CDC return. Issue takes priority over simultaneous completion. After quiet reaches 100 the acknowledgement persists until release.
+
+## Formal scope
+
+tests/formal/rtl/pause_boundary.sby elaborates the pause unit from gba_statemanager.vhd with GHDL. ABC PDR handles prove and Bitwuzla handles cover at depth 110. The harness checks acknowledgement implies hold, acquisition follows a safe boundary and acknowledgement persists under a sustained request. A reachable acknowledgement does not imply liveness under continuous DMA. These are harness definitions. A proof result needs its own run record.
+
 # 20　FreeRTOS ownership
 
 **Part 6　/　Firmware**
 
 ::include en/software-architecture.md | Ownership
+
+## Scheduling and stack allocation
+
+Values from main.c and Common/Inc/ps_project_config.h. Stack is a multiple of configMINIMAL_STACK_SIZE. Priority is relative to idle. Measure high-water marks separately.
+
+| Task | Stack | Priority |
+|---|---|---|
+| Monitor | 32 | +3 |
+| Video | 8 | +2 |
+| Console | 10 | +2 |
+| UI | 14 | +2 |
+| Storage | 32 | +2 |
+| Save | 32 | +1 |
+| LED | 6 | +1 |
+
+Storage and save queues each have four entries and a 1000 ms enqueue budget. The save acknowledgement budget is 100 ms. Separate queue wait, hardware acknowledgement and media writes when profiling UI latency.
 
 # 21　USB ownership transition
 
@@ -243,3 +276,67 @@ See Chapter 12 for output changes, 13–15 for audio, 21 for input and the histo
 ::include en/performance.md | ROM loading in v1.1.12
 
 [GBA-Zynq7020 v2.0.0](https://github.com/ArthurPan2026/GBA-Zynq7020/tree/v2.0.0) · [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow)
+
+# Appendix A   PS–PL offsets
+
+Byte offsets are relative to the control block. Expect ABI_MAGIC 0x5A474241 and ABI_VERSION 0x00030000. Check ABI_CAPS and ABI_BUILD_ID before interpreting status. See config/ps-pl-contract.json at v2.0.0.
+
+| Offset | Register | Offset | Register |
+|---|---|---|---|
+| 0x200 | ABI_MAGIC | 0x268 | SNAP_SAVE_STATUS |
+| 0x204 | ABI_VERSION | 0x26C | SNAP_SAVE_SRAM_GEN |
+| 0x208 | ABI_CAPS | 0x270 | SNAP_SAVE_FLASH_GEN |
+| 0x20C | ABI_BUILD_ID | 0x274 | SNAP_SAVE_EEPROM_GEN |
+| 0x210 | MEM_CMD | 0x27C | SAVE_ACK_KIND |
+| 0x214 | MEM_CMD_SEQ | 0x280 | SAVE_ACK_GEN |
+| 0x218 | MEM_CMD_REQ_TOGGLE | 0x284 | SAVE_ACK_SEQ |
+| 0x21C | MEM_CMD_ACK_SEQ | 0x288 | SAVE_ACK_REQ_TOGGLE |
+| 0x220 | MEM_STATUS | 0x28C | SAVE_ACK_ACK_SEQ |
+| 0x224 | MEM_ERROR | 0x290 | SAVE_ACK_ACK_TOGGLE |
+| 0x228 | MEM_ERROR_ADDR | 0x294 | PERF_SNAP_REQ_SEQ |
+| 0x22C | ROM_EPOCH | 0x298 | PERF_SNAP_REQ_TOGGLE |
+| 0x230 | FRAME_SNAP_REQ_SEQ | 0x29C | PERF_SNAP_ACK_SEQ |
+| 0x234 | FRAME_SNAP_REQ_TOGGLE | 0x2A0 | PERF_SNAP_ACK_TOGGLE |
+| 0x238 | FRAME_SNAP_ACK_SEQ | 0x2A4 | SNAP_PERF_STATUS |
+| 0x23C | FRAME_SNAP_ACK_TOGGLE | 0x2A8 | SNAP_PERF_EPOCH |
+| 0x240 | SNAP_FRAME_STATUS | 0x2AC | SNAP_PERF_MISSING |
+| 0x244 | SNAP_FRAME_SEQ | 0x2B0 | SNAP_PERF_TARGET_CYCLES |
+| 0x248 | SNAP_FRAME_BANK0_GEN | 0x2B4 | SNAP_PERF_MAX_MISS_RUN |
+| 0x24C | SNAP_FRAME_BANK1_GEN | 0x2B8 | SNAP_PERF_FRAME_SEQ |
+| 0x250 | SNAP_FRAME_ROM_EPOCH | 0x2BC | SNAP_PERF_ROM_EPOCH |
+| 0x254 | SAVE_SNAP_REQ_SEQ | 0x2C0 | SNAP_PERF_CYCLES_AHEAD |
+| 0x258 | SAVE_SNAP_REQ_TOGGLE | 0x2C4 | PAUSE_REQ |
+| 0x25C | SAVE_SNAP_ACK_SEQ | 0x2C8 | PAUSE_ACK |
+| 0x260 | SAVE_SNAP_ACK_TOGGLE | 0x2CC | PAUSE_STATUS |
+| 0x264 | SNAP_SAVE_COUNTERS | — | — |
+
+# Appendix B   Status bits and commands
+
+Values below are bit positions. Memory commands use masks. QUIESCE, FLUSH_ROM, RESUME and CLEAR_ERROR use 1, 2, 4 and 8 respectively.
+
+| Group | Signal | Bit |
+|---|---|---|
+| capabilities | MEMORY_LIFECYCLE | 0 |
+| capabilities | ATOMIC_SNAPSHOT | 1 |
+| capabilities | FRAME_BANK_GENERATION | 2 |
+| capabilities | SAVE_DIRTY_GENERATION | 3 |
+| capabilities | CONTRACT_BUILD_ID | 4 |
+| capabilities | PERF_SNAPSHOT | 5 |
+| capabilities | SAFE_PAUSE | 6 |
+| memory_status_bits | QUIESCED | 0 |
+| memory_status_bits | DRAINED | 1 |
+| memory_status_bits | FLUSH_BUSY | 2 |
+| memory_status_bits | FAULTED | 3 |
+| memory_status_bits | FATAL_FAULT | 4 |
+| frame_status_bits | VALID | 0 |
+| frame_status_bits | BANK0_WRITING | 1 |
+| frame_status_bits | BANK1_WRITING | 2 |
+| frame_status_bits | PARTIAL | 3 |
+| frame_status_bits | ERROR | 4 |
+| frame_status_bits | PUBLISHED_BANK1 | 5 |
+| save_status_bits | DIRTY_SRAM | 0 |
+| save_status_bits | DIRTY_FLASH | 1 |
+| save_status_bits | DIRTY_EEPROM | 2 |
+| save_status_bits | BUSY_SRAM | 3 |
+| save_status_bits | BUSY_FLASH | 4 |
+| save_status_bits | BUSY_EEPROM | 5 |

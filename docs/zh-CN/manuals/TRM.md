@@ -125,11 +125,46 @@ EAIP v1.2.0 提供可选 ASRC。整机的同源分发未串入 ASRC。耳机模�
 
 ::include zh-CN/architecture.md | 即时存档与卡带兼容性
 
+## 保护性暂停需要等待什么
+
+在 gba_top.vhd 中，pause_boundary 由 cpu_jump 或 cpu_debug_local(0) 触发。只有 GBA 运行、请求有效、出现安全边界、DMA 与存档维护均不忙，gba_pause_boundary 才能拉高 hold。此时仍不能立即保存。此前发出的存储请求可能尚未返回。
+
+| 锁定后的事件 | 动作 |
+|---|---|
+| 出现 DMA | 解除锁定，清零 quiet，等 DMA 排空后重新捕获边界 |
+| 有新请求、未完成事务或指令退休 | 保持锁定，清零 quiet |
+| 持续静默 | 每拍累加，达到 100 时确认 |
+| 请求撤销或核心关闭 | 清除锁定和静默计数 |
+
+在 100 MHz 下，100 个静默周期约为 1 μs。总响应时间还包括等待边界、事务排空与跨域返回。逻辑规定 issue 优先于 completion，二者同拍时保留未完成标志。quiet 已经达到 100 后确认保持到撤销。
+
+## 形式化性质与边界
+
+tests/formal/rtl/pause_boundary.sby 将 gba_statemanager.vhd 中的暂停单元交给 GHDL 展开。prove 采用 ABC PDR，cover 采用 Bitwuzla，覆盖深度为 110。检查 acknowledged 蕴含 hold、初次进入锁定的上一拍具备安全边界，以及确认能在请求保持时稳定。覆盖点为 acknowledged 可达。
+
+上述内容来自断言和任务文件。即使覆盖点可达，也不保证持续 DMA 下每次请求都能完成。结论还需关联对应提交的运行记录。
+
 # 20　FreeRTOS 任务与所有权
 
 **第六篇　/　嵌入式软件**
 
 ::include zh-CN/software-architecture.md | 模块与所有权
+
+## 栈与调度预算
+
+下表来自 main.c 和 Common/Inc/ps_project_config.h。栈以 configMINIMAL_STACK_SIZE 的倍数表示，优先级为相对空闲任务的增量。它们是配置值，实际占用需测栈水位。
+
+| Task | Stack | Priority |
+|---|---|---|
+| Monitor | 32 | +3 |
+| Video | 8 | +2 |
+| Console | 10 | +2 |
+| UI | 14 | +2 |
+| Storage | 32 | +2 |
+| Save | 32 | +1 |
+| LED | 6 | +1 |
+
+存储和保存命令队列深度均为 4，入队等待预算为 1000 ms。快照确认等待为 100 ms。分析界面迟滞时分别记录等待队列、硬件应答和介质写入，不能将单个等待预算当成完整操作耗时。
 
 # 21　USB 输入交接
 
@@ -259,3 +294,67 @@ PAUSE_REQ、PAUSE_ACK 和 PAUSE_STATUS 的偏移依次是 0x2C4、0x2C8 和 0x2C
 ::include zh-CN/performance.md | v1.1.12 ROM 加载
 
 [GBA-Zynq7020 v2.0.0](https://github.com/ArthurPan2026/GBA-Zynq7020/tree/v2.0.0) · [FPGAFlow](https://github.com/ArthurPan2026/FPGAFlow)
+
+# 附录 A　PS 与 PL 寄存器偏移
+
+偏移以字节为单位，均相对控制块基址。ABI_MAGIC 预期为 0x5A474241，ABI_VERSION 为 0x00030000。先核对 ABI_CAPS 和 ABI_BUILD_ID，再解释各状态字。以下清单按 v2.0.0 的 config/ps-pl-contract.json 排列。
+
+| Offset | Register | Offset | Register |
+|---|---|---|---|
+| 0x200 | ABI_MAGIC | 0x268 | SNAP_SAVE_STATUS |
+| 0x204 | ABI_VERSION | 0x26C | SNAP_SAVE_SRAM_GEN |
+| 0x208 | ABI_CAPS | 0x270 | SNAP_SAVE_FLASH_GEN |
+| 0x20C | ABI_BUILD_ID | 0x274 | SNAP_SAVE_EEPROM_GEN |
+| 0x210 | MEM_CMD | 0x27C | SAVE_ACK_KIND |
+| 0x214 | MEM_CMD_SEQ | 0x280 | SAVE_ACK_GEN |
+| 0x218 | MEM_CMD_REQ_TOGGLE | 0x284 | SAVE_ACK_SEQ |
+| 0x21C | MEM_CMD_ACK_SEQ | 0x288 | SAVE_ACK_REQ_TOGGLE |
+| 0x220 | MEM_STATUS | 0x28C | SAVE_ACK_ACK_SEQ |
+| 0x224 | MEM_ERROR | 0x290 | SAVE_ACK_ACK_TOGGLE |
+| 0x228 | MEM_ERROR_ADDR | 0x294 | PERF_SNAP_REQ_SEQ |
+| 0x22C | ROM_EPOCH | 0x298 | PERF_SNAP_REQ_TOGGLE |
+| 0x230 | FRAME_SNAP_REQ_SEQ | 0x29C | PERF_SNAP_ACK_SEQ |
+| 0x234 | FRAME_SNAP_REQ_TOGGLE | 0x2A0 | PERF_SNAP_ACK_TOGGLE |
+| 0x238 | FRAME_SNAP_ACK_SEQ | 0x2A4 | SNAP_PERF_STATUS |
+| 0x23C | FRAME_SNAP_ACK_TOGGLE | 0x2A8 | SNAP_PERF_EPOCH |
+| 0x240 | SNAP_FRAME_STATUS | 0x2AC | SNAP_PERF_MISSING |
+| 0x244 | SNAP_FRAME_SEQ | 0x2B0 | SNAP_PERF_TARGET_CYCLES |
+| 0x248 | SNAP_FRAME_BANK0_GEN | 0x2B4 | SNAP_PERF_MAX_MISS_RUN |
+| 0x24C | SNAP_FRAME_BANK1_GEN | 0x2B8 | SNAP_PERF_FRAME_SEQ |
+| 0x250 | SNAP_FRAME_ROM_EPOCH | 0x2BC | SNAP_PERF_ROM_EPOCH |
+| 0x254 | SAVE_SNAP_REQ_SEQ | 0x2C0 | SNAP_PERF_CYCLES_AHEAD |
+| 0x258 | SAVE_SNAP_REQ_TOGGLE | 0x2C4 | PAUSE_REQ |
+| 0x25C | SAVE_SNAP_ACK_SEQ | 0x2C8 | PAUSE_ACK |
+| 0x260 | SAVE_SNAP_ACK_TOGGLE | 0x2CC | PAUSE_STATUS |
+| 0x264 | SNAP_SAVE_COUNTERS | — | — |
+
+# 附录 B　状态位与命令
+
+表中数字是位序号。内存命令使用掩码，QUIESCE、FLUSH_ROM、RESUME 和 CLEAR_ERROR 分别为 1、2、4、8。
+
+| Group | Signal | Bit |
+|---|---|---|
+| capabilities | MEMORY_LIFECYCLE | 0 |
+| capabilities | ATOMIC_SNAPSHOT | 1 |
+| capabilities | FRAME_BANK_GENERATION | 2 |
+| capabilities | SAVE_DIRTY_GENERATION | 3 |
+| capabilities | CONTRACT_BUILD_ID | 4 |
+| capabilities | PERF_SNAPSHOT | 5 |
+| capabilities | SAFE_PAUSE | 6 |
+| memory_status_bits | QUIESCED | 0 |
+| memory_status_bits | DRAINED | 1 |
+| memory_status_bits | FLUSH_BUSY | 2 |
+| memory_status_bits | FAULTED | 3 |
+| memory_status_bits | FATAL_FAULT | 4 |
+| frame_status_bits | VALID | 0 |
+| frame_status_bits | BANK0_WRITING | 1 |
+| frame_status_bits | BANK1_WRITING | 2 |
+| frame_status_bits | PARTIAL | 3 |
+| frame_status_bits | ERROR | 4 |
+| frame_status_bits | PUBLISHED_BANK1 | 5 |
+| save_status_bits | DIRTY_SRAM | 0 |
+| save_status_bits | DIRTY_FLASH | 1 |
+| save_status_bits | DIRTY_EEPROM | 2 |
+| save_status_bits | BUSY_SRAM | 3 |
+| save_status_bits | BUSY_FLASH | 4 |
+| save_status_bits | BUSY_EEPROM | 5 |
